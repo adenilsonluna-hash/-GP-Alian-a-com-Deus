@@ -1,0 +1,6 @@
+{
+  "name": "GP Aliança com Deus · Calendário 2027",
+  "description": "Calendário interativo 2027 do Grupo Pequeno de Casais Aliança com Deus com estudos quinzenais, confraternizações, aniversariantes trimestrais, cultos, convites para WhatsApp e exportação .ics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

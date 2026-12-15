@@ -1,0 +1,421 @@
+export type EventCategory = 'study' | 'fellowship' | 'birthday';
+
+export type FilterCategory = 'all' | EventCategory | 'church';
+
+export type QuarterFilter = 'all' | 'monthly' | 1 | 2 | 3 | 4;
+
+export type PeriodSelection = 'annual' | 'monthly' | 1 | 2 | 3 | 4;
+
+export type BirthdayCadence = 1 | 2 | 3;
+
+export type BirthdayKind = 'birthday' | 'anniversary';
+
+export type ViewMode =
+  | 'grid'
+  | 'agenda'
+  | 'guide'
+  | 'members'
+  | 'analytics'
+  | 'whatsapp'
+  | 'reading'
+  | 'birthdays'
+  | 'church'
+  | 'print'
+  | 'settings';
+
+export type PrintDocType = 'calendar' | 'reading' | 'agenda';
+
+export type AnalyticsQuarterFilter = 'all' | 1 | 2 | 3 | 4;
+
+export type AccessRole = 'visitor' | 'guia' | 'aprendiz';
+
+export interface CoupleSpouseInfo {
+  name: string;
+  /** Optional birthday in YYYY-MM-DD, DD/MM/AAAA, or DD/MM format */
+  birthDate?: string;
+  /** Optional phone / WhatsApp number */
+  phone?: string;
+  /** Whether to show this birthday in the group calendar & reports (default: true) */
+  showBirthdayInCalendar?: boolean;
+}
+
+export interface FamilyMemberInfo {
+  id: string;
+  name: string;
+  /** Optional birthday in DD/MM or DD/MM/AAAA format */
+  birthDate?: string;
+  /** Relationship to the couple (e.g. Filho(a), Neto(a), Mãe, Pai, Familiar) */
+  relationship: string;
+  /** Individual toggle: show this person's birthday in the calendar */
+  showBirthdayInCalendar: boolean;
+}
+
+export type CoupleIntegrationLevel =
+  | 'integrado'
+  | 'em-aproximacao'
+  | 'novo-casal'
+  | 'precisa-cuidado';
+
+export type PastoralRecordKind =
+  | 'visita'
+  | 'contato'
+  | 'oracao'
+  | 'acolhimento'
+  | 'incentivo'
+  | 'outro';
+
+export type ActionStatus = 'planejada' | 'pendente' | 'realizada';
+
+export interface PastoralFollowUpRecord {
+  id: string;
+  /** ISO date YYYY-MM-DD */
+  date: string;
+  kind: PastoralRecordKind;
+  situation: string;
+  plannedAction: string;
+  responsible: string;
+  status: ActionStatus;
+  outcome?: string;
+}
+
+export interface CoupleCareProfile {
+  integrationLevel: CoupleIntegrationLevel;
+  participationNotes?: string;
+  needsAttentionNotes?: string;
+  records: PastoralFollowUpRecord[];
+}
+
+export interface GroupCouple {
+  id: string;
+  /** Display name of the couple, e.g. "Adenilson de Lima Luna e Nauara Sousa de Lima" */
+  names: string;
+  /** Individual spouse 1 details */
+  spouse1?: CoupleSpouseInfo;
+  /** Individual spouse 2 details */
+  spouse2?: CoupleSpouseInfo;
+  /** Couple residential address */
+  address?: string;
+  /** Primary contact phone */
+  phone?: string;
+  /** Optional wedding anniversary in DD/MM/AAAA or DD/MM format */
+  weddingDate?: string;
+  /** Individual toggle: show wedding anniversary in the calendar (default: true) */
+  showWeddingInCalendar?: boolean;
+  /** Date couple joined the group (DD/MM/AAAA or YYYY-MM-DD) */
+  joinedDate?: string;
+  /** Unlimited children and family members linked to this couple */
+  familyMembers?: FamilyMemberInfo[];
+  /** Important general notes for this couple */
+  notes?: string;
+  /** Private pastoral care & follow-up profile (restricted to Guia / authorized leadership) */
+  careProfile?: CoupleCareProfile;
+  sinceYear?: number;
+  active: boolean;
+}
+
+export type LeadershipRole = 'guia' | 'aprendiz';
+
+export interface LeadershipPerson {
+  id: string;
+  role: LeadershipRole;
+  name: string;
+  phone: string;
+  periodStart: string;
+  periodEnd?: string;
+  isCurrent: boolean;
+  historyNotes: string;
+  /** Optional linked couple ID from centralized Membros registry */
+  coupleId?: string;
+  /** Optional member selector key ('couple:<id>' | 'spouse1:<id>' | 'spouse2:<id>') */
+  memberKey?: string;
+}
+
+export interface ApprenticePermissions {
+  canPlanMeetings: boolean;
+  canAccessCare: boolean;
+  canPlanActions: boolean;
+  canTakeAttendance: boolean;
+}
+
+export interface LeadershipConfig {
+  leaders: LeadershipPerson[];
+  apprenticePermissions: ApprenticePermissions;
+  meetingResponsibilitiesNote?: string;
+}
+
+export type GroupActionCategory =
+  | 'visita'
+  | 'comunhao'
+  | 'confraternizacao'
+  | 'oracao'
+  | 'acolhimento'
+  | 'aniversario'
+  | 'integracao-familias'
+  | 'acompanhamento-individual';
+
+export interface GroupAction {
+  id: string;
+  title: string;
+  category: GroupActionCategory;
+  /** ISO date YYYY-MM-DD */
+  date: string;
+  responsible: string;
+  targetAudience: string;
+  targetCoupleId?: string;
+  objective: string;
+  status: ActionStatus;
+  outcome?: string;
+}
+
+export type MeetingFrequency = 'weekly' | 'biweekly' | 'monthly' | 'custom';
+
+export type EventRecurrence =
+  | 'once'
+  | 'monthly'
+  | 'bimonthly'
+  | 'quarterly'
+  | 'annual'
+  | 'q1'
+  | 'q2'
+  | 'q3'
+  | 'q4';
+
+export type PresenceStatus = 'absent' | 'present' | 'partial';
+
+export interface MeetingGuest {
+  id: string;
+  /** Guest full name (or visiting couple name) */
+  name: string;
+  /** Optional couple ID from the GP who brought this guest (+1 loyalty point) */
+  broughtByCoupleId?: string;
+  /** Group name that brought the guest (e.g. "GP Aliança com Deus", "GP Vida Nova") */
+  broughtByGroup: string;
+}
+
+export interface LoyaltyBonusItem {
+  id: string;
+  label: string;
+  points: number;
+  description?: string;
+  active: boolean;
+}
+
+export interface LoyaltyConfig {
+  /** Whether full couple presence counts toward loyalty points (default: true) */
+  countPresence?: boolean;
+  /** Whether partial / justified presence counts toward loyalty points (default: true) */
+  countPartial?: boolean;
+  /** Whether bringing guests counts toward loyalty points (default: true) */
+  countGuests?: boolean;
+  /** Points per meeting when couple attends (default: 1) */
+  presencePoints: number;
+  /** Points per meeting when partial / justified attendance occurs (default: 1) */
+  partialPresencePoints: number;
+  /** Points awarded to the bringing couple per guest present (default: 1) */
+  guestPoints: number;
+  /** Configurable extra scoring items (e.g. Anfitrião, Leitura em dia, Lanche) */
+  bonusItems: LoyaltyBonusItem[];
+}
+
+export interface IndividualSpousePresence {
+  spouse1?: boolean;
+  spouse2?: boolean;
+}
+
+export interface AttendanceRecord {
+  eventId: string;
+  /** Couple IDs who attended (includes both full 'present' and 'partial' for backward-compatible analytics) */
+  presentCoupleIds: string[];
+  /** Detailed per-couple presence status ('present' | 'partial' | 'absent') */
+  coupleStatuses?: Record<string, PresenceStatus>;
+  /** Optional individual spouse participation per couple */
+  individualPresence?: Record<string, IndividualSpousePresence>;
+  /** Optional reason note when a couple has partial / justified attendance */
+  partialNotes?: Record<string, string>;
+  /** Extra loyalty bonus item IDs awarded per couple in this meeting */
+  bonusAwards?: Record<string, string[]>;
+  /** Structured guests present at the meeting, with who/which group brought them */
+  guests?: MeetingGuest[];
+  visitorsCount: number;
+  completed: boolean;
+}
+
+export type AttendanceMap = Record<string, AttendanceRecord>;
+
+export interface AdminMember {
+  id: string;
+  name: string;
+  email: string;
+  role: 'principal' | 'administrador';
+}
+
+export interface AdminSecurityConfig {
+  /** SHA-256 hex digest of the admin PIN/password */
+  pinHash: string;
+  /** True while still using the initial default PIN ("2027") */
+  isDefaultPin: boolean;
+  /** Registered administrators displayed in Settings */
+  admins: AdminMember[];
+}
+
+export type WhatsAppTone = 'acolhedor' | 'inspirador' | 'descontraido' | 'objetivo';
+
+export type WhatsAppCardTheme = 'obsidian-gold' | 'ivory-editorial' | 'emerald-night';
+
+export type WhatsAppCardAspect = 'square' | 'story';
+
+export interface GeneratedWhatsAppPack {
+  cardKicker: string;
+  cardHeadline: string;
+  cardSubtitle: string;
+  cardVerseRef: string;
+  cardVerseText: string;
+  whatsappMessage: string;
+  reminderShort: string;
+  discussionQuestion: string;
+  model?: string;
+}
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface CalendarEvent {
+  id: string;
+  /** ISO date string YYYY-MM-DD in 2027 */
+  date: string;
+  category: EventCategory;
+  /** Short category label shown after date, e.g. "Estudo", "Sorvete", "Aniversariantes de jan, fev e mar" */
+  label: string;
+  /** Main title / description of the meeting */
+  title: string;
+  /** Optional extra description or context */
+  description?: string;
+  /** Default or customized start time (HH:mm) */
+  time: string;
+  /** Optional host couple or meeting location */
+  location: string;
+  /** Optional host or leader couple */
+  host: string;
+  /** Optional person/couple leading the study/ministration */
+  minister?: string;
+  /** Optional Guide responsible for the meeting */
+  guideName?: string;
+  /** Optional Apprentice responsible for assisting */
+  apprenticeName?: string;
+  /** Optional snack or fellowship arrangement */
+  snack?: string;
+  /** Optional special activity planned for the meeting */
+  specialActivity?: string;
+  /** Optional recurrence tag when generated from a schedule/recurrence rule */
+  recurrenceTag?: string;
+  /** Curated scripture reference */
+  verseRef?: string;
+  /** Curated scripture quote */
+  verseText?: string;
+  /** Optional notes for the group */
+  notes: string;
+  /** Preparation checklist */
+  checklist: ChecklistItem[];
+  /** Whether the user created this event manually */
+  isCustom?: boolean;
+  /** Whether the original default event was modified */
+  isModified?: boolean;
+}
+
+export interface MonthMeta {
+  /** 1-12 */
+  month: number;
+  name: string;
+  shortName: string;
+  theme: string;
+  quarter: 1 | 2 | 3 | 4;
+  isQuarterlyCelebration: boolean;
+  specialNote?: string;
+}
+
+export interface BirthdayMember {
+  id: string;
+  name: string;
+  /** 1-31 */
+  day: number;
+  /** 1-12 */
+  month: number;
+  /** 'birthday' (default) or 'anniversary' (wedding anniversary) */
+  kind?: BirthdayKind;
+  note?: string;
+  /** Link to centralized GroupCouple source record (prevents duplication) */
+  sourceCoupleId?: string;
+  /** Unique person key within couple ('spouse1' | 'spouse2' | 'wedding' | 'family:<id>') */
+  sourcePersonKey?: string;
+}
+
+export interface CalendarFilterState {
+  search: string;
+  category: FilterCategory;
+  quarter: QuarterFilter;
+  /** 1..12, used when quarter === 'monthly' */
+  month?: number;
+}
+
+export interface AppSettings {
+  /** Active calendar year (e.g., 2026, 2027, 2028) */
+  calendarYear: number;
+  groupName: string;
+  calendarTitle: string;
+  description: string;
+  /** Default '/logo-gp.jpg' or base64 data URL uploaded by user */
+  logoUrl: string;
+  churchNotice: string;
+  footerNotice: string;
+  defaultStudyTime: string;
+  defaultLocation: string;
+  /** ISO date YYYY-MM-DD when Day 1 of the 365-day plan begins */
+  readingStartDate: string;
+  /** Birthday celebration cadence: 1 = monthly, 2 = bimonthly, 3 = quarterly */
+  birthdayCadence: BirthdayCadence;
+  /** Optional overrides for month themes keyed by month number 1..12 */
+  monthThemes: Record<number, string>;
+}
+
+export type BiblicalEraId =
+  | 'origens'
+  | 'exodo'
+  | 'conquista'
+  | 'reino-unido'
+  | 'reino-dividido'
+  | 'exilio'
+  | 'retorno'
+  | 'evangelhos'
+  | 'igreja'
+  | 'eternidade';
+
+export interface BiblicalEra {
+  id: BiblicalEraId;
+  order: number;
+  name: string;
+  shortName: string;
+  dayStart: number;
+  dayEnd: number;
+  summary: string;
+}
+
+export interface ReadingDay {
+  /** 1..365 */
+  day: number;
+  /** Passage reference from the chronological Bible plan */
+  passage: string;
+  /** Chronological biblical era */
+  eraId: BiblicalEraId;
+  /** Testament */
+  testament: 'AT' | 'NT';
+}
+
+export interface ReadingProgressState {
+  /** Sorted array of completed day numbers (1..365) */
+  completedDays: number[];
+  /** Optional personal devotional note per day number */
+  notes: Record<number, string>;
+}

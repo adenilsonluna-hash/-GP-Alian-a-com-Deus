@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Jost", "Helvetica Neue", Arial, sans-serif;
+
+  --color-obsidian: #000000;
+  --color-surface: #000000;
+  --color-surface-elevated: #0a0a0a;
+  --color-gold-border: #3a2d10;
+  --color-gold-deep: #8f6f22;
+  --color-gold: #d9b24c;
+  --color-gold-champagne: #f5dc8e;
+  --color-parchment: #f5efe0;
+  --color-sand: #c8bfa8;
+  --color-sand-dim: #a69d88;
+  --color-amber-dot: #ff9a1f;
+  --color-amber-soft: #ffc069;
+  --color-service-green: #1e7f46;
+  --color-service-sage: #72e0a1;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    color-scheme: dark;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    background-color: #000000;
+    overflow-x: clip;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #000000;
+    color: var(--color-parchment);
+    letter-spacing: 0.01em;
+    min-height: 100vh;
+    overflow-x: clip;
+  }
+
+  h1, h2, h3, .font-serif-display {
+    font-family: var(--font-display);
+  }
+
+  button:not(:disabled),
+  a[href],
+  select,
+  input[type="checkbox"] {
+    cursor: pointer;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+}
+
+.app-bg-gradient {
+  background-color: #000000;
+}
+
+.sidebar-surface {
+  background-color: #000000;
+}
+
+/* Pure pitch-black cards with refined hairline gold specular edge */
+.gp-card {
+  background: #000000;
+  border-color: rgba(217, 178, 76, 0.24);
+  box-shadow: inset 0 1px 0 rgba(242, 217, 140, 0.06);
+}
+
+.gp-card:hover {
+  border-color: rgba(217, 178, 76, 0.42);
+}
+
+.gp-card-featured {
+  background: #000000;
+  border-color: rgba(217, 178, 76, 0.46);
+  box-shadow: inset 0 1px 0 rgba(242, 217, 140, 0.12);
+}
+
+.surface-panel {
+  background: #000000;
+  border-color: rgba(217, 178, 76, 0.24);
+}
+
+/* Category-differentiated event cards on pure absolute black */
+.event-card-study {
+  background: #000000;
+  border: 1px solid rgba(255, 154, 31, 0.28);
+}
+.event-card-study:hover {
+  background: #0a0a0a;
+  border-color: rgba(255, 154, 31, 0.54);
+}
+
+.event-card-fellowship {
+  background: #000000;
+  border: 1px solid rgba(217, 178, 76, 0.28);
+}
+.event-card-fellowship:hover {
+  background: #0a0a0a;
+  border-color: rgba(217, 178, 76, 0.55);
+}
+
+.event-card-birthday {
+  background: #000000;
+  border: 1px solid rgba(242, 217, 140, 0.4);
+}
+.event-card-birthday:hover {
+  background: #0a0a0a;
+  border-color: rgba(242, 217, 140, 0.66);
+}
+
+.event-card-church {
+  background: #000000;
+  border: 1px solid rgba(111, 214, 155, 0.26);
+}
+
+.hero-glow {
+  background: #000000;
+}
+
+.logo-halo {
+  box-shadow:
+    0 0 0 1px rgba(217, 178, 76, 0.38),
+    0 0 32px rgba(217, 178, 76, 0.16);
+}
+
+.card-quarterly {
+  border-color: rgba(217, 178, 76, 0.46);
+  box-shadow: inset 0 1px 0 rgba(242, 217, 140, 0.12);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 7mm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #000000 !important;
+    background-image: none !important;
+    color: #f5efe0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  html.print-light,
+  html.print-light body,
+  html.print-light .print-surface {
+    background: #ffffff !important;
+    color: #14120e !important;
+  }
+
+  html.print-light .hero-glow {
+    background: #ffffff !important;
+  }
+
+  .a4-print-container {
+    background: transparent !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .a4-sheet-wrapper {
+    break-after: page;
+    page-break-after: always;
+    margin: 0 !important;
+  }
+
+  .a4-sheet-wrapper:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .a4-sheet {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 276mm !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .hero-glow {
+    padding-top: 8px !important;
+    padding-bottom: 10px !important;
+    background: transparent !important;
+  }
+
+  .hero-glow img {
+    width: 60px !important;
+    height: 60px !important;
+    box-shadow: none !important;
+  }
+
+  .hero-glow h1 {
+    font-size: 24px !important;
+  }
+
+  .print-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 10px !important;
+    padding: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .month-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    padding: 10px !important;
+    box-shadow: none !important;
+  }
+}

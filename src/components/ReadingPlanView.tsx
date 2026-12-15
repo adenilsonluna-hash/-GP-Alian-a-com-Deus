@@ -1,0 +1,534 @@
+import { useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  PenLine,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { MONTHS_2027 } from '../data/calendar2027';
+import {
+  BIBLICAL_ERAS,
+  READING_PLAN_365,
+  READING_PLAN_INTRO,
+  getEraById,
+} from '../data/readingPlan365';
+import { AppSettings, BiblicalEraId, ReadingProgressState } from '../types/calendar';
+import {
+  buildReadingWhatsAppShare,
+  computeReadingStats,
+  filterReadingDays,
+  getDateForReadingDay,
+} from '../utils/readingMath';
+
+interface ReadingPlanViewProps {
+  settings: AppSettings;
+  progress: ReadingProgressState;
+  onToggleDay: (day: number) => void;
+  onBatchSetDays: (days: number[], markCompleted: boolean) => void;
+  onSaveDayNote: (day: number, note: string) => void;
+  onCopySuccess: (message: string) => void;
+}
+
+export function ReadingPlanView({
+  settings,
+  progress,
+  onToggleDay,
+  onBatchSetDays,
+  onSaveDayNote,
+  onCopySuccess,
+}: ReadingPlanViewProps) {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [eraFilter, setEraFilter] = useState<'all' | BiblicalEraId>('all');
+  const [monthFilter, setMonthFilter] = useState<'all' | number>('all');
+  const [spotlightOffset, setSpotlightOffset] = useState<number | null>(null);
+  const [editingNoteDay, setEditingNoteDay] = useState<number | null>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+
+  const completedSet = useMemo(() => new Set(progress.completedDays), [progress.completedDays]);
+  const stats = useMemo(
+    () => computeReadingStats(progress.completedDays),
+    [progress.completedDays]
+  );
+
+  const spotlightDayNumber = spotlightOffset ?? stats.nextUnreadDay ?? 365;
+  const spotlightDay =
+    READING_PLAN_365[Math.max(0, Math.min(364, spotlightDayNumber - 1))] ?? READING_PLAN_365[0];
+  const spotlightEra = getEraById(spotlightDay.eraId);
+  const spotlightDate = getDateForReadingDay(settings.readingStartDate, spotlightDay.day);
+  const spotlightIsDone = completedSet.has(spotlightDay.day);
+
+  const filteredDays = useMemo(
+    () =>
+      filterReadingDays(READING_PLAN_365, completedSet, {
+        search,
+        status: statusFilter,
+        eraId: eraFilter,
+        month: monthFilter,
+        startDateIso: settings.readingStartDate,
+      }),
+    [completedSet, search, statusFilter, eraFilter, monthFilter, settings.readingStartDate]
+  );
+
+  const activeEraMeta = eraFilter !== 'all' ? getEraById(eraFilter) : null;
+
+  const handleShareSpotlight = async () => {
+    const msg = buildReadingWhatsAppShare(
+      spotlightDay,
+      spotlightDate.shortLabel,
+      settings.groupName,
+      progress.notes[spotlightDay.day]
+    );
+    try {
+      await navigator.clipboard.writeText(msg);
+      onCopySuccess(`Leitura do Dia ${spotlightDay.day} copiada para o WhatsApp.`);
+    } catch {
+      onCopySuccess(`Leitura do Dia ${spotlightDay.day}: ${spotlightDay.passage}`);
+    }
+  };
+
+  const handleOpenNote = (day: number) => {
+    if (editingNoteDay === day) {
+      setEditingNoteDay(null);
+      return;
+    }
+    setEditingNoteDay(day);
+    setNoteDraft(progress.notes[day] ?? '');
+  };
+
+  const handleCommitNote = (day: number) => {
+    onSaveDayNote(day, noteDraft.trim());
+    setEditingNoteDay(null);
+  };
+
+  const allFilteredCompleted =
+    filteredDays.length > 0 && filteredDays.every((d) => completedSet.has(d.day));
+
+  return (
+    <section
+      aria-label="Plano de Leitura Cronológica em 365 dias"
+      className="mx-auto max-w-[1200px] px-4 pb-16 pt-4 sm:px-6"
+    >
+      {/* Top Spotlight + Journey Progress */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Daily Spotlight Card */}
+        <article className="rounded-[14px] border border-[#8f6f22] bg-black p-5 sm:p-6 lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-[#d9b24c]">
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {spotlightIsDone ? 'Leitura concluída' : 'Próxima leitura da jornada'} ·{' '}
+                {spotlightDay.testament === 'AT' ? 'Antigo Testamento' : 'Novo Testamento'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Dia anterior"
+                disabled={spotlightDay.day <= 1}
+                onClick={() => setSpotlightOffset(Math.max(1, spotlightDay.day - 1))}
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-[#4a3a14] text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <span className="min-w-[82px] text-center text-xs text-[#c8bfa8] tabular-nums">
+                Dia {spotlightDay.day} / 365
+              </span>
+              <button
+                type="button"
+                aria-label="Próximo dia"
+                disabled={spotlightDay.day >= 365}
+                onClick={() => setSpotlightOffset(Math.min(365, spotlightDay.day + 1))}
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-[#4a3a14] text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-40"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <p className="text-xs text-[#c8bfa8] tabular-nums">
+              {spotlightDate.shortLabel} · Etapa {spotlightEra.order}: {spotlightEra.name}
+            </p>
+            <h2 className="font-serif-display mt-1 text-3xl font-bold text-[#f5dc8e] sm:text-4xl">
+              {spotlightDay.passage}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#c8bfa8]">{spotlightEra.summary}</p>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                onToggleDay(spotlightDay.day);
+                if (!spotlightIsDone && spotlightDay.day < 365) {
+                  setSpotlightOffset(null);
+                }
+              }}
+              className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                spotlightIsDone
+                  ? 'border border-[#1e7f46] bg-[#1e7f46]/20 text-[#72e0a1] hover:bg-[#1e7f46]/30'
+                  : 'bg-[#d9b24c] text-black hover:bg-[#f2d98c]'
+              }`}
+            >
+              <Check className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {spotlightIsDone
+                  ? `Dia ${spotlightDay.day} marcado como lido`
+                  : `Marcar Dia ${spotlightDay.day} como lido`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareSpotlight}
+              className="inline-flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black/50 px-3.5 py-2 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] sm:text-sm"
+            >
+              <Copy className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+              <span>WhatsApp</span>
+            </button>
+          </div>
+        </article>
+
+        {/* Progress & Chronological Context Card */}
+        <aside className="flex flex-col justify-between rounded-[14px] border border-[#4a3a14] bg-black p-5 sm:p-6 lg:col-span-5">
+          <div>
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
+                Progresso da Jornada
+              </h3>
+              <span className="font-serif-display text-2xl font-bold text-[#d9b24c] tabular-nums">
+                {stats.percent}%
+              </span>
+            </div>
+
+            <div
+              role="progressbar"
+              aria-valuenow={stats.completedCount}
+              aria-valuemin={0}
+              aria-valuemax={365}
+              aria-label="Progresso anual do plano de leitura"
+              className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-black"
+            >
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#d9b24c] to-[#ff9a1f] transition-all duration-300"
+                style={{ width: `${stats.percent}%` }}
+              />
+            </div>
+
+            <dl className="mt-4 grid grid-cols-3 gap-2 border-y border-[#4a3a14]/70 py-3 text-center tabular-nums">
+              <div>
+                <dt className="text-[11px] text-[#c8bfa8]">Lidos</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-[#f5dc8e]">
+                  {stats.completedCount}
+                  <span className="text-xs font-normal text-[#a69d88]">/365</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#c8bfa8]">Sequência</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-[#ffc069]">
+                  {stats.currentStreak}
+                  <span className="text-xs font-normal text-[#a69d88]"> d</span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#c8bfa8]">Restantes</dt>
+                <dd className="mt-0.5 text-lg font-semibold text-[#f5efe0]">
+                  {stats.remainingCount}
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <p className="mt-4 text-xs leading-relaxed text-[#c8bfa8]">
+            <Sparkles className="mr-1.5 inline h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+            {READING_PLAN_INTRO}
+          </p>
+        </aside>
+      </div>
+
+      {/* 10 Chronological Biblical Eras Strip */}
+      <div className="mt-7">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-serif-display text-xl font-bold text-[#f5dc8e]">
+            10 Etapas da Linha do Tempo Bíblica
+          </h3>
+          {eraFilter !== 'all' && (
+            <button
+              type="button"
+              onClick={() => setEraFilter('all')}
+              className="text-xs text-[#d9b24c] underline-offset-4 hover:underline"
+            >
+              Ver todas as etapas
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          {BIBLICAL_ERAS.map((era, idx) => {
+            const stat = stats.eraProgress[idx];
+            const isSelected = eraFilter === era.id;
+            const isCompleted = stat.completed === stat.total && stat.total > 0;
+            return (
+              <button
+                key={era.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => setEraFilter(isSelected ? 'all' : era.id)}
+                className={`rounded-xl border p-3 text-left transition-colors ${
+                  isSelected
+                    ? 'border-[#d9b24c] bg-[#111111]'
+                    : 'border-[#4a3a14]/80 bg-black hover:border-[#8f6f22]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-[11px] tabular-nums">
+                  <span className="text-[#c8bfa8]">
+                    {era.dayStart}–{era.dayEnd}
+                  </span>
+                  <span
+                    className={
+                      isCompleted ? 'font-semibold text-[#72e0a1]' : 'font-medium text-[#d9b24c]'
+                    }
+                  >
+                    {stat.completed}/{stat.total}
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-xs font-semibold text-[#f5dc8e]">
+                  {era.order}. {era.shortName}
+                </p>
+                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-black">
+                  <div
+                    className={`h-full rounded-full ${
+                      isCompleted ? 'bg-[#1e7f46]' : 'bg-[#d9b24c]'
+                    }`}
+                    style={{ width: `${stat.percent}%` }}
+                  />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {activeEraMeta && (
+          <div className="mt-3 rounded-lg border border-[#4a3a14]/70 bg-black/90 px-4 py-2.5 text-xs text-[#f5efe0]">
+            <strong className="text-[#f5dc8e]">
+              Etapa {activeEraMeta.order} · {activeEraMeta.name} (Dias {activeEraMeta.dayStart} a{' '}
+              {activeEraMeta.dayEnd}):
+            </strong>{' '}
+            <span className="text-[#c8bfa8]">{activeEraMeta.summary}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Filters & Batch Controls */}
+      <div className="mt-7 flex flex-col gap-3 rounded-[14px] border border-[#4a3a14]/80 bg-black p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex-1 lg:max-w-md">
+            <label htmlFor="reading-search" className="sr-only">
+              Buscar por livro bíblico, capítulo ou número do dia
+            </label>
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#c8bfa8]"
+              aria-hidden="true"
+            />
+            <input
+              id="reading-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar livro, capítulo ou dia (ex: Salmos, Jó, Dia 90)..."
+              className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black py-2 pl-10 pr-9 text-sm text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+            />
+            {search && (
+              <button
+                type="button"
+                aria-label="Limpar busca de leitura"
+                onClick={() => setSearch('')}
+                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-[#c8bfa8] hover:text-[#f5dc8e]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              role="group"
+              aria-label="Filtrar status da leitura"
+              className="flex items-center gap-1 rounded-lg border border-[#4a3a14] bg-black p-1"
+            >
+              {(
+                [
+                  { id: 'all', label: 'Todos' },
+                  { id: 'pending', label: 'Pendentes' },
+                  { id: 'completed', label: 'Concluídos' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={statusFilter === opt.id}
+                  onClick={() => setStatusFilter(opt.id)}
+                  className={`min-h-[32px] whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                    statusFilter === opt.id
+                      ? 'bg-[#d9b24c] text-black'
+                      : 'text-[#c8bfa8] hover:text-[#f5efe0]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <label htmlFor="reading-month-select" className="sr-only">
+              Filtrar por mês
+            </label>
+            <select
+              id="reading-month-select"
+              value={monthFilter === 'all' ? 'all' : String(monthFilter)}
+              onChange={(e) =>
+                setMonthFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
+              }
+              className="min-h-[40px] rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-xs font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
+            >
+              <option value="all">Todos os 12 meses</option>
+              {MONTHS_2027.map((m) => (
+                <option key={m.month} value={m.month}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+
+            {filteredDays.length > 0 && filteredDays.length <= 100 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onBatchSetDays(
+                    filteredDays.map((d) => d.day),
+                    !allFilteredCompleted
+                  )
+                }
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] px-3 py-2 text-xs font-medium text-[#f5dc8e] transition-colors hover:border-[#d9b24c]"
+              >
+                <CheckCheck className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+                <span>
+                  {allFilteredCompleted ? 'Desmarcar exibidos' : 'Marcar exibidos'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <p className="text-xs text-[#c8bfa8] tabular-nums">
+          Exibindo <strong className="text-[#f5dc8e]">{filteredDays.length}</strong> de 365 dias
+          do roteiro cronológico. Marque a caixinha à esquerda de cada leitura ao concluir.
+        </p>
+      </div>
+
+      {/* 365-Day Checklist Grid */}
+      {filteredDays.length === 0 ? (
+        <div className="mt-8 rounded-[14px] border border-[#4a3a14]/70 bg-black px-6 py-12 text-center">
+          <p className="font-serif-display text-2xl text-[#f5dc8e]">
+            Nenhuma leitura encontrada para este filtro
+          </p>
+          <p className="mt-1.5 text-sm text-[#c8bfa8]">
+            Limpe a busca ou altere a etapa selecionada para ver os 365 dias do plano.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-5 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          {filteredDays.map((item) => {
+            const isDone = completedSet.has(item.day);
+            const mapped = getDateForReadingDay(settings.readingStartDate, item.day);
+            const existingNote = progress.notes[item.day] ?? '';
+            const isEditingNote = editingNoteDay === item.day;
+
+            return (
+              <div
+                key={item.day}
+                className={`rounded-xl border px-3.5 py-2.5 transition-colors ${
+                  isDone
+                    ? 'border-[#1e7f46]/60 bg-black'
+                    : 'border-[#4a3a14]/70 bg-black hover:border-[#8f6f22]'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                    <input
+                      type="checkbox"
+                      checked={isDone}
+                      onChange={() => onToggleDay(item.day)}
+                      aria-label={`Marcar Dia ${item.day} (${item.passage}) como lido`}
+                      className="h-5 w-5 shrink-0 cursor-pointer rounded border-[#8f6f22] bg-black accent-[#d9b24c]"
+                    />
+                    <span className="w-[54px] shrink-0 text-xs font-semibold text-[#d9b24c] tabular-nums">
+                      Dia {item.day}
+                    </span>
+                    <span className="w-[42px] shrink-0 text-[11px] text-[#a69d88] tabular-nums">
+                      {mapped.shortLabel}
+                    </span>
+                    <span
+                      className={`min-w-0 flex-1 truncate text-sm ${
+                        isDone ? 'text-[#a8c9b4] line-through' : 'font-medium text-[#f5efe0]'
+                      }`}
+                    >
+                      {item.passage}
+                    </span>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenNote(item.day)}
+                    aria-label={`Anotação do Dia ${item.day}`}
+                    title={existingNote ? 'Editar anotação' : 'Adicionar reflexão'}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                      existingNote || isEditingNote
+                        ? 'border-[#d9b24c] bg-[#d9b24c]/15 text-[#f5dc8e]'
+                        : 'border-transparent text-[#a69d88] hover:border-[#4a3a14] hover:text-[#f5efe0]'
+                    }`}
+                  >
+                    <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {existingNote && !isEditingNote && (
+                  <p className="mt-1.5 pl-8 text-xs italic text-[#c8bfa8]">“{existingNote}”</p>
+                )}
+
+                {isEditingNote && (
+                  <div className="mt-2.5 flex items-center gap-2 pl-8">
+                    <input
+                      type="text"
+                      value={noteDraft}
+                      onChange={(e) => setNoteDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleCommitNote(item.day);
+                        if (e.key === 'Escape') setEditingNoteDay(null);
+                      }}
+                      placeholder="Escreva uma breve reflexão ou oração..."
+                      className="min-h-[34px] flex-1 rounded-md border border-[#4a3a14] bg-black px-2.5 py-1 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleCommitNote(item.day)}
+                      className="min-h-[34px] shrink-0 rounded-md bg-[#d9b24c] px-3 py-1 text-xs font-semibold text-black hover:bg-[#f2d98c]"
+                    >
+                      Salvar
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

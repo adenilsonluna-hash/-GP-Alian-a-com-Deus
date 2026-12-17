@@ -1,0 +1,585 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private owner-scoped root document anchoring a user's synced Bible study data.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name shown in the personal Bible sync bar."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "BiblePreferences": {
+      "title": "BiblePreferences",
+      "description": "Per-user reading preferences and last reading position in the ARA Bible.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "fontSize": {
+          "type": "number",
+          "description": "Preferred reading font size in pixels (14 to 28)."
+        },
+        "lastBookId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]+$",
+          "description": "Canonical book ID last read by the user."
+        },
+        "lastChapter": {
+          "type": "number",
+          "description": "Last chapter number read (1 to 150)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences were created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "fontSize", "lastBookId", "lastChapter", "createdAt", "updatedAt"]
+    },
+    "BibleHighlight": {
+      "title": "BibleHighlight",
+      "description": "Color-coded highlight saved on a specific ARA Bible verse.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "verseKey": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+_[0-9]+_[0-9]+$",
+          "description": "Canonical verse key formatted as bookId_chapter_verse."
+        },
+        "bookId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]+$",
+          "description": "Canonical book ID."
+        },
+        "chapter": {
+          "type": "number",
+          "description": "Chapter number (1 to 150)."
+        },
+        "verse": {
+          "type": "number",
+          "description": "Verse number (1 to 176)."
+        },
+        "color": {
+          "type": "string",
+          "enum": ["gold", "emerald", "sky", "rose", "violet"],
+          "maxLength": 16,
+          "description": "Selected highlight color token."
+        },
+        "referenceLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Human-readable Portuguese ARA reference label."
+        },
+        "textSnapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 900,
+          "description": "Verse excerpt shown in personal highlights area."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when highlight was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last color change."
+        }
+      },
+      "required": [
+        "ownerId",
+        "verseKey",
+        "bookId",
+        "chapter",
+        "verse",
+        "color",
+        "referenceLabel",
+        "textSnapshot",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BibleNote": {
+      "title": "BibleNote",
+      "description": "Personal study note or devotional reflection linked to a specific ARA Bible verse.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "verseKey": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+_[0-9]+_[0-9]+$",
+          "description": "Canonical verse key formatted as bookId_chapter_verse."
+        },
+        "bookId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]+$",
+          "description": "Canonical book ID."
+        },
+        "chapter": {
+          "type": "number",
+          "description": "Chapter number (1 to 150)."
+        },
+        "verse": {
+          "type": "number",
+          "description": "Verse number (1 to 176)."
+        },
+        "referenceLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Human-readable Portuguese ARA reference label."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "User's personal reflection or note text."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when note was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last note edit."
+        }
+      },
+      "required": [
+        "ownerId",
+        "verseKey",
+        "bookId",
+        "chapter",
+        "verse",
+        "referenceLabel",
+        "content",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BibleFavorite": {
+      "title": "BibleFavorite",
+      "description": "Bookmarked favorite ARA Bible verse saved by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "verseKey": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9]+_[0-9]+_[0-9]+$",
+          "description": "Canonical verse key formatted as bookId_chapter_verse."
+        },
+        "bookId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 12,
+          "pattern": "^[a-z0-9]+$",
+          "description": "Canonical book ID."
+        },
+        "chapter": {
+          "type": "number",
+          "description": "Chapter number (1 to 150)."
+        },
+        "verse": {
+          "type": "number",
+          "description": "Verse number (1 to 176)."
+        },
+        "referenceLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "description": "Human-readable Portuguese ARA reference label."
+        },
+        "textSnapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 900,
+          "description": "Verse text saved with the favorite."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when favorite was added."
+        }
+      },
+      "required": [
+        "ownerId",
+        "verseKey",
+        "bookId",
+        "chapter",
+        "verse",
+        "referenceLabel",
+        "textSnapshot",
+        "createdAt"
+      ]
+    },
+    "HymnalFavorite": {
+      "title": "HymnalFavorite",
+      "description": "Bookmarked favorite Cantor Cristão hymn (1 to 581) saved by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "hymnKey": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 16,
+          "pattern": "^hino_[1-9][0-9]{0,2}$",
+          "description": "Canonical hymn key formatted as hino_{number}."
+        },
+        "hymnNumber": {
+          "type": "number",
+          "description": "Cantor Cristão hymn number (1 to 581)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Hymn title."
+        },
+        "firstLine": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Opening line excerpt of the hymn."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when favorite was added."
+        }
+      },
+      "required": ["ownerId", "hymnKey", "hymnNumber", "title", "firstLine", "createdAt"]
+    },
+    "HymnalNote": {
+      "title": "HymnalNote",
+      "description": "Personal musical key, worship direction, or devotional note linked to a Cantor Cristão hymn.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "hymnKey": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 16,
+          "pattern": "^hino_[1-9][0-9]{0,2}$",
+          "description": "Canonical hymn key formatted as hino_{number}."
+        },
+        "hymnNumber": {
+          "type": "number",
+          "description": "Cantor Cristão hymn number (1 to 581)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Hymn title."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "User note or musical key reflection."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when note was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last note update."
+        }
+      },
+      "required": ["ownerId", "hymnKey", "hymnNumber", "title", "content", "createdAt", "updatedAt"]
+    },
+    "SongbookFavorite": {
+      "title": "SongbookFavorite",
+      "description": "Bookmarked favorite song from Caderno de Corinhos or Top Gospel 2026.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "songId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Canonical song identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Song title."
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Artist or congregational origin."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["corinho-tradicional", "cantico-biblico", "top-2026", "meu-gp"],
+          "maxLength": 32,
+          "description": "Songbook category."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when favorite was created."
+        }
+      },
+      "required": ["ownerId", "songId", "title", "artist", "category", "createdAt"]
+    },
+    "SongbookNote": {
+      "title": "SongbookNote",
+      "description": "Personal musical key, worship notes, and optional custom GP lyrics/chords linked to a song.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "songId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Canonical song identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Song title."
+        },
+        "customKey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 12,
+          "description": "Optional custom musical key override."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000,
+          "description": "Personal note or arrangement instruction."
+        },
+        "customLyrics": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 6000,
+          "description": "Optional licensed/church lyrics and chords pasted by the user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "songId", "title", "customKey", "content", "customLyrics", "createdAt", "updatedAt"]
+    },
+    "SongbookCustomSong": {
+      "title": "SongbookCustomSong",
+      "description": "Custom corinho or worship song added by the user to their personal GP songbook.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "songId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Canonical custom song identifier."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Song title."
+        },
+        "artist": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "description": "Ministry, artist, or origin."
+        },
+        "moment": {
+          "type": "string",
+          "enum": ["abertura", "adoracao", "celebracao", "comunhao", "consagracao"],
+          "maxLength": 24,
+          "description": "Suggested worship moment."
+        },
+        "keySignature": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Musical key signature."
+        },
+        "bibleReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Optional biblical reference."
+        },
+        "lyrics": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6000,
+          "description": "Full lyrics with optional [coro] or [ponte] markers."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when song was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "songId", "title", "artist", "moment", "keySignature", "bibleReference", "lyrics", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only root profile document anchoring private Bible and Hymnal subcollections."
+    },
+    "/users/{userId}/biblePreferences/{prefId}": {
+      "schema": { "$ref": "#/entities/BiblePreferences" },
+      "description": "User reading font size and last opened ARA book/chapter."
+    },
+    "/users/{userId}/bibleHighlights/{verseKey}": {
+      "schema": { "$ref": "#/entities/BibleHighlight" },
+      "description": "User color-coded Bible verse highlights."
+    },
+    "/users/{userId}/bibleNotes/{verseKey}": {
+      "schema": { "$ref": "#/entities/BibleNote" },
+      "description": "User personal study notes linked to specific verses."
+    },
+    "/users/{userId}/bibleFavorites/{verseKey}": {
+      "schema": { "$ref": "#/entities/BibleFavorite" },
+      "description": "User favorited Bible verses."
+    },
+    "/users/{userId}/hymnalFavorites/{hymnKey}": {
+      "schema": { "$ref": "#/entities/HymnalFavorite" },
+      "description": "User favorited Cantor Cristão hymns."
+    },
+    "/users/{userId}/hymnalNotes/{hymnKey}": {
+      "schema": { "$ref": "#/entities/HymnalNote" },
+      "description": "User personal notes and musical keys linked to Cantor Cristão hymns."
+    },
+    "/users/{userId}/songbookFavorites/{songId}": {
+      "schema": { "$ref": "#/entities/SongbookFavorite" },
+      "description": "User favorited corinhos and Top 2026 worship songs."
+    },
+    "/users/{userId}/songbookNotes/{songId}": {
+      "schema": { "$ref": "#/entities/SongbookNote" },
+      "description": "User musical key overrides, worship notes, and optional custom GP lyrics."
+    },
+    "/users/{userId}/songbookCustomSongs/{songId}": {
+      "schema": { "$ref": "#/entities/SongbookCustomSong" },
+      "description": "Custom corinhos and worship songs created by the user."
+    }
+  }
+}

@@ -126,9 +126,10 @@ export function WhatsAppStudioView({
     return getBirthdayMembersForCelebrationMonth(
       birthdays,
       parsed.month,
-      settings.birthdayCadence
+      settings.birthdayCadence,
+      settings.birthdaySchedule
     ).map((m) => formatBirthdayMemberShort(m));
-  }, [selectedEvent, birthdays, settings.birthdayCadence]);
+  }, [selectedEvent, birthdays, settings.birthdayCadence, settings.birthdaySchedule]);
 
   const [tone, setTone] = useState<WhatsAppTone>('acolhedor');
   const [extraInstruction, setExtraInstruction] = useState('');

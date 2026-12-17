@@ -8,6 +8,21 @@ export type PeriodSelection = 'annual' | 'monthly' | 1 | 2 | 3 | 4;
 
 export type BirthdayCadence = 1 | 2 | 3;
 
+export type BirthdaySchedulePreset =
+  | 'monthly'
+  | 'bimonthly'
+  | 'quarterly'
+  | 'quadrimestral'
+  | 'semiannual';
+
+export interface BirthdayCelebrationRule {
+  id: string;
+  /** Month (1..12) when this celebration party takes place */
+  celebrationMonth: number;
+  /** Sorted unique months (1..12) celebrated together in this party */
+  months: number[];
+}
+
 export type StudyCadence = 'biweekly' | 'weekly';
 
 export type BirthdayKind = 'birthday' | 'anniversary';
@@ -19,7 +34,10 @@ export type ViewMode =
   | 'members'
   | 'analytics'
   | 'whatsapp'
+  | 'bible'
   | 'reading'
+  | 'hymnal'
+  | 'songbook'
   | 'birthdays'
   | 'church'
   | 'print'
@@ -384,6 +402,8 @@ export interface AppSettings {
   readingStartDate: string;
   /** Birthday celebration cadence: 1 = monthly, 2 = bimonthly, 3 = quarterly */
   birthdayCadence: BirthdayCadence;
+  /** Optional custom celebration schedule (checkbox-driven groups of months) */
+  birthdaySchedule?: BirthdayCelebrationRule[];
   /** Study meeting cadence: 'biweekly' (15 em 15 dias) or 'weekly' (toda semana) */
   studyCadence: StudyCadence;
   /** Default study weekday (0 = Domingo .. 6 = Sábado; default 5 = Sexta-feira) */

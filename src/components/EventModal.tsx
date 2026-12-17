@@ -17,12 +17,20 @@ import {
   Utensils,
   X,
 } from 'lucide-react';
-import { BirthdayCadence, BirthdayMember, CalendarEvent, EventCategory } from '../types/calendar';
+import {
+  BirthdayCadence,
+  BirthdayCelebrationRule,
+  BirthdayMember,
+  CalendarEvent,
+  EventCategory,
+} from '../types/calendar';
 import {
   formatFullDate,
+  formatMonthsListPt,
   formatWhatsAppInvite,
   getBirthdayMembersForCelebrationMonth,
   getCategoryDisplayName,
+  getCycleMonthsForCelebrationMonth,
   getMonthMeta,
   parseIsoDate,
   validateEventInput,
@@ -34,6 +42,7 @@ interface EventModalProps {
   calendarYear: number;
   birthdays: BirthdayMember[];
   birthdayCadence?: BirthdayCadence;
+  birthdaySchedule?: BirthdayCelebrationRule[];
   readOnly?: boolean;
   onClose: () => void;
   onSaveEvent: (updated: CalendarEvent) => void;
@@ -48,6 +57,7 @@ export function EventModal({
   calendarYear,
   birthdays,
   birthdayCadence = 1,
+  birthdaySchedule,
   readOnly = false,
   onClose,
   onSaveEvent,
@@ -118,14 +128,25 @@ export function EventModal({
   const monthMeta = parsed ? getMonthMeta(parsed.month) : undefined;
   const quarterlyMembers =
     event.category === 'birthday' && parsed
-      ? getBirthdayMembersForCelebrationMonth(birthdays, parsed.month, birthdayCadence)
+      ? getBirthdayMembersForCelebrationMonth(
+          birthdays,
+          parsed.month,
+          birthdayCadence,
+          birthdaySchedule
+        )
+      : [];
+  const cycleMonths =
+    event.category === 'birthday' && parsed
+      ? getCycleMonthsForCelebrationMonth(parsed.month, birthdayCadence, birthdaySchedule)
       : [];
   const cadencePeriodText =
-    birthdayCadence === 1
-      ? 'neste mês'
-      : birthdayCadence === 2
-        ? 'neste bimestre'
-        : 'neste trimestre';
+    cycleMonths.length > 1
+      ? `em ${formatMonthsListPt(cycleMonths, true)}`
+      : birthdayCadence === 1
+        ? 'neste mês'
+        : birthdayCadence === 2
+          ? 'neste bimestre'
+          : 'neste trimestre';
 
   const handleCopyWhatsApp = async () => {
     const invite = formatWhatsAppInvite(

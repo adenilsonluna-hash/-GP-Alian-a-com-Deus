@@ -1,0 +1,478 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny everything not explicitly matched
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBookId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 12 && id.matches('^[a-z0-9]+$');
+    }
+
+    function isValidVerseKey(key) {
+      return key is string && key.size() >= 4 && key.size() <= 32 && key.matches('^[a-z0-9]+_[0-9]+_[0-9]+$');
+    }
+
+    function isValidHymnKey(key) {
+      return key is string && key.size() >= 6 && key.size() <= 16 && key.matches('^hino_[1-9][0-9]{0,2}$');
+    }
+
+    function isValidSongId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function userProfileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // --- Entity Validation Blueprints (Synced verbatim with firebase-blueprint.json) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBiblePreferences(data) {
+      return data.keys().hasAll(['ownerId', 'fontSize', 'lastBookId', 'lastChapter', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'fontSize', 'lastBookId', 'lastChapter', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.fontSize is number
+        && data.fontSize >= 14
+        && data.fontSize <= 28
+        && isValidBookId(data.lastBookId)
+        && data.lastChapter is int
+        && data.lastChapter >= 1
+        && data.lastChapter <= 150
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBibleHighlight(data, verseKey) {
+      return data.keys().hasAll(['ownerId', 'verseKey', 'bookId', 'chapter', 'verse', 'color', 'referenceLabel', 'textSnapshot', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'verseKey', 'bookId', 'chapter', 'verse', 'color', 'referenceLabel', 'textSnapshot', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidVerseKey(data.verseKey)
+        && data.verseKey == verseKey
+        && isValidBookId(data.bookId)
+        && data.chapter is int
+        && data.chapter >= 1
+        && data.chapter <= 150
+        && data.verse is int
+        && data.verse >= 1
+        && data.verse <= 176
+        && data.color is string
+        && data.color.size() <= 16
+        && data.color in ['gold', 'emerald', 'sky', 'rose', 'violet']
+        && data.referenceLabel is string
+        && data.referenceLabel.size() >= 3
+        && data.referenceLabel.size() <= 80
+        && data.textSnapshot is string
+        && data.textSnapshot.size() >= 1
+        && data.textSnapshot.size() <= 900
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBibleNote(data, verseKey) {
+      return data.keys().hasAll(['ownerId', 'verseKey', 'bookId', 'chapter', 'verse', 'referenceLabel', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'verseKey', 'bookId', 'chapter', 'verse', 'referenceLabel', 'content', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidVerseKey(data.verseKey)
+        && data.verseKey == verseKey
+        && isValidBookId(data.bookId)
+        && data.chapter is int
+        && data.chapter >= 1
+        && data.chapter <= 150
+        && data.verse is int
+        && data.verse >= 1
+        && data.verse <= 176
+        && data.referenceLabel is string
+        && data.referenceLabel.size() >= 3
+        && data.referenceLabel.size() <= 80
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBibleFavorite(data, verseKey) {
+      return data.keys().hasAll(['ownerId', 'verseKey', 'bookId', 'chapter', 'verse', 'referenceLabel', 'textSnapshot', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'verseKey', 'bookId', 'chapter', 'verse', 'referenceLabel', 'textSnapshot', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidVerseKey(data.verseKey)
+        && data.verseKey == verseKey
+        && isValidBookId(data.bookId)
+        && data.chapter is int
+        && data.chapter >= 1
+        && data.chapter <= 150
+        && data.verse is int
+        && data.verse >= 1
+        && data.verse <= 176
+        && data.referenceLabel is string
+        && data.referenceLabel.size() >= 3
+        && data.referenceLabel.size() <= 80
+        && data.textSnapshot is string
+        && data.textSnapshot.size() >= 1
+        && data.textSnapshot.size() <= 900
+        && data.createdAt is timestamp;
+    }
+
+    function isValidHymnalFavorite(data, hymnKey) {
+      return data.keys().hasAll(['ownerId', 'hymnKey', 'hymnNumber', 'title', 'firstLine', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'hymnKey', 'hymnNumber', 'title', 'firstLine', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidHymnKey(data.hymnKey)
+        && data.hymnKey == hymnKey
+        && data.hymnNumber is int
+        && data.hymnNumber >= 1
+        && data.hymnNumber <= 581
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.firstLine is string
+        && data.firstLine.size() >= 1
+        && data.firstLine.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    function isValidHymnalNote(data, hymnKey) {
+      return data.keys().hasAll(['ownerId', 'hymnKey', 'hymnNumber', 'title', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'hymnKey', 'hymnNumber', 'title', 'content', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidHymnKey(data.hymnKey)
+        && data.hymnKey == hymnKey
+        && data.hymnNumber is int
+        && data.hymnNumber >= 1
+        && data.hymnNumber <= 581
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 2000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSongbookFavorite(data, songId) {
+      return data.keys().hasAll(['ownerId', 'songId', 'title', 'artist', 'category', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'songId', 'title', 'artist', 'category', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidSongId(data.songId)
+        && data.songId == songId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.artist is string
+        && data.artist.size() >= 1
+        && data.artist.size() <= 140
+        && data.category is string
+        && data.category.size() <= 32
+        && data.category in ['corinho-tradicional', 'cantico-biblico', 'top-2026', 'meu-gp']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSongbookNote(data, songId) {
+      return data.keys().hasAll(['ownerId', 'songId', 'title', 'customKey', 'content', 'customLyrics', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'songId', 'title', 'customKey', 'content', 'customLyrics', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidSongId(data.songId)
+        && data.songId == songId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.customKey is string
+        && data.customKey.size() <= 12
+        && data.content is string
+        && data.content.size() <= 2000
+        && data.customLyrics is string
+        && data.customLyrics.size() <= 6000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSongbookCustomSong(data, songId) {
+      return data.keys().hasAll(['ownerId', 'songId', 'title', 'artist', 'moment', 'keySignature', 'bibleReference', 'lyrics', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'songId', 'title', 'artist', 'moment', 'keySignature', 'bibleReference', 'lyrics', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidSongId(data.songId)
+        && data.songId == songId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.artist is string
+        && data.artist.size() >= 1
+        && data.artist.size() <= 140
+        && data.moment is string
+        && data.moment.size() <= 24
+        && data.moment in ['abertura', 'adoracao', 'celebracao', 'comunhao', 'consagracao']
+        && data.keySignature is string
+        && data.keySignature.size() >= 1
+        && data.keySignature.size() <= 12
+        && data.bibleReference is string
+        && data.bibleReference.size() <= 120
+        && data.lyrics is string
+        && data.lyrics.size() >= 1
+        && data.lyrics.size() <= 6000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection 1: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      // --- Collection 2: /users/{userId}/biblePreferences/{prefId} ---
+      match /biblePreferences/{prefId} {
+        allow get: if isValidId(userId) && prefId == 'reader' && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && prefId == 'reader'
+          && isValidBiblePreferences(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && prefId == 'reader'
+          && isValidBiblePreferences(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['fontSize', 'lastBookId', 'lastChapter', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && prefId == 'reader';
+      }
+
+      // --- Collection 3: /users/{userId}/bibleHighlights/{verseKey} ---
+      match /bibleHighlights/{verseKey} {
+        allow get: if isValidId(userId) && isValidVerseKey(verseKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidVerseKey(verseKey)
+          && isValidBibleHighlight(incoming(), verseKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidVerseKey(verseKey)
+          && isValidBibleHighlight(incoming(), verseKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().verseKey == existing().verseKey
+          && incoming().bookId == existing().bookId
+          && incoming().chapter == existing().chapter
+          && incoming().verse == existing().verse
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['color', 'textSnapshot', 'referenceLabel', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidVerseKey(verseKey);
+      }
+
+      // --- Collection 4: /users/{userId}/bibleNotes/{verseKey} ---
+      match /bibleNotes/{verseKey} {
+        allow get: if isValidId(userId) && isValidVerseKey(verseKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidVerseKey(verseKey)
+          && isValidBibleNote(incoming(), verseKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidVerseKey(verseKey)
+          && isValidBibleNote(incoming(), verseKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().verseKey == existing().verseKey
+          && incoming().bookId == existing().bookId
+          && incoming().chapter == existing().chapter
+          && incoming().verse == existing().verse
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'referenceLabel', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidVerseKey(verseKey);
+      }
+
+      // --- Collection 5: /users/{userId}/bibleFavorites/{verseKey} ---
+      match /bibleFavorites/{verseKey} {
+        allow get: if isValidId(userId) && isValidVerseKey(verseKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidVerseKey(verseKey)
+          && isValidBibleFavorite(incoming(), verseKey)
+          && incoming().createdAt == request.time
+          && userProfileExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidVerseKey(verseKey);
+      }
+
+      // --- Collection 6: /users/{userId}/hymnalFavorites/{hymnKey} ---
+      match /hymnalFavorites/{hymnKey} {
+        allow get: if isValidId(userId) && isValidHymnKey(hymnKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidHymnKey(hymnKey)
+          && isValidHymnalFavorite(incoming(), hymnKey)
+          && incoming().createdAt == request.time
+          && userProfileExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidHymnKey(hymnKey);
+      }
+
+      // --- Collection 7: /users/{userId}/hymnalNotes/{hymnKey} ---
+      match /hymnalNotes/{hymnKey} {
+        allow get: if isValidId(userId) && isValidHymnKey(hymnKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidHymnKey(hymnKey)
+          && isValidHymnalNote(incoming(), hymnKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidHymnKey(hymnKey)
+          && isValidHymnalNote(incoming(), hymnKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().hymnKey == existing().hymnKey
+          && incoming().hymnNumber == existing().hymnNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidHymnKey(hymnKey);
+      }
+
+      // --- Collection 8: /users/{userId}/songbookFavorites/{songId} ---
+      match /songbookFavorites/{songId} {
+        allow get: if isValidId(userId) && isValidSongId(songId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidSongId(songId)
+          && isValidSongbookFavorite(incoming(), songId)
+          && incoming().createdAt == request.time
+          && userProfileExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidSongId(songId);
+      }
+
+      // --- Collection 9: /users/{userId}/songbookNotes/{songId} ---
+      match /songbookNotes/{songId} {
+        allow get: if isValidId(userId) && isValidSongId(songId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidSongId(songId)
+          && isValidSongbookNote(incoming(), songId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidSongId(songId)
+          && isValidSongbookNote(incoming(), songId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().songId == existing().songId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'customKey', 'content', 'customLyrics', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidSongId(songId);
+      }
+
+      // --- Collection 10: /users/{userId}/songbookCustomSongs/{songId} ---
+      match /songbookCustomSongs/{songId} {
+        allow get: if isValidId(userId) && isValidSongId(songId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidSongId(songId)
+          && isValidSongbookCustomSong(incoming(), songId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidSongId(songId)
+          && isValidSongbookCustomSong(incoming(), songId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().songId == existing().songId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'moment', 'keySignature', 'bibleReference', 'lyrics', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidSongId(songId);
+      }
+    }
+  }
+}

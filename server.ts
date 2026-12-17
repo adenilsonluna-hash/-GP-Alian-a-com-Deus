@@ -309,6 +309,380 @@ async function startServer() {
     }
   });
 
+  // --- Full Integral ARA Bible Proxy (API.Bible when configured + Bolls ARA integral fallback) ---
+  const API_BIBLE_BASE = 'https://api.scripture.api.bible/v1';
+  const BOLLS_BIBLE_BASE = 'https://bolls.life';
+  const SBB_COPYRIGHT =
+    'Texto bíblico: Almeida Revista e Atualizada (ARA), 2ª edição. © 1993 Sociedade Bíblica do Brasil (SBB). Todos os direitos reservados.';
+  let cachedAraBibleMeta: { id: string; name: string; copyright: string } | null = null;
+
+  const CANONICAL_USFM_ORDER: string[] = [
+    'GEN', 'EXO', 'LEV', 'NUM', 'DEU', 'JOS', 'JDG', 'RUT', '1SA', '2SA',
+    '1KI', '2KI', '1CH', '2CH', 'EZR', 'NEH', 'EST', 'JOB', 'PSA', 'PRO',
+    'ECC', 'SNG', 'ISA', 'JER', 'LAM', 'EZK', 'DAN', 'HOS', 'JOL', 'AMO',
+    'OBA', 'JON', 'MIC', 'NAM', 'HAB', 'ZEP', 'HAG', 'ZEC', 'MAL',
+    'MAT', 'MRK', 'LUK', 'JHN', 'ACT', 'ROM', '1CO', '2CO', 'GAL', 'EPH',
+    'PHP', 'COL', '1TH', '2TH', '1TI', '2TI', 'TIT', 'PHM', 'HEB', 'JAS',
+    '1PE', '2PE', '1JN', '2JN', '3JN', 'JUD', 'REV',
+  ];
+
+  const USFM_TO_ORDER: Record<string, number> = Object.fromEntries(
+    CANONICAL_USFM_ORDER.map((code, idx) => [code, idx + 1])
+  );
+
+  const ORDER_TO_USFM: Record<number, string> = Object.fromEntries(
+    CANONICAL_USFM_ORDER.map((code, idx) => [idx + 1, code])
+  );
+
+  // In-memory cache of integral ARA chapters (entire Bible is 1,189 chapters)
+  const serverChapterCache = new Map<
+    string,
+    { verses: Array<{ verse: number; text: string }>; source: 'api-bible' | 'bolls-ara'; copyright: string }
+  >();
+
+  function cleanRemoteVerseText(raw: string): string {
+    let text = raw
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(/<\/?[^>]+>/g, '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&amp;/gi, '&')
+      .replace(/èmega/gi, 'Ômega')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // Remove extraneous single-quote wrappers used by red-letter digital feeds around words of Christ
+    if (text.startsWith("'") && text.endsWith("'") && text.length > 2) {
+      const inner = text.slice(1, -1).trim();
+      if (!inner.includes("'")) {
+        text = inner;
+      }
+    }
+    text = text.replace(/:\s*'([^']+)'/g, ': $1');
+    return text.trim();
+  }
+
+  async function resolveLicensedAraBible(
+    apiKey: string
+  ): Promise<{ id: string; name: string; copyright: string } | null> {
+    if (cachedAraBibleMeta) return cachedAraBibleMeta;
+
+    const explicitId = process.env.API_BIBLE_ARA_ID?.trim();
+    if (explicitId) {
+      // Verify the key and Bible ID actually authenticate against API.Bible before using
+      const checkResp = await fetch(`${API_BIBLE_BASE}/bibles/${encodeURIComponent(explicitId)}`, {
+        headers: { 'api-key': apiKey, Accept: 'application/json' },
+      });
+      if (!checkResp.ok) return null;
+      cachedAraBibleMeta = {
+        id: explicitId,
+        name: 'Almeida Revista e Atualizada (ARA)',
+        copyright: SBB_COPYRIGHT,
+      };
+      return cachedAraBibleMeta;
+    }
+
+    const resp = await fetch(`${API_BIBLE_BASE}/bibles?language=por`, {
+      headers: { 'api-key': apiKey, Accept: 'application/json' },
+    });
+    if (!resp.ok) return null;
+
+    const payload = (await resp.json()) as {
+      data?: Array<{
+        id?: string;
+        name?: string;
+        nameLocal?: string;
+        abbreviation?: string;
+        abbreviationLocal?: string;
+        copyright?: string;
+      }>;
+    };
+
+    const candidates = payload.data ?? [];
+    const araMatch = candidates.find((item) => {
+      const combined = `${item.name ?? ''} ${item.nameLocal ?? ''} ${item.abbreviation ?? ''} ${item.abbreviationLocal ?? ''}`
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      return combined.includes('revista e atualizada') || /\bara\b/.test(combined);
+    });
+
+    if (!araMatch?.id) return null;
+    cachedAraBibleMeta = {
+      id: araMatch.id,
+      name: araMatch.nameLocal || araMatch.name || 'Almeida Revista e Atualizada (ARA)',
+      copyright: araMatch.copyright || SBB_COPYRIGHT,
+    };
+    return cachedAraBibleMeta;
+  }
+
+  function parseApiBibleChapterText(rawContent: string): Array<{ verse: number; text: string }> {
+    const cleaned = rawContent
+      .replace(/\r/g, '\n')
+      .replace(/\u00a0/g, ' ')
+      .trim();
+
+    const verses: Array<{ verse: number; text: string }> = [];
+    const regex = /\[(\d{1,3})\]\s*([^\[]+)/g;
+    let match: RegExpExecArray | null = null;
+    while ((match = regex.exec(cleaned)) !== null) {
+      const verseNum = Number(match[1]);
+      const verseText = cleanRemoteVerseText(match[2]);
+      if (Number.isInteger(verseNum) && verseNum > 0 && verseText) {
+        verses.push({ verse: verseNum, text: verseText });
+      }
+    }
+    return verses;
+  }
+
+  async function fetchBollsAraChapter(
+    bookOrder: number,
+    chapterNum: number
+  ): Promise<Array<{ verse: number; text: string }> | null> {
+    const url = `${BOLLS_BIBLE_BASE}/get-chapter/ARA/${bookOrder}/${chapterNum}/`;
+    const resp = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': 'gp-alianca-bible-reader/1.0' },
+    });
+    if (!resp.ok) return null;
+
+    const data = (await resp.json()) as Array<{ verse?: number; text?: string }>;
+    if (!Array.isArray(data) || data.length === 0) return null;
+
+    const verses: Array<{ verse: number; text: string }> = [];
+    for (const item of data) {
+      const vNum = Number(item.verse);
+      const vText = typeof item.text === 'string' ? cleanRemoteVerseText(item.text) : '';
+      if (Number.isInteger(vNum) && vNum > 0 && vText) {
+        verses.push({ verse: vNum, text: vText });
+      }
+    }
+    verses.sort((a, b) => a.verse - b.verse);
+    return verses.length > 0 ? verses : null;
+  }
+
+  app.get('/api/bible/ara/status', async (_req: Request, res: Response) => {
+    const apiKey = process.env.API_BIBLE_KEY?.trim();
+    if (apiKey) {
+      try {
+        const meta = await resolveLicensedAraBible(apiKey);
+        if (meta) {
+          res.json({
+            apiConfigured: true,
+            provider: 'api-bible',
+            bibleName: meta.name,
+            bibleId: meta.id,
+            totalBooks: 66,
+            totalChapters: 1189,
+            copyright: meta.copyright,
+          });
+          return;
+        }
+      } catch {
+        // Fall through cleanly to integral ARA feed
+      }
+    }
+
+    res.json({
+      apiConfigured: true,
+      provider: 'bolls-ara',
+      bibleName: 'Almeida Revista e Atualizada (ARA)',
+      bibleId: 'ARA',
+      totalBooks: 66,
+      totalChapters: 1189,
+      copyright: SBB_COPYRIGHT,
+    });
+  });
+
+  app.get('/api/bible/ara/chapter/:usfm/:chapter', async (req: Request, res: Response) => {
+    const usfm = sanitizeString(req.params.usfm, 8).toUpperCase();
+    const chapterNum = Number(req.params.chapter);
+    const bookOrder = USFM_TO_ORDER[usfm];
+
+    if (!bookOrder || !Number.isInteger(chapterNum) || chapterNum < 1 || chapterNum > 150) {
+      res.status(400).json({ error: 'Referência de livro ou capítulo inválida.' });
+      return;
+    }
+
+    const cacheKey = `${usfm}_${chapterNum}`;
+    const cached = serverChapterCache.get(cacheKey);
+    if (cached) {
+      res.json({
+        usfm,
+        chapter: chapterNum,
+        verses: cached.verses,
+        source: cached.source,
+        copyright: cached.copyright,
+      });
+      return;
+    }
+
+    // 1. Prefer official API.Bible ARA if API_BIBLE_KEY is configured
+    const apiKey = process.env.API_BIBLE_KEY?.trim();
+    if (apiKey) {
+      try {
+        const meta = await resolveLicensedAraBible(apiKey);
+        if (meta) {
+          const chapterId = `${usfm}.${chapterNum}`;
+          const url = `${API_BIBLE_BASE}/bibles/${encodeURIComponent(meta.id)}/chapters/${encodeURIComponent(chapterId)}?content-type=text&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true`;
+          const resp = await fetch(url, {
+            headers: { 'api-key': apiKey, Accept: 'application/json' },
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              data?: { content?: string; copyright?: string };
+            };
+            const verses = parseApiBibleChapterText(data.data?.content ?? '');
+            if (verses.length > 0) {
+              const entry = {
+                verses,
+                source: 'api-bible' as const,
+                copyright: data.data?.copyright || meta.copyright,
+              };
+              serverChapterCache.set(cacheKey, entry);
+              res.json({ usfm, chapter: chapterNum, ...entry });
+              return;
+            }
+          }
+        }
+      } catch {
+        // Gracefully fall back to integral ARA service
+      }
+    }
+
+    // 2. Integral ARA feed (all 66 books / 1,189 chapters / 31,100+ verses)
+    try {
+      const verses = await fetchBollsAraChapter(bookOrder, chapterNum);
+      if (!verses) {
+        res.status(404).json({ error: 'Capítulo ARA não encontrado.' });
+        return;
+      }
+      const entry = {
+        verses,
+        source: 'bolls-ara' as const,
+        copyright: SBB_COPYRIGHT,
+      };
+      if (serverChapterCache.size > 1500) {
+        serverChapterCache.clear();
+      }
+      serverChapterCache.set(cacheKey, entry);
+      res.json({ usfm, chapter: chapterNum, ...entry });
+    } catch {
+      res.status(502).json({ error: 'Não foi possível carregar o capítulo ARA no momento.' });
+    }
+  });
+
+  app.get('/api/bible/ara/search', async (req: Request, res: Response) => {
+    const q = sanitizeString(req.query.q, 120);
+    if (q.length < 2) {
+      res.status(400).json({ error: 'Informe ao menos 2 caracteres para buscar.' });
+      return;
+    }
+
+    const filterUsfm = sanitizeString(req.query.book, 8).toUpperCase();
+    const filterTestament = sanitizeString(req.query.testament, 8).toUpperCase();
+    const filterOrder = filterUsfm && filterUsfm !== 'ALL' ? USFM_TO_ORDER[filterUsfm] : undefined;
+
+    // 1. Official API.Bible search if configured
+    const apiKey = process.env.API_BIBLE_KEY?.trim();
+    if (apiKey) {
+      try {
+        const meta = await resolveLicensedAraBible(apiKey);
+        if (meta) {
+          const url = `${API_BIBLE_BASE}/bibles/${encodeURIComponent(meta.id)}/search?query=${encodeURIComponent(q)}&limit=50`;
+          const resp = await fetch(url, {
+            headers: { 'api-key': apiKey, Accept: 'application/json' },
+          });
+          if (resp.ok) {
+            const data = (await resp.json()) as {
+              data?: {
+                total?: number;
+                verses?: Array<{
+                  id?: string;
+                  bookId?: string;
+                  chapterId?: string;
+                  reference?: string;
+                  text?: string;
+                }>;
+              };
+            };
+            const cleaned = (data.data?.verses ?? []).map((v) => ({
+              usfm: (v.bookId || '').toUpperCase(),
+              chapter: Number((v.chapterId || '').split('.')[1] || 1),
+              verse: Number((v.id || '').split('.')[2] || 1),
+              text: cleanRemoteVerseText(v.text || ''),
+            }));
+            res.json({
+              total: data.data?.total ?? cleaned.length,
+              verses: cleaned,
+              source: 'api-bible',
+              copyright: meta.copyright,
+            });
+            return;
+          }
+        }
+      } catch {
+        // Fall through to Bolls ARA search
+      }
+    }
+
+    // 2. Integral ARA search across all 66 books / 31,100+ verses
+    try {
+      const params = new URLSearchParams({
+        search: q,
+        match_case: 'false',
+        match_whole: 'false',
+        limit: '60',
+      });
+      if (filterOrder) {
+        params.set('book', String(filterOrder));
+      } else if (filterTestament === 'AT') {
+        params.set('book', 'ot');
+      } else if (filterTestament === 'NT') {
+        params.set('book', 'nt');
+      }
+
+      const url = `${BOLLS_BIBLE_BASE}/v2/find/ARA?${params.toString()}`;
+      const resp = await fetch(url, {
+        headers: { Accept: 'application/json', 'User-Agent': 'gp-alianca-bible-reader/1.0' },
+      });
+      if (!resp.ok) {
+        res.status(502).json({ error: 'Erro na pesquisa integral da Bíblia ARA.' });
+        return;
+      }
+
+      const data = (await resp.json()) as {
+        total?: number;
+        results?: Array<{
+          book?: number;
+          chapter?: number;
+          verse?: number;
+          text?: string;
+        }>;
+      };
+
+      const verses = (data.results ?? [])
+        .map((item) => {
+          const usfm = item.book ? ORDER_TO_USFM[item.book] : '';
+          const ch = Number(item.chapter);
+          const v = Number(item.verse);
+          const text = typeof item.text === 'string' ? cleanRemoteVerseText(item.text) : '';
+          if (!usfm || !Number.isInteger(ch) || !Number.isInteger(v) || !text) return null;
+          return { usfm, chapter: ch, verse: v, text };
+        })
+        .filter((x): x is { usfm: string; chapter: number; verse: number; text: string } => x !== null);
+
+      res.json({
+        total: data.total ?? verses.length,
+        verses,
+        source: 'bolls-ara',
+        copyright: SBB_COPYRIGHT,
+      });
+    } catch {
+      res.status(502).json({ error: 'Não foi possível realizar a pesquisa integral na Bíblia ARA.' });
+    }
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
 
   if (!isProd) {

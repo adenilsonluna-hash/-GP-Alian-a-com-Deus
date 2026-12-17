@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { Check, ChevronRight, Clock, Copy, MapPin, User } from 'lucide-react';
 import { MONTHS_2027 } from '../data/calendar2027';
-import { BirthdayCadence, BirthdayMember, CalendarEvent, MonthMeta } from '../types/calendar';
+import {
+  BirthdayCadence,
+  BirthdayCelebrationRule,
+  BirthdayMember,
+  CalendarEvent,
+  MonthMeta,
+} from '../types/calendar';
 import {
   formatShortDate,
   formatWhatsAppInvite,
@@ -16,6 +22,7 @@ interface AgendaViewProps {
   events: CalendarEvent[];
   birthdays: BirthdayMember[];
   birthdayCadence?: BirthdayCadence;
+  birthdaySchedule?: BirthdayCelebrationRule[];
   onSelectEvent: (event: CalendarEvent) => void;
   onExportEventIcs?: (event: CalendarEvent) => void;
 }
@@ -48,6 +55,7 @@ export function AgendaView({
   events,
   birthdays,
   birthdayCadence = 1,
+  birthdaySchedule,
   onSelectEvent,
 }: AgendaViewProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -64,9 +72,12 @@ export function AgendaView({
     const parsed = parseIsoDate(evt.date);
     const qMembers =
       evt.category === 'birthday' && parsed
-        ? getBirthdayMembersForCelebrationMonth(birthdays, parsed.month, birthdayCadence).map(
-            (b) => b.name
-          )
+        ? getBirthdayMembersForCelebrationMonth(
+            birthdays,
+            parsed.month,
+            birthdayCadence,
+            birthdaySchedule
+          ).map((b) => b.name)
         : [];
     const text = formatWhatsAppInvite(evt, qMembers);
     try {

@@ -764,30 +764,56 @@ export function PrintHubView({
                             </div>
 
                             <div
-                              className={`mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-y py-2 text-[10.5px] ${
+                              className={`mt-3 grid grid-cols-2 gap-2 border-y py-2.5 text-[11.5px] font-medium sm:grid-cols-4 ${
                                 isLight ? 'border-[#dfd0b0] text-[#1e1a14]' : 'border-[#3a2d10] text-[#f5efe0]'
                               }`}
                             >
-                              <span className="inline-flex items-center gap-1.5">
-                                <i className="inline-block h-2.5 w-2.5 rounded-full bg-[#ff9a1f]" />
-                                <span>
+                              <span className="inline-flex items-center gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9.5px] font-bold tabular-nums ${
+                                    isLight ? 'bg-[#e07808] text-white' : 'bg-[#ff9a1f] text-black'
+                                  }`}
+                                >
+                                  12
+                                </span>
+                                <span className="leading-tight">
                                   {getStudyLegendLabel(
                                     settings.studyCadence ?? 'biweekly',
                                     settings.studyWeekday ?? 5
                                   )}
                                 </span>
                               </span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <i className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ff9a1f]" />
-                                <span>Confraternização (sábado)</span>
+                              <span className="inline-flex items-center gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-[9.5px] font-bold tabular-nums ${
+                                    isLight
+                                      ? 'border-[#c96b04] text-[#964400]'
+                                      : 'border-[#ff9a1f] text-[#ffd18a]'
+                                  }`}
+                                >
+                                  16
+                                </span>
+                                <span className="leading-tight">Confraternização (sáb)</span>
                               </span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <i className="inline-block h-2.5 w-2.5 rounded-full bg-white shadow-[0_0_0_1.5px_#ff9a1f]" />
-                                <span>Aniversariantes</span>
+                              <span className="inline-flex items-center gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[9.5px] font-bold text-black shadow-[0_0_0_1.5px_#ff9a1f] tabular-nums"
+                                >
+                                  20
+                                </span>
+                                <span className="leading-tight">Aniversariantes</span>
                               </span>
-                              <span className="inline-flex items-center gap-1.5">
-                                <i className="inline-block h-2.5 w-2.5 rounded-full bg-[#1e7f46]" />
-                                <span>Culto (qua e dom)</span>
+                              <span className="inline-flex items-center gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#166c3a] text-[9.5px] font-bold text-white tabular-nums"
+                                >
+                                  07
+                                </span>
+                                <span className="leading-tight">Culto (qua e dom)</span>
                               </span>
                             </div>
                           </header>
@@ -850,7 +876,8 @@ export function PrintHubView({
                               ? getBirthdayMembersForCelebrationMonth(
                                   birthdays,
                                   monthMeta.month,
-                                  settings.birthdayCadence
+                                  settings.birthdayCadence,
+                                  settings.birthdaySchedule
                                 )
                               : [];
 
@@ -894,14 +921,14 @@ export function PrintHubView({
                                     {monthMeta.theme}
                                   </p>
 
-                                  <table className="mb-2 w-full table-fixed text-center text-[9.5px] tabular-nums">
+                                  <table className="mb-2.5 w-full table-fixed text-center text-[11.5px] tabular-nums">
                                     <thead>
                                       <tr>
                                         {WEEKDAY_INITIALS.map((d, i) => (
                                           <th
                                             key={i}
-                                            className={`pb-0.5 font-medium ${
-                                              isLight ? 'text-[#4a4336]' : 'text-[#c8bfa8]'
+                                            className={`pb-1 text-[10.5px] font-semibold ${
+                                              isLight ? 'text-[#4a4336]' : 'text-[#cfc6b0]'
                                             }`}
                                           >
                                             {d}
@@ -915,8 +942,8 @@ export function PrintHubView({
                                           {week.map((cell, dIdx) => {
                                             if (!cell.day) {
                                               return (
-                                                <td key={dIdx} className="py-[1px]">
-                                                  <span className="inline-flex h-4 w-4" aria-hidden="true" />
+                                                <td key={dIdx} className="py-[1.5px]">
+                                                  <span className="inline-flex h-[22px] w-[22px]" aria-hidden="true" />
                                                 </td>
                                               );
                                             }
@@ -924,23 +951,23 @@ export function PrintHubView({
                                             const badge =
                                               m === 'study'
                                                 ? isLight
-                                                  ? 'bg-[#e07808] text-white font-semibold'
-                                                  : 'bg-[#ff9a1f] text-black font-semibold'
+                                                  ? 'bg-[#e07808] text-white font-bold'
+                                                  : 'bg-[#ff9a1f] text-black font-bold'
                                                 : m === 'fellowship'
                                                   ? isLight
-                                                    ? 'border border-[#c96b04] text-[#964400] font-semibold'
-                                                    : 'border border-[#ff9a1f] text-[#ffc069] font-semibold'
+                                                    ? 'border-[1.5px] border-[#c96b04] text-[#964400] font-bold'
+                                                    : 'border-[1.5px] border-[#ff9a1f] text-[#ffd18a] font-bold'
                                                   : m === 'birthday'
-                                                    ? 'bg-white text-black font-semibold shadow-[0_0_0_1.5px_#ff9a1f]'
+                                                    ? 'bg-white text-black font-bold shadow-[0_0_0_1.5px_#ff9a1f]'
                                                     : m === 'church'
-                                                      ? 'bg-[#166c3a] text-white font-medium'
+                                                      ? 'bg-[#166c3a] text-white font-bold'
                                                       : isLight
-                                                        ? 'text-[#5a5244]'
-                                                        : 'text-[#a69d88]';
+                                                        ? 'text-[#3c352a] font-medium'
+                                                        : 'text-[#d4cbb5] font-medium';
                                             return (
-                                              <td key={dIdx} className="py-[1px]">
+                                              <td key={dIdx} className="py-[1.5px]">
                                                 <span
-                                                  className={`inline-flex h-4 w-4 items-center justify-center rounded-full ${badge}`}
+                                                  className={`inline-flex h-[22px] w-[22px] items-center justify-center rounded-full leading-none ${badge}`}
                                                 >
                                                   {cell.day}
                                                 </span>

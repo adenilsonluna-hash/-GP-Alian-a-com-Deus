@@ -114,7 +114,8 @@ export function ShareCalendarImageModal({
           ? getBirthdayMembersForCelebrationMonth(
               birthdays,
               month.month,
-              settings.birthdayCadence
+              settings.birthdayCadence,
+              settings.birthdaySchedule
             )
           : [];
         return {
@@ -123,7 +124,15 @@ export function ShareCalendarImageModal({
           birthdayMembers,
         };
       });
-  }, [months, events, birthdays, selectedMonths, settings.birthdayCadence, activeYear]);
+  }, [
+    months,
+    events,
+    birthdays,
+    selectedMonths,
+    settings.birthdayCadence,
+    settings.birthdaySchedule,
+    activeYear,
+  ]);
 
   const periodTitle = useMemo(
     () => getSelectedPeriodTitle(selectedMonths, activeYear),

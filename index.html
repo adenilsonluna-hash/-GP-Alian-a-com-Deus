@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -22,8 +22,18 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Jost:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('gp_alianca_theme_v1') === 'light') {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.style.colorScheme = 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-black text-[#e9e2d0] antialiased selection:bg-[#d9b24c]/30 selection:text-[#f2d98c]">
+  <body class="bg-[#FBF9F5] text-[#1C1812] antialiased selection:bg-[#d9b24c]/30 selection:text-[#6e4c0b] dark:bg-black dark:text-[#e9e2d0] dark:selection:text-[#f2d98c]">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_EVENTS_2027, MONTHS_2027 } from '../data/calendar2027';
 import {
+  addCelebrationRule,
   buildMonthGrid,
+  buildPresetBirthdaySchedule,
+  detectBirthdaySchedulePreset,
   filterEvents,
   filterMonthsForGrid,
   formatBirthdayGroupWhatsApp,
@@ -12,12 +15,21 @@ import {
   generateIcsContent,
   getBirthdayMembersForCelebrationMonth,
   getChurchServicesForMonth,
+  getLockedBirthdayMonthsMap,
   getNextUpcomingBirthdays,
   getNextUpcomingEvent,
+  getUnassignedBirthdayMonths,
   groupBirthdaysByCadence,
   groupBirthdaysByQuarter,
+  groupBirthdaysBySchedule,
   isCalendarSyncedWithCadence,
+  isCalendarSyncedWithSchedule,
+  lockCelebrationRule,
+  removeCelebrationRule,
   syncEventsWithBirthdayCadence,
+  syncEventsWithBirthdaySchedule,
+  toggleMonthInCelebrationRule,
+  unlockCelebrationRule,
   validateBirthdayInput,
   validateEventInput,
 } from './calendarMath';
@@ -245,3 +257,108 @@ test('formatIndividualBirthdayWhatsApp formats first name and DD/MM only for bir
   assert.match(annivMsg, /Carlos e Ana/);
   assert.match(annivMsg, /14\/09/);
 });
+
+test('configurable birthday schedules support presets and checkbox month toggling (Jan-Mar -> Jan-Abr)', () => {
+  const quarterly = buildPresetBirthdaySchedule('quarterly');
+  assert.equal(quarterly.length, 4);
+  assert.deepEqual(quarterly[0].months, [1, 2, 3]);
+  assert.equal(quarterly[0].celebrationMonth, 3);
+  assert.equal(detectBirthdaySchedulePreset(quarterly), 'quarterly');
+
+  const quad = buildPresetBirthdaySchedule('quadrimestral');
+  assert.equal(quad.length, 3);
+  assert.deepEqual(quad[0].months, [1, 2, 3, 4]);
+  assert.equal(quad[0].celebrationMonth, 4);
+  assert.equal(detectBirthdaySchedulePreset(quad), 'quadrimestral');
+
+  const semi = buildPresetBirthdaySchedule('semiannual');
+  assert.equal(semi.length, 2);
+  assert.deepEqual(semi[0].months, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(semi[1].months, [7, 8, 9, 10, 11, 12]);
+  assert.equal(detectBirthdaySchedulePreset(semi), 'semiannual');
+
+  // Check April (month 4) on 1st quarterly celebration -> turns Jan-Mar into Jan-Abr and moves Apr out of 2nd group
+  const custom = toggleMonthInCelebrationRule(quarterly, quarterly[0].id, 4);
+  assert.equal(detectBirthdaySchedulePreset(custom), 'custom');
+  assert.deepEqual(custom[0].months, [1, 2, 3, 4]);
+  assert.equal(custom[0].celebrationMonth, 4);
+  assert.deepEqual(custom[1].months, [5, 6]);
+  assert.equal(getUnassignedBirthdayMonths(custom).length, 0);
+
+  // Uncheck December (month 12) from last rule -> 12 becomes unassigned
+  const lastRule = custom[custom.length - 1];
+  const withUnassigned = toggleMonthInCelebrationRule(custom, lastRule.id, 12);
+  assert.deepEqual(getUnassignedBirthdayMonths(withUnassigned), [12]);
+
+  // Adding a new rule automatically picks up unassigned months
+  const withNewRule = addCelebrationRule(withUnassigned);
+  assert.equal(withNewRule.length, custom.length + 1);
+  assert.deepEqual(withNewRule[withNewRule.length - 1].months, [12]);
+
+  // Removing that rule restores unassigned month
+  const afterRemove = removeCelebrationRule(withNewRule, withNewRule[withNewRule.length - 1].id);
+  assert.deepEqual(getUnassignedBirthdayMonths(afterRemove), [12]);
+});
+
+test('groupBirthdaysBySchedule and syncEventsWithBirthdaySchedule handle custom Jan-Abr schedules', () => {
+  const quad = buildPresetBirthdaySchedule('quadrimestral');
+  const sampleMembers = [
+    { id: 'm1', name: 'Carlos', day: 10, month: 1 },
+    { id: 'm2', name: 'Ana', day: 12, month: 4 },
+    { id: 'm3', name: 'Lucas', day: 5, month: 8 },
+  ];
+
+  const synced = syncEventsWithBirthdaySchedule(DEFAULT_EVENTS_2027, quad);
+  assert.equal(isCalendarSyncedWithSchedule(synced, quad), true);
+
+  const bdayEvents = synced.filter((e) => e.category === 'birthday');
+  assert.equal(bdayEvents.length, 3);
+  assert.match(bdayEvents[0].label, /jan, fev, mar e abr/i);
+
+  const groups = groupBirthdaysBySchedule(sampleMembers, synced, quad);
+  assert.equal(groups.length, 3);
+  assert.equal(groups[0].title, 'Jan, Fev, Mar e Abr');
+  assert.equal(groups[0].members.length, 2);
+  assert.equal(groups[1].title, 'Mai, Jun, Jul e Ago');
+  assert.equal(groups[1].members.length, 1);
+
+  const aprilMembers = getBirthdayMembersForCelebrationMonth(sampleMembers, 4, 3, quad);
+  assert.equal(aprilMembers.length, 2);
+  assert.equal(getBirthdayMembersForCelebrationMonth(sampleMembers, 3, 3, quad).length, 0);
+
+  const wa = formatBirthdayGroupWhatsApp(groups[0], 'GP Aliança com Deus', 2027);
+  assert.match(wa, /Janeiro, Fevereiro, Março e Abril/);
+  assert.match(wa, /Carlos/);
+  assert.match(wa, /Ana/);
+});
+
+test('lockCelebrationRule and unlockCelebrationRule protect locked months and keep only remaining months open', () => {
+  // Start empty (all 12 months open) -> lock Jan, Fev, Mar
+  const step1 = lockCelebrationRule([], [3, 1, 2]);
+  assert.equal(step1.length, 1);
+  assert.deepEqual(step1[0].months, [1, 2, 3]);
+  assert.equal(step1[0].celebrationMonth, 3);
+  assert.deepEqual(getUnassignedBirthdayMonths(step1), [4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+  // Attempting to lock already-locked month 2 together with 4, 5, 6 ignores month 2
+  const step2 = lockCelebrationRule(step1, [2, 4, 5, 6], 6);
+  assert.equal(step2.length, 2);
+  assert.deepEqual(step2[0].months, [1, 2, 3]);
+  assert.deepEqual(step2[1].months, [4, 5, 6]);
+  assert.equal(step2[1].celebrationMonth, 6);
+
+  const lockedMap = getLockedBirthdayMonthsMap(step2);
+  assert.equal(lockedMap.get(1)?.order, 1);
+  assert.equal(lockedMap.get(5)?.order, 2);
+  assert.equal(lockedMap.has(7), false);
+
+  // Unlocking 1st celebration releases [1, 2, 3] while keeping [4, 5, 6] locked
+  const unlocked = unlockCelebrationRule(step2, step2[0].id);
+  assert.equal(unlocked.nextRules.length, 1);
+  assert.deepEqual(unlocked.releasedMonths, [1, 2, 3]);
+  assert.equal(unlocked.releasedCelebrationMonth, 3);
+  assert.deepEqual(unlocked.nextRules[0].months, [4, 5, 6]);
+  assert.deepEqual(getUnassignedBirthdayMonths(unlocked.nextRules), [1, 2, 3, 7, 8, 9, 10, 11, 12]);
+});
+
+

@@ -245,10 +245,10 @@ function getCardTypography(columns: 1 | 2 | 3): CardTypography {
       monthFontSize: 54,
       themeFontSize: 33,
       themeLineHeight: 40,
-      weekdayFontSize: 22,
-      dayFontSize: 23,
-      dayRadius: 23,
-      dayRowHeight: 54,
+      weekdayFontSize: 25,
+      dayFontSize: 28,
+      dayRadius: 26,
+      dayRowHeight: 60,
       eventHeaderSize: 24,
       eventTitleSize: 23,
       eventLineHeight: 31,
@@ -265,10 +265,10 @@ function getCardTypography(columns: 1 | 2 | 3): CardTypography {
       monthFontSize: 44,
       themeFontSize: 28,
       themeLineHeight: 34,
-      weekdayFontSize: 19,
-      dayFontSize: 20,
-      dayRadius: 19,
-      dayRowHeight: 44,
+      weekdayFontSize: 21,
+      dayFontSize: 24,
+      dayRadius: 22,
+      dayRowHeight: 50,
       eventHeaderSize: 21,
       eventTitleSize: 20,
       eventLineHeight: 27,
@@ -284,10 +284,10 @@ function getCardTypography(columns: 1 | 2 | 3): CardTypography {
     monthFontSize: 40,
     themeFontSize: 25,
     themeLineHeight: 31,
-    weekdayFontSize: 18,
-    dayFontSize: 19,
-    dayRadius: 18,
-    dayRowHeight: 42,
+    weekdayFontSize: 20,
+    dayFontSize: 22,
+    dayRadius: 20,
+    dayRowHeight: 46,
     eventHeaderSize: 19,
     eventTitleSize: 18.5,
     eventLineHeight: 25,
@@ -799,21 +799,25 @@ export async function renderCalendarBlocksToCanvas(
   ctx.lineTo(canvasWidth - layout.outerPadding, headerBottomY);
   ctx.stroke();
 
-  // 3. Legend Bar
+  // 3. Legend Bar (numbered day badges for instant recognition)
   const legendY = headerBottomY + 34;
-  const legendItems: { kind: 'study' | 'fellowship' | 'birthday' | 'church'; label: string }[] = [
-    { kind: 'study', label: 'Estudo' },
-    { kind: 'fellowship', label: 'Confraternização' },
-    { kind: 'birthday', label: 'Aniversariantes' },
+  const legendItems: {
+    kind: 'study' | 'fellowship' | 'birthday' | 'church';
+    sampleDay: string;
+    label: string;
+  }[] = [
+    { kind: 'study', sampleDay: '12', label: 'Estudo' },
+    { kind: 'fellowship', sampleDay: '16', label: 'Confraternização' },
+    { kind: 'birthday', sampleDay: '20', label: 'Aniversariantes' },
   ];
   if (input.includeChurchServices) {
-    legendItems.push({ kind: 'church', label: 'Culto na igreja' });
+    legendItems.push({ kind: 'church', sampleDay: '07', label: 'Culto na igreja' });
   }
 
-  const legendFontSize = layout.columns === 1 ? 21 : 22;
-  ctx.font = `500 ${legendFontSize}px "Jost", system-ui, sans-serif`;
-  const legendGap = layout.columns === 1 ? 30 : 44;
-  const dotR = 8;
+  const legendFontSize = layout.columns === 1 ? 23 : 24;
+  ctx.font = `600 ${legendFontSize}px "Jost", system-ui, sans-serif`;
+  const legendGap = layout.columns === 1 ? 28 : 42;
+  const dotR = 14;
 
   const itemWidths = legendItems.map(
     (item) => dotR * 2 + 12 + ctx.measureText(item.label).width
@@ -826,9 +830,23 @@ export async function renderCalendarBlocksToCanvas(
       : layout.outerPadding;
 
   legendItems.forEach((item, idx) => {
-    drawLegendDot(ctx, lx + dotR, legendY, dotR, item.kind, palette);
-    ctx.fillStyle = palette.subtleText;
-    ctx.font = `500 ${legendFontSize}px "Jost", system-ui, sans-serif`;
+    const cx = lx + dotR;
+    drawLegendDot(ctx, cx, legendY, dotR, item.kind, palette);
+    ctx.fillStyle =
+      item.kind === 'study'
+        ? palette.studyText
+        : item.kind === 'fellowship'
+          ? palette.fellowshipText
+          : item.kind === 'birthday'
+            ? palette.birthdayDayText
+            : palette.churchText;
+    ctx.font = `700 14px "Jost", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(item.sampleDay, cx, legendY + 1);
+
+    ctx.fillStyle = palette.eventTitle;
+    ctx.font = `600 ${legendFontSize}px "Jost", system-ui, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(item.label, lx + dotR * 2 + 12, legendY + 1);

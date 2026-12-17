@@ -3,6 +3,8 @@ import { Lock } from 'lucide-react';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { AgendaView } from './components/AgendaView';
 import { AnalyticsView, PresenceWorkspaceMode } from './components/AnalyticsView';
+import { BibleErrorBoundary } from './components/BibleErrorBoundary';
+import { BibleView } from './components/BibleView';
 import { BirthdaysView } from './components/BirthdaysView';
 import { ChurchServicesView } from './components/ChurchServicesView';
 import { ConfirmRestoreModal } from './components/ConfirmRestoreModal';
@@ -10,6 +12,7 @@ import { EventModal } from './components/EventModal';
 import { FilterToolbar } from './components/FilterToolbar';
 import { GuideHubTab, GuideHubView } from './components/GuideHubView';
 import { HeroHeader } from './components/HeroHeader';
+import { HymnalView } from './components/HymnalView';
 import { MembersView } from './components/MembersView';
 import { MonthCard } from './components/MonthCard';
 import { NewEventModal } from './components/NewEventModal';
@@ -18,6 +21,7 @@ import { ReadingPlanView } from './components/ReadingPlanView';
 import { SettingsView } from './components/SettingsView';
 import { ShareCalendarImageModal } from './components/ShareCalendarImageModal';
 import { SidebarNav, SidebarNavTarget } from './components/SidebarNav';
+import { SongbookView } from './components/SongbookView';
 import { WhatsAppStudioView } from './components/WhatsAppStudioView';
 import { MONTHS_2027 } from './data/calendar2027';
 import {
@@ -26,6 +30,7 @@ import {
   AppSettings,
   AttendanceMap,
   BirthdayCadence,
+  BirthdayCelebrationRule,
   BirthdayMember,
   CalendarEvent,
   CalendarFilterState,
@@ -47,13 +52,15 @@ import {
 } from './utils/adminAuth';
 import { updateEventAttendanceMeta } from './utils/analyticsMath';
 import {
+  detectBirthdaySchedulePreset,
   filterEvents,
   filterMonthsForGrid,
   generateIcsContent,
-  getBirthdayCadenceLabel,
   getBirthdayMembersForCelebrationMonth,
+  getBirthdayScheduleSummaryLabel,
   getNextUpcomingEvent,
-  syncEventsWithBirthdayCadence,
+  resolveEffectiveBirthdaySchedule,
+  syncEventsWithBirthdaySchedule,
   toIsoDate,
 } from './utils/calendarMath';
 import {
@@ -119,6 +126,7 @@ import {
   saveReadingProgress,
   saveSettings,
 } from './utils/storage';
+import { AppThemeMode, loadAppTheme, saveAppTheme } from './utils/theme';
 
 const ADMIN_SESSION_KEY = 'gp_alianca_admin_session';
 const ADMIN_ONLY_VIEWS: ViewMode[] = ['guide', 'settings', 'members', 'whatsapp'];
@@ -182,6 +190,15 @@ export default function App() {
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
   const [confirmRestoreCalendarOpen, setConfirmRestoreCalendarOpen] = useState(false);
   const [settingsVersion, setSettingsVersion] = useState(0);
+  const [theme, setTheme] = useState<AppThemeMode>(() => loadAppTheme());
+
+  useEffect(() => {
+    saveAppTheme(theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   useEffect(() => {
     saveSettings(settings);
@@ -447,21 +464,31 @@ export default function App() {
     return true;
   };
 
-  const handleChangeBirthdayCadence = (cadence: BirthdayCadence) => {
+  const effectiveBirthdaySchedule = useMemo(
+    () => resolveEffectiveBirthdaySchedule(settings.birthdayCadence, settings.birthdaySchedule),
+    [settings.birthdayCadence, settings.birthdaySchedule]
+  );
+
+  const handleChangeBirthdaySchedule = (nextSchedule: BirthdayCelebrationRule[]) => {
+    const preset = detectBirthdaySchedulePreset(nextSchedule);
+    const derivedCadence: BirthdayCadence =
+      preset === 'monthly' ? 1 : preset === 'bimonthly' ? 2 : 3;
     setSettings((prev) => ({
       ...prev,
-      birthdayCadence: cadence,
+      birthdayCadence: derivedCadence,
+      birthdaySchedule: nextSchedule,
       description: isStandardCalendarDescription(prev.description)
-        ? buildDynamicCalendarDescription(prev.studyCadence, prev.studyWeekday, cadence)
+        ? buildDynamicCalendarDescription(prev.studyCadence, prev.studyWeekday, derivedCadence)
         : prev.description,
     }));
-    showNotice(`Aniversariantes reorganizados: ${getBirthdayCadenceLabel(cadence)}.`);
   };
 
-  const handleSyncCalendarWithCadence = (cadence: BirthdayCadence) => {
-    setEvents((prev) => syncEventsWithBirthdayCadence(prev, cadence));
-    const totalParties = cadence === 1 ? 12 : cadence === 2 ? 6 : 4;
-    showNotice(`Calendário ${activeYear} atualizado para ${totalParties} festas de aniversariantes.`);
+  const handleSyncCalendarWithSchedule = (nextSchedule: BirthdayCelebrationRule[]) => {
+    setEvents((prev) => syncEventsWithBirthdaySchedule(prev, nextSchedule));
+    const totalParties = nextSchedule.filter((r) => r.months.length > 0).length;
+    showNotice(
+      `Calendário ${activeYear} atualizado para ${totalParties} ${totalParties === 1 ? 'festa' : 'festas'} de aniversariantes.`
+    );
   };
 
   const handleToggleReadingDay = (day: number) => {
@@ -775,13 +802,25 @@ export default function App() {
       title: `Convites e Cards WhatsApp · Gemini`,
       subtitle: 'Geração automática de mensagens e cards visuais para estudos e confraternizações',
     },
+    bible: {
+      title: 'Bíblia Sagrada (Versão ARA)',
+      subtitle: 'Almeida Revista e Atualizada · Sociedade Bíblica do Brasil (SBB) · Leitura e Estudo',
+    },
     reading: {
       title: 'Leitura 365 dias',
       subtitle: `${readingProgress.completedDays.length} de 365 dias concluídos · Ordem cronológica da Bíblia`,
     },
+    hymnal: {
+      title: 'Cantor Cristão',
+      subtitle: 'Hinário Tradicional das Igrejas Batistas no Brasil · 1891 · Salomão Luiz Ginsburg · 581 Hinos',
+    },
+    songbook: {
+      title: 'Caderno de Corinhos',
+      subtitle: 'Corinhos Evangélicos e Cânticos Bíblicos 100% Cifrados com Transposição de Tom',
+    },
     birthdays: {
       title: `Aniversariantes · ${settings.groupName}`,
-      subtitle: `${birthdays.length} ${birthdays.length === 1 ? 'cadastrado' : 'cadastrados'} · ${getBirthdayCadenceLabel(settings.birthdayCadence)}`,
+      subtitle: `${birthdays.length} ${birthdays.length === 1 ? 'cadastrado' : 'cadastrados'} · ${getBirthdayScheduleSummaryLabel(effectiveBirthdaySchedule)}`,
     },
     church: {
       title: `Cultos na Igreja · ${activeYear}`,
@@ -798,7 +837,7 @@ export default function App() {
   };
 
   return (
-    <div className="print-surface app-bg-gradient flex min-h-screen flex-col text-[#f5efe0] lg:flex-row">
+    <div className="print-surface app-bg-gradient flex min-h-screen flex-col text-[#1c1812] lg:flex-row dark:text-[#f5efe0]">
       <SidebarNav
         groupName={settings.groupName}
         calendarTitle={settings.calendarTitle}
@@ -806,6 +845,8 @@ export default function App() {
         activeView={activeView}
         presenceTab={presenceTab}
         isAdmin={isAdmin}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
         onNavigate={handleNavigateSidebar}
         onRequestAdminLogin={() => handleRequestAdminLogin(null)}
         onLogoutAdmin={handleLogoutAdmin}
@@ -819,17 +860,21 @@ export default function App() {
           studyCount={counts.study}
           fellowshipCount={counts.fellowship}
           birthdayCount={counts.birthday}
+          activeCategory={filter.category}
+          onSelectCategory={(category) => {
+            setFilter((prev) => ({ ...prev, category }));
+          }}
           isAdmin={isAdmin}
           onChangeStudySchedule={handleChangeStudySchedule}
           onSelectEvent={(evt) => setSelectedEventId(evt.id)}
         />
       ) : (
         <div className="hero-glow px-4 pb-4 pt-6 sm:px-6 sm:pt-8">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-baseline justify-between gap-2 border-b border-[#4a3a14]/80 pb-4">
-            <h1 className="font-serif-display text-3xl font-semibold text-[#f5dc8e] sm:text-4xl">
+          <div className="mx-auto flex max-w-[1200px] flex-wrap items-baseline justify-between gap-2 border-b border-[#dfd2b5] pb-4 dark:border-[#4a3a14]/80">
+            <h1 className="font-serif-display text-3xl font-semibold text-[#7a540e] sm:text-4xl dark:text-[#f5dc8e]">
               {subViewHeading[activeView].title}
             </h1>
-            <p className="text-xs text-[#c8bfa8] tabular-nums sm:text-sm">
+            <p className="text-xs text-[#5a5143] tabular-nums sm:text-sm dark:text-[#c8bfa8]">
               {subViewHeading[activeView].subtitle}
             </p>
           </div>
@@ -890,7 +935,8 @@ export default function App() {
                     ? getBirthdayMembersForCelebrationMonth(
                         birthdays,
                         month.month,
-                        settings.birthdayCadence
+                        settings.birthdayCadence,
+                        effectiveBirthdaySchedule
                       )
                     : [];
 
@@ -903,6 +949,7 @@ export default function App() {
                       showChurchServices={showChurchServices}
                       quarterlyBirthdayMembers={celebrationMembers}
                       birthdayCadence={settings.birthdayCadence}
+                      birthdaySchedule={effectiveBirthdaySchedule}
                       onSelectEvent={(evt) => setSelectedEventId(evt.id)}
                       onAddEventOnDate={isAdmin ? handleOpenAddForDate : undefined}
                       onShareMonth={(monthNum) => setShareModalMonths([monthNum])}
@@ -921,6 +968,7 @@ export default function App() {
             events={filteredEvents}
             birthdays={birthdays}
             birthdayCadence={settings.birthdayCadence}
+            birthdaySchedule={effectiveBirthdaySchedule}
             onSelectEvent={(evt) => setSelectedEventId(evt.id)}
             onExportEventIcs={handleExportEventIcs}
           />
@@ -1074,6 +1122,12 @@ export default function App() {
             </div>
           ))}
 
+        {activeView === 'bible' && (
+          <BibleErrorBoundary>
+            <BibleView theme={theme} onChangeTheme={setTheme} />
+          </BibleErrorBoundary>
+        )}
+
         {activeView === 'reading' && (
           <ReadingPlanView
             settings={settings}
@@ -1085,15 +1139,35 @@ export default function App() {
           />
         )}
 
+        {activeView === 'hymnal' && (
+          <BibleErrorBoundary>
+            <HymnalView
+              theme={theme}
+              onChangeTheme={setTheme}
+              groupName={settings.groupName}
+            />
+          </BibleErrorBoundary>
+        )}
+
+        {activeView === 'songbook' && (
+          <BibleErrorBoundary>
+            <SongbookView
+              theme={theme}
+              onChangeTheme={setTheme}
+              groupName={settings.groupName}
+            />
+          </BibleErrorBoundary>
+        )}
+
         {activeView === 'birthdays' && (
           <BirthdaysView
             calendarYear={activeYear}
             groupName={settings.groupName}
             birthdays={birthdays}
             events={events}
-            cadence={settings.birthdayCadence}
-            onChangeCadence={handleChangeBirthdayCadence}
-            onSyncCalendarWithCadence={handleSyncCalendarWithCadence}
+            schedule={effectiveBirthdaySchedule}
+            onChangeSchedule={handleChangeBirthdaySchedule}
+            onSyncCalendarWithSchedule={handleSyncCalendarWithSchedule}
             onSelectEvent={(evt) => setSelectedEventId(evt.id)}
             onCopySuccess={showNotice}
             isAdmin={isAdmin}
@@ -1156,14 +1230,14 @@ export default function App() {
           ))}
       </main>
 
-      <footer className="mx-auto max-w-[780px] border-t border-[#4a3a14]/70 px-5 pb-12 pt-7 text-center text-sm text-[#c8bfa8]">
+      <footer className="mx-auto max-w-[780px] border-t border-[#dfd2b5] px-5 pb-12 pt-7 text-center text-sm text-[#5a5143] dark:border-[#4a3a14]/70 dark:text-[#c8bfa8]">
         <p className="my-1.5 inline-flex items-center justify-center gap-2">
           <i
             aria-hidden="true"
             className="inline-block h-3 w-3 shrink-0 rounded-full bg-[#1e7f46]"
           />
           <span>
-            <strong className="font-medium text-[#72e0a1]">Cultos na igreja:</strong>{' '}
+            <strong className="font-medium text-[#166534] dark:text-[#72e0a1]">Cultos na igreja:</strong>{' '}
             {settings.churchNotice}
           </span>
         </p>
@@ -1176,6 +1250,7 @@ export default function App() {
         calendarYear={activeYear}
         birthdays={birthdays}
         birthdayCadence={settings.birthdayCadence}
+        birthdaySchedule={effectiveBirthdaySchedule}
         readOnly={!isAdmin}
         onClose={() => setSelectedEventId(null)}
         onSaveEvent={handleSaveEvent}

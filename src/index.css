@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Cormorant Garamond", Georgia, serif;
@@ -20,20 +21,56 @@
   --color-service-sage: #72e0a1;
 }
 
+:root {
+  --gp-bg: #fbf9f5;
+  --gp-sidebar: #f5f0e6;
+  --gp-surface: #ffffff;
+  --gp-surface-hover: #faf6ee;
+  --gp-text: #1c1812;
+  --gp-border: rgba(154, 111, 24, 0.22);
+  --gp-border-hover: rgba(154, 111, 24, 0.45);
+  --gp-border-featured: rgba(154, 111, 24, 0.48);
+  --gp-card-shadow: 0 1px 2px rgba(28, 24, 18, 0.04);
+  --gp-study-border: rgba(217, 119, 6, 0.34);
+  --gp-fellowship-border: rgba(154, 111, 24, 0.32);
+  --gp-birthday-border: rgba(180, 128, 24, 0.46);
+  --gp-church-border: rgba(22, 128, 68, 0.32);
+}
+
+.dark {
+  --gp-bg: #000000;
+  --gp-sidebar: #000000;
+  --gp-surface: #000000;
+  --gp-surface-hover: #0a0a0a;
+  --gp-text: #f5efe0;
+  --gp-border: rgba(217, 178, 76, 0.24);
+  --gp-border-hover: rgba(217, 178, 76, 0.42);
+  --gp-border-featured: rgba(217, 178, 76, 0.46);
+  --gp-card-shadow: inset 0 1px 0 rgba(242, 217, 140, 0.06);
+  --gp-study-border: rgba(255, 154, 31, 0.28);
+  --gp-fellowship-border: rgba(217, 178, 76, 0.28);
+  --gp-birthday-border: rgba(242, 217, 140, 0.4);
+  --gp-church-border: rgba(111, 214, 155, 0.26);
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
-    color-scheme: dark;
+    color-scheme: light;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
-    background-color: #000000;
+    background-color: var(--gp-bg);
     overflow-x: clip;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #000000;
-    color: var(--color-parchment);
+    background-color: var(--gp-bg);
+    color: var(--gp-text);
     letter-spacing: 0.01em;
     min-height: 100vh;
     overflow-x: clip;
@@ -59,70 +96,70 @@
 }
 
 .app-bg-gradient {
-  background-color: #000000;
+  background-color: var(--gp-bg);
 }
 
 .sidebar-surface {
-  background-color: #000000;
+  background-color: var(--gp-sidebar);
 }
 
-/* Pure pitch-black cards with refined hairline gold specular edge */
+/* Adaptive editorial cards for Light (Archival Paper) and Dark (Obsidian Gold) */
 .gp-card {
-  background: #000000;
-  border-color: rgba(217, 178, 76, 0.24);
-  box-shadow: inset 0 1px 0 rgba(242, 217, 140, 0.06);
+  background: var(--gp-surface);
+  border-color: var(--gp-border);
+  box-shadow: var(--gp-card-shadow);
 }
 
 .gp-card:hover {
-  border-color: rgba(217, 178, 76, 0.42);
+  border-color: var(--gp-border-hover);
 }
 
 .gp-card-featured {
-  background: #000000;
-  border-color: rgba(217, 178, 76, 0.46);
-  box-shadow: inset 0 1px 0 rgba(242, 217, 140, 0.12);
+  background: var(--gp-surface);
+  border-color: var(--gp-border-featured);
+  box-shadow: var(--gp-card-shadow);
 }
 
 .surface-panel {
-  background: #000000;
-  border-color: rgba(217, 178, 76, 0.24);
+  background: var(--gp-surface);
+  border-color: var(--gp-border);
 }
 
-/* Category-differentiated event cards on pure absolute black */
+/* Category-differentiated event cards */
 .event-card-study {
-  background: #000000;
-  border: 1px solid rgba(255, 154, 31, 0.28);
+  background: var(--gp-surface);
+  border: 1px solid var(--gp-study-border);
 }
 .event-card-study:hover {
-  background: #0a0a0a;
+  background: var(--gp-surface-hover);
   border-color: rgba(255, 154, 31, 0.54);
 }
 
 .event-card-fellowship {
-  background: #000000;
-  border: 1px solid rgba(217, 178, 76, 0.28);
+  background: var(--gp-surface);
+  border: 1px solid var(--gp-fellowship-border);
 }
 .event-card-fellowship:hover {
-  background: #0a0a0a;
+  background: var(--gp-surface-hover);
   border-color: rgba(217, 178, 76, 0.55);
 }
 
 .event-card-birthday {
-  background: #000000;
-  border: 1px solid rgba(242, 217, 140, 0.4);
+  background: var(--gp-surface);
+  border: 1px solid var(--gp-birthday-border);
 }
 .event-card-birthday:hover {
-  background: #0a0a0a;
+  background: var(--gp-surface-hover);
   border-color: rgba(242, 217, 140, 0.66);
 }
 
 .event-card-church {
-  background: #000000;
-  border: 1px solid rgba(111, 214, 155, 0.26);
+  background: var(--gp-surface);
+  border: 1px solid var(--gp-church-border);
 }
 
 .hero-glow {
-  background: #000000;
+  background: var(--gp-bg);
 }
 
 .logo-halo {

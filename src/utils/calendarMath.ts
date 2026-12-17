@@ -7,7 +7,9 @@ import {
 } from '../data/calendar2027';
 import {
   BirthdayCadence,
+  BirthdayCelebrationRule,
   BirthdayMember,
+  BirthdaySchedulePreset,
   CalendarEvent,
   CalendarFilterState,
   EventCategory,
@@ -51,6 +53,7 @@ export interface BirthdayCelebrationGroup {
   index: number;
   cadence: BirthdayCadence;
   title: string;
+  subtitle?: string;
   months: number[];
   monthsLabel: string;
   celebrationMonth: number;
@@ -543,16 +546,409 @@ export function getBirthdayCadenceLabel(cadence: BirthdayCadence): string {
   }
 }
 
+export function cadenceToPreset(cadence: BirthdayCadence): BirthdaySchedulePreset {
+  if (cadence === 1) return 'monthly';
+  if (cadence === 2) return 'bimonthly';
+  return 'quarterly';
+}
+
+export function buildPresetBirthdaySchedule(
+  presetOrCadence: BirthdaySchedulePreset | BirthdayCadence
+): BirthdayCelebrationRule[] {
+  const preset: BirthdaySchedulePreset =
+    typeof presetOrCadence === 'number' ? cadenceToPreset(presetOrCadence) : presetOrCadence;
+
+  const step =
+    preset === 'monthly'
+      ? 1
+      : preset === 'bimonthly'
+        ? 2
+        : preset === 'quarterly'
+          ? 3
+          : preset === 'quadrimestral'
+            ? 4
+            : 6;
+
+  const rules: BirthdayCelebrationRule[] = [];
+  let idx = 1;
+  for (let start = 1; start <= 12; start += step) {
+    const end = Math.min(12, start + step - 1);
+    const months: number[] = [];
+    for (let m = start; m <= end; m++) {
+      months.push(m);
+    }
+    rules.push({
+      id: `cel-${preset}-${idx}`,
+      celebrationMonth: end,
+      months,
+    });
+    idx++;
+  }
+  return rules;
+}
+
+export function normalizeBirthdaySchedule(
+  rules: unknown,
+  fallbackCadence: BirthdayCadence = 1
+): BirthdayCelebrationRule[] {
+  if (!Array.isArray(rules) || rules.length === 0) {
+    return buildPresetBirthdaySchedule(fallbackCadence);
+  }
+
+  const usedMonths = new Set<number>();
+  const cleaned: BirthdayCelebrationRule[] = [];
+
+  for (let i = 0; i < rules.length; i++) {
+    const raw = rules[i] as Partial<BirthdayCelebrationRule> | null;
+    if (!raw || typeof raw !== 'object') continue;
+    const rawMonths = Array.isArray(raw.months) ? raw.months : [];
+    const months = Array.from(
+      new Set(
+        rawMonths.filter(
+          (m): m is number =>
+            typeof m === 'number' && Number.isInteger(m) && m >= 1 && m <= 12 && !usedMonths.has(m)
+        )
+      )
+    ).sort((a, b) => a - b);
+
+    for (const m of months) {
+      usedMonths.add(m);
+    }
+
+    const fallbackCelMonth =
+      months.length > 0 ? months[months.length - 1] : Math.min(12, i + 1);
+    const celebrationMonth =
+      typeof raw.celebrationMonth === 'number' &&
+      Number.isInteger(raw.celebrationMonth) &&
+      raw.celebrationMonth >= 1 &&
+      raw.celebrationMonth <= 12
+        ? raw.celebrationMonth
+        : fallbackCelMonth;
+
+    const id =
+      typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim()
+        : `cel-custom-${i + 1}`;
+
+    cleaned.push({
+      id,
+      celebrationMonth,
+      months,
+    });
+  }
+
+  if (cleaned.length === 0) {
+    return buildPresetBirthdaySchedule(fallbackCadence);
+  }
+
+  // Keep chronological order by first month (or celebrationMonth if a rule is temporarily empty)
+  return cleaned.sort((a, b) => {
+    const aKey = a.months[0] ?? a.celebrationMonth;
+    const bKey = b.months[0] ?? b.celebrationMonth;
+    return aKey - bKey || a.celebrationMonth - b.celebrationMonth;
+  });
+}
+
+export function resolveEffectiveBirthdaySchedule(
+  cadence: BirthdayCadence,
+  schedule?: BirthdayCelebrationRule[]
+): BirthdayCelebrationRule[] {
+  if (schedule && schedule.length > 0) {
+    return normalizeBirthdaySchedule(schedule, cadence);
+  }
+  return buildPresetBirthdaySchedule(cadence);
+}
+
+export function detectBirthdaySchedulePreset(
+  rules: BirthdayCelebrationRule[]
+): BirthdaySchedulePreset | 'custom' {
+  const presets: BirthdaySchedulePreset[] = [
+    'monthly',
+    'bimonthly',
+    'quarterly',
+    'quadrimestral',
+    'semiannual',
+  ];
+
+  for (const preset of presets) {
+    const ref = buildPresetBirthdaySchedule(preset);
+    if (ref.length !== rules.length) continue;
+    const matches = ref.every((refRule, idx) => {
+      const curr = rules[idx];
+      return (
+        curr.celebrationMonth === refRule.celebrationMonth &&
+        curr.months.length === refRule.months.length &&
+        curr.months.every((m, mIdx) => m === refRule.months[mIdx])
+      );
+    });
+    if (matches) return preset;
+  }
+
+  return 'custom';
+}
+
+export function getBirthdayScheduleSummaryLabel(
+  rules: BirthdayCelebrationRule[]
+): string {
+  const activeRules = rules.filter((r) => r.months.length > 0);
+  const count = activeRules.length;
+  const preset = detectBirthdaySchedulePreset(rules);
+  switch (preset) {
+    case 'monthly':
+      return 'Mensal (12 comemorações)';
+    case 'bimonthly':
+      return 'Bimestral (6 comemorações)';
+    case 'quarterly':
+      return 'Trimestral (4 comemorações)';
+    case 'quadrimestral':
+      return 'Quadrimestral (3 comemorações)';
+    case 'semiannual':
+      return 'Semestral (2 comemorações)';
+    case 'custom':
+      return `Personalizado (${count} ${count === 1 ? 'comemoração' : 'comemorações'})`;
+  }
+}
+
+export function getUnassignedBirthdayMonths(rules: BirthdayCelebrationRule[]): number[] {
+  const assigned = new Set<number>();
+  for (const rule of rules) {
+    for (const m of rule.months) {
+      assigned.add(m);
+    }
+  }
+  const missing: number[] = [];
+  for (let m = 1; m <= 12; m++) {
+    if (!assigned.has(m)) missing.push(m);
+  }
+  return missing;
+}
+
+/**
+ * Toggles a month checkbox (1..12) inside a specific celebration rule.
+ * - Checking a month adds it to `ruleId` and moves it out of any other rule (preventing duplicates).
+ * - If another rule loses all its months due to moving, that empty rule is cleaned up automatically.
+ * - Smartly keeps `celebrationMonth` aligned with the last checked month when it previously tracked it.
+ */
+export function toggleMonthInCelebrationRule(
+  rules: BirthdayCelebrationRule[],
+  ruleId: string,
+  month: number
+): BirthdayCelebrationRule[] {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return rules;
+  const target = rules.find((r) => r.id === ruleId);
+  if (!target) return rules;
+
+  const isRemoving = target.months.includes(month);
+
+  if (isRemoving) {
+    const next = rules.map((r) => {
+      if (r.id !== ruleId) return r;
+      const prevLast = r.months[r.months.length - 1];
+      const nextMonths = r.months.filter((m) => m !== month);
+      const nextCelMonth =
+        nextMonths.length > 0 && (r.celebrationMonth === month || r.celebrationMonth === prevLast)
+          ? nextMonths[nextMonths.length - 1]
+          : r.celebrationMonth;
+      return {
+        ...r,
+        months: nextMonths,
+        celebrationMonth: nextCelMonth,
+      };
+    });
+    return next;
+  }
+
+  // Adding `month` to `ruleId`: move it out of any other rule first
+  const updated = rules
+    .map((r) => {
+      if (r.id === ruleId) {
+        const prevLast = r.months[r.months.length - 1];
+        const nextMonths = [...r.months, month].sort((a, b) => a - b);
+        const shouldTrackLast =
+          r.months.length === 0 || r.celebrationMonth === prevLast;
+        return {
+          ...r,
+          months: nextMonths,
+          celebrationMonth: shouldTrackLast
+            ? nextMonths[nextMonths.length - 1]
+            : r.celebrationMonth,
+        };
+      }
+
+      if (!r.months.includes(month)) return r;
+      const prevLast = r.months[r.months.length - 1];
+      const nextMonths = r.months.filter((m) => m !== month);
+      const nextCelMonth =
+        nextMonths.length > 0 && (r.celebrationMonth === month || r.celebrationMonth === prevLast)
+          ? nextMonths[nextMonths.length - 1]
+          : r.celebrationMonth;
+      return {
+        ...r,
+        months: nextMonths,
+        celebrationMonth: nextCelMonth,
+      };
+    })
+    .filter((r) => r.id === ruleId || r.months.length > 0);
+
+  return updated.sort((a, b) => {
+    const aKey = a.months[0] ?? a.celebrationMonth;
+    const bKey = b.months[0] ?? b.celebrationMonth;
+    return aKey - bKey || a.celebrationMonth - b.celebrationMonth;
+  });
+}
+
+export function setCelebrationMonthForRule(
+  rules: BirthdayCelebrationRule[],
+  ruleId: string,
+  celebrationMonth: number
+): BirthdayCelebrationRule[] {
+  if (!Number.isInteger(celebrationMonth) || celebrationMonth < 1 || celebrationMonth > 12) {
+    return rules;
+  }
+  return rules.map((r) =>
+    r.id === ruleId ? { ...r, celebrationMonth } : r
+  );
+}
+
+export function addCelebrationRule(
+  rules: BirthdayCelebrationRule[]
+): BirthdayCelebrationRule[] {
+  if (rules.length >= 12) return rules;
+  const unassigned = getUnassignedBirthdayMonths(rules);
+  const newId = `cel-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const months = unassigned.length > 0 ? unassigned : [];
+  const celebrationMonth =
+    months.length > 0 ? months[months.length - 1] : Math.min(12, rules.length + 1);
+  return [
+    ...rules,
+    {
+      id: newId,
+      celebrationMonth,
+      months,
+    },
+  ];
+}
+
+export function removeCelebrationRule(
+  rules: BirthdayCelebrationRule[],
+  ruleId: string
+): BirthdayCelebrationRule[] {
+  if (rules.length <= 1) return rules;
+  return rules.filter((r) => r.id !== ruleId);
+}
+
+/**
+ * Returns a map from month number (1..12) to the locked celebration rule that owns it.
+ */
+export function getLockedBirthdayMonthsMap(
+  rules: BirthdayCelebrationRule[]
+): Map<number, { ruleId: string; order: number }> {
+  const map = new Map<number, { ruleId: string; order: number }>();
+  rules.forEach((rule, idx) => {
+    for (const m of rule.months) {
+      if (!map.has(m)) {
+        map.set(m, { ruleId: rule.id, order: idx + 1 });
+      }
+    }
+  });
+  return map;
+}
+
+/**
+ * Locks a new celebration rule made from currently open (unlocked) months.
+ * Months already locked in `rules` are ignored so locked celebrations stay protected.
+ */
+export function lockCelebrationRule(
+  rules: BirthdayCelebrationRule[],
+  selectedMonths: number[],
+  celebrationMonth?: number
+): BirthdayCelebrationRule[] {
+  const lockedMap = getLockedBirthdayMonthsMap(rules);
+  const cleanMonths = Array.from(
+    new Set(
+      selectedMonths.filter(
+        (m) => Number.isInteger(m) && m >= 1 && m <= 12 && !lockedMap.has(m)
+      )
+    )
+  ).sort((a, b) => a - b);
+
+  if (cleanMonths.length === 0) return rules;
+
+  const resolvedCelebrationMonth =
+    typeof celebrationMonth === 'number' &&
+    Number.isInteger(celebrationMonth) &&
+    celebrationMonth >= 1 &&
+    celebrationMonth <= 12
+      ? celebrationMonth
+      : cleanMonths[cleanMonths.length - 1];
+
+  const newRule: BirthdayCelebrationRule = {
+    id: `cel-lock-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    celebrationMonth: resolvedCelebrationMonth,
+    months: cleanMonths,
+  };
+
+  return [...rules, newRule].sort((a, b) => {
+    const aKey = a.months[0] ?? a.celebrationMonth;
+    const bKey = b.months[0] ?? b.celebrationMonth;
+    return aKey - bKey || a.celebrationMonth - b.celebrationMonth;
+  });
+}
+
+/**
+ * Unlocks a specific celebration rule, releasing its months back to the open pool.
+ */
+export function unlockCelebrationRule(
+  rules: BirthdayCelebrationRule[],
+  ruleId: string
+): {
+  nextRules: BirthdayCelebrationRule[];
+  releasedMonths: number[];
+  releasedCelebrationMonth: number | null;
+} {
+  const target = rules.find((r) => r.id === ruleId);
+  if (!target) {
+    return { nextRules: rules, releasedMonths: [], releasedCelebrationMonth: null };
+  }
+  return {
+    nextRules: rules.filter((r) => r.id !== ruleId),
+    releasedMonths: [...target.months].sort((a, b) => a - b),
+    releasedCelebrationMonth: target.celebrationMonth,
+  };
+}
+
 export function getCelebrationMonthsForCadence(cadence: BirthdayCadence): number[] {
   if (cadence === 1) return [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   if (cadence === 2) return [2, 4, 6, 8, 10, 12];
   return [3, 6, 9, 12];
 }
 
+export function getCelebrationMonthsForSchedule(
+  rules: BirthdayCelebrationRule[]
+): number[] {
+  return Array.from(
+    new Set(
+      rules
+        .filter((r) => r.months.length > 0)
+        .map((r) => r.celebrationMonth)
+    )
+  ).sort((a, b) => a - b);
+}
+
 export function getCycleMonthsForCelebrationMonth(
   celebrationMonth: number,
-  cadence: BirthdayCadence
+  cadence: BirthdayCadence,
+  schedule?: BirthdayCelebrationRule[]
 ): number[] {
+  if (schedule && schedule.length > 0) {
+    const matched = schedule.filter(
+      (r) => r.months.length > 0 && r.celebrationMonth === celebrationMonth
+    );
+    if (matched.length > 0) {
+      return Array.from(new Set(matched.flatMap((r) => r.months))).sort((a, b) => a - b);
+    }
+    return [];
+  }
   if (cadence === 1) return [celebrationMonth];
   if (cadence === 2) {
     const end = celebrationMonth % 2 === 0 ? celebrationMonth : Math.min(12, celebrationMonth + 1);
@@ -566,24 +962,104 @@ export function getCycleMonthsForCelebrationMonth(
 export function getBirthdayMembersForCelebrationMonth(
   members: BirthdayMember[],
   celebrationMonth: number,
-  cadence: BirthdayCadence
+  cadence: BirthdayCadence,
+  schedule?: BirthdayCelebrationRule[]
 ): BirthdayMember[] {
-  const cycleMonths = new Set(getCycleMonthsForCelebrationMonth(celebrationMonth, cadence));
+  const cycleMonths = new Set(
+    getCycleMonthsForCelebrationMonth(celebrationMonth, cadence, schedule)
+  );
+  if (cycleMonths.size === 0) return [];
   return members
     .filter((m) => cycleMonths.has(m.month))
     .sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name));
 }
 
-function formatMonthsListPt(monthNumbers: number[], short = false): string {
-  const names = monthNumbers
-    .map((m) => {
-      const meta = MONTHS_2027.find((item) => item.month === m);
-      if (!meta) return String(m);
-      return short ? meta.shortName.toLowerCase() : meta.name;
-    });
+export function formatMonthsListPt(monthNumbers: number[], short = false): string {
+  const sorted = [...monthNumbers].sort((a, b) => a - b);
+  const names = sorted.map((m) => {
+    const meta = MONTHS_2027.find((item) => item.month === m);
+    if (!meta) return String(m);
+    return short ? meta.shortName.toLowerCase() : meta.name;
+  });
   if (names.length <= 1) return names[0] ?? '';
   if (names.length === 2) return `${names[0]} e ${names[1]}`;
   return `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
+}
+
+export function formatMonthsShortTitle(monthNumbers: number[]): string {
+  const sorted = [...monthNumbers].sort((a, b) => a - b);
+  if (sorted.length === 0) return 'Sem meses marcados';
+  if (sorted.length === 1) {
+    return MONTHS_2027.find((m) => m.month === sorted[0])?.name ?? `Mês ${sorted[0]}`;
+  }
+  const shortNames = sorted.map(
+    (m) => MONTHS_2027.find((item) => item.month === m)?.shortName ?? String(m)
+  );
+  if (shortNames.length === 2) return `${shortNames[0]} e ${shortNames[1]}`;
+  if (shortNames.length <= 4) {
+    return `${shortNames.slice(0, -1).join(', ')} e ${shortNames[shortNames.length - 1]}`;
+  }
+  // Check if contiguous range (e.g., Jan a Jun)
+  const isContiguous = sorted.every((m, idx) => idx === 0 || m === sorted[idx - 1] + 1);
+  if (isContiguous) {
+    return `${shortNames[0]} a ${shortNames[shortNames.length - 1]}`;
+  }
+  return `${shortNames.slice(0, -1).join(', ')} e ${shortNames[shortNames.length - 1]}`;
+}
+
+export function groupBirthdaysBySchedule(
+  members: BirthdayMember[],
+  events: CalendarEvent[],
+  rules: BirthdayCelebrationRule[]
+): BirthdayCelebrationGroup[] {
+  const preset = detectBirthdaySchedulePreset(rules);
+  const effectiveCadence: BirthdayCadence =
+    preset === 'monthly' ? 1 : preset === 'bimonthly' ? 2 : 3;
+
+  return rules.map((rule, idx) => {
+    const index = idx + 1;
+    const months = [...rule.months].sort((a, b) => a - b);
+    const celMeta = MONTHS_2027.find((m) => m.month === rule.celebrationMonth);
+
+    const title = formatMonthsShortTitle(months);
+    const monthsLabel =
+      months.length === 0
+        ? 'Marque os meses desta comemoração'
+        : months.length === 1
+          ? celMeta?.theme || (MONTHS_2027.find((m) => m.month === months[0])?.name ?? '')
+          : formatMonthsListPt(months, false);
+
+    const subtitle =
+      months.length === 1 && months[0] === rule.celebrationMonth
+        ? `Festa em ${celMeta?.name ?? `Mês ${rule.celebrationMonth}`}`
+        : `${index}ª comemoração · Festa em ${celMeta?.name ?? `Mês ${rule.celebrationMonth}`}`;
+
+    const monthEvents = events.filter(
+      (e) => parseIsoDate(e.date)?.month === rule.celebrationMonth
+    );
+    const celebrationEvent =
+      monthEvents.find((e) => e.category === 'birthday') ??
+      monthEvents.find((e) => e.category === 'fellowship') ??
+      null;
+
+    const cycleSet = new Set(months);
+    const cycleMembers = members
+      .filter((m) => cycleSet.has(m.month))
+      .sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name));
+
+    return {
+      id: rule.id,
+      index,
+      cadence: effectiveCadence,
+      title,
+      subtitle,
+      months,
+      monthsLabel,
+      celebrationMonth: rule.celebrationMonth,
+      celebrationEvent,
+      members: cycleMembers,
+    };
+  });
 }
 
 export function groupBirthdaysByCadence(
@@ -636,6 +1112,56 @@ export function groupBirthdaysByCadence(
   });
 }
 
+function buildExpectedBirthdayLabelForMonths(months: number[], celebrationMonth: number): string {
+  const sorted = [...months].sort((a, b) => a - b);
+  if (sorted.length <= 1) {
+    const m = sorted[0] ?? celebrationMonth;
+    return `Aniversariantes de ${(MONTHS_2027[m - 1]?.name ?? '').toLowerCase()}`;
+  }
+  return `Aniversariantes de ${formatMonthsListPt(sorted, true)}`;
+}
+
+export function isCalendarSyncedWithSchedule(
+  events: CalendarEvent[],
+  rules: BirthdayCelebrationRule[]
+): boolean {
+  const activeRules = rules.filter((r) => r.months.length > 0);
+  const expectedMonthsByCel = new Map<number, number[]>();
+  for (const r of activeRules) {
+    const existing = expectedMonthsByCel.get(r.celebrationMonth) ?? [];
+    expectedMonthsByCel.set(
+      r.celebrationMonth,
+      Array.from(new Set([...existing, ...r.months])).sort((a, b) => a - b)
+    );
+  }
+
+  const birthdayEventsByMonth = new Map<number, CalendarEvent[]>();
+  for (const evt of events) {
+    if (evt.category === 'birthday') {
+      const p = parseIsoDate(evt.date);
+      if (p) {
+        const list = birthdayEventsByMonth.get(p.month) ?? [];
+        list.push(evt);
+        birthdayEventsByMonth.set(p.month, list);
+      }
+    }
+  }
+
+  if (birthdayEventsByMonth.size !== expectedMonthsByCel.size) return false;
+
+  for (const [celMonth, months] of expectedMonthsByCel.entries()) {
+    const evts = birthdayEventsByMonth.get(celMonth);
+    if (!evts || evts.length === 0) return false;
+    const expectedLabel = buildExpectedBirthdayLabelForMonths(months, celMonth);
+    const hasExpectedLabel = evts.some(
+      (e) => normalizeText(e.label) === normalizeText(expectedLabel)
+    );
+    if (!hasExpectedLabel) return false;
+  }
+
+  return true;
+}
+
 export function isCalendarSyncedWithCadence(
   events: CalendarEvent[],
   cadence: BirthdayCadence
@@ -657,11 +1183,20 @@ export function isCalendarSyncedWithCadence(
   return true;
 }
 
-export function syncEventsWithBirthdayCadence(
+export function syncEventsWithBirthdaySchedule(
   events: CalendarEvent[],
-  cadence: BirthdayCadence
+  rules: BirthdayCelebrationRule[]
 ): CalendarEvent[] {
-  const targetMonths = new Set(getCelebrationMonthsForCadence(cadence));
+  const activeRules = rules.filter((r) => r.months.length > 0);
+  const monthsByCelMonth = new Map<number, number[]>();
+  for (const r of activeRules) {
+    const existing = monthsByCelMonth.get(r.celebrationMonth) ?? [];
+    monthsByCelMonth.set(
+      r.celebrationMonth,
+      Array.from(new Set([...existing, ...r.months])).sort((a, b) => a - b)
+    );
+  }
+
   const defaultById = new Map(DEFAULT_EVENTS_2027.map((e) => [e.id, e]));
 
   // Identify one primary Saturday social/birthday event per month
@@ -683,15 +1218,10 @@ export function syncEventsWithBirthdayCadence(
     if (primaryId !== evt.id) return evt;
 
     const orig = defaultById.get(evt.id);
-    const isCelebration = targetMonths.has(parsed.month);
+    const coveredMonths = monthsByCelMonth.get(parsed.month);
 
-    if (isCelebration) {
-      const cycleMonths = getCycleMonthsForCelebrationMonth(parsed.month, cadence);
-      const label =
-        cadence === 1
-          ? `Aniversariantes de ${(MONTHS_2027[parsed.month - 1]?.name ?? '').toLowerCase()}`
-          : `Aniversariantes de ${formatMonthsListPt(cycleMonths, true)}`;
-
+    if (coveredMonths && coveredMonths.length > 0) {
+      const label = buildExpectedBirthdayLabelForMonths(coveredMonths, parsed.month);
       const baseTitle = orig?.title ?? evt.title;
       const alreadyMentionsCake = /bolo|aniversariante|ceia/i.test(baseTitle);
       const title =
@@ -734,6 +1264,13 @@ export function syncEventsWithBirthdayCadence(
   });
 }
 
+export function syncEventsWithBirthdayCadence(
+  events: CalendarEvent[],
+  cadence: BirthdayCadence
+): CalendarEvent[] {
+  return syncEventsWithBirthdaySchedule(events, buildPresetBirthdaySchedule(cadence));
+}
+
 export function getNextUpcomingBirthdays(
   members: BirthdayMember[],
   refMonth: number,
@@ -766,9 +1303,11 @@ export function formatBirthdayGroupWhatsApp(
   year: number = CALENDAR_YEAR
 ): string {
   const headerSubtitle =
-    group.cadence === 1
+    group.months.length <= 1
       ? `${group.title} · ${year}`
-      : `${group.title} (${group.monthsLabel})`;
+      : group.subtitle
+        ? `${group.monthsLabel} · ${year}`
+        : `${group.title} (${group.monthsLabel})`;
   const lines: string[] = [
     `*${groupName} · Aniversariantes — ${headerSubtitle}*`,
     '',

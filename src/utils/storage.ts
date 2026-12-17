@@ -18,6 +18,7 @@ import { buildDefaultEventsForYear, clampCalendarYear } from './calendarYearMath
 import { DEFAULT_LOYALTY_CONFIG, ensurePunctualityBonusItem } from './loyaltyMath';
 import { ensureCoupleRegistrationCodes, sortCouplesByRegistrationCode } from './memberCode';
 import { DEFAULT_GROUP_ACTIONS_2027, DEFAULT_LEADERSHIP_CONFIG } from './pastoralMath';
+import { normalizeBirthdaySchedule } from './calendarMath';
 import {
   buildDynamicCalendarDescription,
   normalizeStudyCadence,
@@ -253,11 +254,18 @@ export function loadSettings(): AppSettings {
     const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return cloneDefaultSettings();
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const birthdayCadence = normalizeBirthdayCadence(parsed.birthdayCadence);
+    const birthdaySchedule =
+      Array.isArray(parsed.birthdaySchedule) && parsed.birthdaySchedule.length > 0
+        ? normalizeBirthdaySchedule(parsed.birthdaySchedule)
+        : undefined;
     return {
       ...cloneDefaultSettings(),
       ...parsed,
       calendarYear: normalizeCalendarYear(parsed.calendarYear, parsed.calendarTitle),
-      birthdayCadence: normalizeBirthdayCadence(parsed.birthdayCadence),
+      birthdayCadence,
+      birthdaySchedule:
+        birthdaySchedule && birthdaySchedule.length > 0 ? birthdaySchedule : undefined,
       studyCadence: normalizeStudyCadence(parsed.studyCadence),
       studyWeekday: normalizeStudyWeekday(parsed.studyWeekday),
       monthThemes: {
@@ -476,6 +484,11 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
     if (!parsed || typeof parsed !== 'object') return null;
     if (!Array.isArray(parsed.events) || parsed.events.length === 0) return null;
 
+    const parsedSchedule =
+      Array.isArray(parsed.settings?.birthdaySchedule) &&
+      parsed.settings.birthdaySchedule.length > 0
+        ? normalizeBirthdaySchedule(parsed.settings.birthdaySchedule)
+        : undefined;
     const settings: AppSettings = {
       ...cloneDefaultSettings(),
       ...(parsed.settings ?? {}),
@@ -484,6 +497,8 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
         parsed.settings?.calendarTitle
       ),
       birthdayCadence: normalizeBirthdayCadence(parsed.settings?.birthdayCadence),
+      birthdaySchedule:
+        parsedSchedule && parsedSchedule.length > 0 ? parsedSchedule : undefined,
       studyCadence: normalizeStudyCadence(parsed.settings?.studyCadence),
       studyWeekday: normalizeStudyWeekday(parsed.settings?.studyWeekday),
       monthThemes: {

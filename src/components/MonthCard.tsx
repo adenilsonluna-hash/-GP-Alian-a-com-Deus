@@ -3,6 +3,7 @@ import { Share2 } from 'lucide-react';
 import { WEEKDAY_INITIALS } from '../data/calendar2027';
 import {
   BirthdayCadence,
+  BirthdayCelebrationRule,
   BirthdayMember,
   CalendarEvent,
   EventCategory,
@@ -11,8 +12,10 @@ import {
 import {
   MonthDayCell,
   buildMonthGrid,
+  formatMonthsShortTitle,
   formatShortDate,
   getChurchServicesForMonth,
+  getCycleMonthsForCelebrationMonth,
   getQuarterForMonth,
 } from '../utils/calendarMath';
 import { formatBirthdayMemberShort } from '../utils/nameFormat';
@@ -24,6 +27,7 @@ interface MonthCardProps {
   showChurchServices: boolean;
   quarterlyBirthdayMembers: BirthdayMember[];
   birthdayCadence?: BirthdayCadence;
+  birthdaySchedule?: BirthdayCelebrationRule[];
   onSelectEvent: (event: CalendarEvent) => void;
   onAddEventOnDate?: (isoDate: string) => void;
   onShareMonth?: (month: number) => void;
@@ -34,13 +38,13 @@ function getDayCellClasses(marker: MonthDayCell['primaryMarker']): string {
     case 'study':
       return 'bg-[#ff9a1f] text-black font-bold hover:brightness-110 cursor-pointer';
     case 'fellowship':
-      return 'border-[1.6px] border-[#ff9a1f] text-[#ffc069] font-bold hover:bg-[#ff9a1f]/15 cursor-pointer';
+      return 'border-2 border-[#ff9a1f] text-[#ffd18a] font-bold hover:bg-[#ff9a1f]/15 cursor-pointer';
     case 'birthday':
       return 'bg-white text-black font-bold ring-[2.5px] ring-inset ring-[#ff9a1f] hover:brightness-95 cursor-pointer';
     case 'church':
-      return 'bg-[#1e7f46] text-white font-semibold';
+      return 'bg-[#1e7f46] text-white font-bold';
     default:
-      return 'text-[#a69d88]';
+      return 'text-[#d4cbb5] font-medium';
   }
 }
 
@@ -77,6 +81,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
   showChurchServices,
   quarterlyBirthdayMembers,
   birthdayCadence = 1,
+  birthdaySchedule,
   onSelectEvent,
   onAddEventOnDate,
   onShareMonth,
@@ -102,12 +107,21 @@ export const MonthCard: React.FC<MonthCardProps> = ({
   const totalChurchServices = churchServices.wednesdays.length + churchServices.sundays.length;
   const hasBirthdayEvent = monthEvents.some((e) => e.category === 'birthday');
 
+  const scheduleCycleMonths =
+    birthdaySchedule && birthdaySchedule.length > 0
+      ? getCycleMonthsForCelebrationMonth(monthMeta.month, birthdayCadence, birthdaySchedule)
+      : [];
+
   const cadenceBadgeLabel =
-    birthdayCadence === 3
-      ? `${getQuarterForMonth(monthMeta.month)}º tri`
-      : birthdayCadence === 2
-        ? `${Math.ceil(monthMeta.month / 2)}º bim`
-        : 'Aniv.';
+    scheduleCycleMonths.length > 1
+      ? formatMonthsShortTitle(scheduleCycleMonths)
+      : scheduleCycleMonths.length === 1
+        ? 'Aniv.'
+        : birthdayCadence === 3
+          ? `${getQuarterForMonth(monthMeta.month)}º tri`
+          : birthdayCadence === 2
+            ? `${Math.ceil(monthMeta.month / 2)}º bim`
+            : 'Aniv.';
 
   return (
     <article
@@ -149,15 +163,15 @@ export const MonthCard: React.FC<MonthCardProps> = ({
           )}
         </div>
 
-        {/* Standardized 6-Row Mini Calendar Table (identical height across all 12 months) */}
+        {/* Standardized 6-Row Mini Calendar Table (larger, high-legibility day numbers) */}
         <div data-calendar-grid="true" className="mb-3.5">
-          <table className="w-full table-fixed border-collapse text-center text-[0.76rem] tabular-nums">
+          <table className="w-full table-fixed border-collapse text-center tabular-nums">
             <thead>
               <tr>
                 {WEEKDAY_INITIALS.map((letter, idx) => (
                   <th
                     key={`${monthMeta.month}-wd-${idx}`}
-                    className="pb-1.5 text-[0.68rem] font-medium tracking-wider text-[#b5ac96]"
+                    className="pb-2 text-xs font-semibold tracking-wider text-[#cfc6b0]"
                   >
                     {letter}
                   </th>
@@ -172,7 +186,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                       return (
                         <td
                           key={`${monthMeta.month}-e-${wIdx}-${dIdx}`}
-                          className="h-[28px] p-0"
+                          className="h-[38px] p-0"
                           aria-hidden="true"
                         />
                       );
@@ -191,7 +205,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                     return (
                       <td
                         key={`${monthMeta.month}-d-${cell.day}`}
-                        className="h-[28px] p-0 align-middle"
+                        className="h-[38px] p-0 align-middle"
                       >
                         {hasGpEvents ? (
                           <button
@@ -199,7 +213,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                             onClick={() => onSelectEvent(primaryEvent)}
                             title={tooltip}
                             aria-label={`Dia ${cell.day} de ${monthMeta.name}: ${primaryEvent.label} - ${primaryEvent.title}`}
-                            className={`mx-auto flex h-[24px] w-[24px] items-center justify-center rounded-full text-[0.75rem] leading-none transition-transform focus:outline-none focus:ring-2 focus:ring-[#d9b24c] ${cellClasses}`}
+                            className={`mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none transition-transform focus:outline-none focus:ring-2 focus:ring-[#d9b24c] sm:text-[1.02rem] ${cellClasses}`}
                           >
                             {cell.day}
                           </button>
@@ -209,14 +223,14 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                             onClick={() => onAddEventOnDate(cell.isoDate!)}
                             title={tooltip}
                             aria-label={`Dia ${cell.day} de ${monthMeta.name} de ${year}`}
-                            className={`mx-auto flex h-[24px] w-[24px] items-center justify-center rounded-full text-[0.75rem] leading-none transition-colors hover:ring-1 hover:ring-[#d9b24c]/60 focus:outline-none focus:ring-2 focus:ring-[#d9b24c] ${cellClasses}`}
+                            className={`mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none transition-colors hover:ring-1 hover:ring-[#d9b24c]/60 focus:outline-none focus:ring-2 focus:ring-[#d9b24c] sm:text-[1.02rem] ${cellClasses}`}
                           >
                             {cell.day}
                           </button>
                         ) : (
                           <span
                             title={tooltip}
-                            className={`mx-auto flex h-[24px] w-[24px] items-center justify-center rounded-full text-[0.75rem] leading-none ${cellClasses}`}
+                            className={`mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none sm:text-[1.02rem] ${cellClasses}`}
                           >
                             {cell.day}
                           </span>
@@ -262,11 +276,11 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                     <EventDot category={evt.category} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-semibold leading-snug text-[#ffc069] break-words group-hover:text-[#ffd696]">
+                        <span className="text-[0.84rem] font-semibold leading-snug text-[#ffc069] tabular-nums break-words group-hover:text-[#ffd696]">
                           {formatShortDate(evt.date)} · {evt.label}
                         </span>
                         {evt.time && (
-                          <span className="mt-0.5 shrink-0 text-[0.7rem] font-medium tabular-nums text-[#b5ac96]">
+                          <span className="mt-0.5 shrink-0 text-[0.78rem] font-medium tabular-nums text-[#cfc6b0]">
                             {evt.time}
                           </span>
                         )}
@@ -337,7 +351,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#a69d88]">
                 Quartas
               </span>
-              <span className="mt-0.5 block text-[11.5px] font-medium leading-snug text-[#f5efe0] tabular-nums">
+              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#f5efe0] tabular-nums">
                 {churchServices.wednesdays.join(', ')}
               </span>
             </div>
@@ -345,7 +359,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#a69d88]">
                 Domingos
               </span>
-              <span className="mt-0.5 block text-[11.5px] font-medium leading-snug text-[#f5efe0] tabular-nums">
+              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#f5efe0] tabular-nums">
                 {churchServices.sundays.join(', ')}
               </span>
             </div>

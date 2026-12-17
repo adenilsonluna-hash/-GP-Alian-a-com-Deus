@@ -4,6 +4,7 @@ import { READING_PLAN_365, READING_PLAN_INTRO } from '../data/readingPlan365';
 import {
   AppSettings,
   BirthdayCadence,
+  BirthdayCelebrationRule,
   BirthdayMember,
   CalendarEvent,
   EventCategory,
@@ -229,7 +230,8 @@ function drawMonthCard(
   height: number,
   palette: Palette,
   birthdayCadence: BirthdayCadence = 1,
-  year: number = 2027
+  year: number = 2027,
+  birthdaySchedule?: BirthdayCelebrationRule[]
 ): void {
   const monthEvents = events
     .filter((evt) => {
@@ -242,7 +244,12 @@ function drawMonthCard(
   const churchServices = getChurchServicesForMonth(monthMeta.month, year);
   const hasBirthdayEvent = monthEvents.some((e) => e.category === 'birthday');
   const qMembers = hasBirthdayEvent
-    ? getBirthdayMembersForCelebrationMonth(birthdays, monthMeta.month, birthdayCadence)
+    ? getBirthdayMembersForCelebrationMonth(
+        birthdays,
+        monthMeta.month,
+        birthdayCadence,
+        birthdaySchedule
+      )
     : [];
 
   // Card background + border
@@ -280,18 +287,18 @@ function drawMonthCard(
   doc.text(sanitizePdfText(monthMeta.theme), x + padX, cursorY);
 
   // Calendar grid headers
-  cursorY += 4.8;
+  cursorY += 4.5;
   const colW = innerW / 7;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.4);
   doc.setTextColor(...palette.textMuted);
   WEEKDAY_INITIALS.forEach((letter, i) => {
     doc.text(letter, x + padX + colW * (i + 0.5), cursorY, { align: 'center' });
   });
 
-  // Calendar grid weeks
-  const rowH = 4.6;
-  cursorY += 3.8;
+  // Calendar grid weeks (larger, crisp day numbers)
+  const rowH = 5.0;
+  cursorY += 3.9;
   weeks.forEach((week, wIdx) => {
     const rowCenterY = cursorY + wIdx * rowH;
     week.forEach((cell, dIdx) => {
@@ -300,11 +307,11 @@ function drawMonthCard(
       const marker = cell.primaryMarker;
 
       if (marker) {
-        drawMarkerDot(doc, cellCenterX, rowCenterY - 0.8, 1.95, marker, palette);
+        drawMarkerDot(doc, cellCenterX, rowCenterY - 0.9, 2.2, marker, palette);
       }
 
       doc.setFont('helvetica', marker ? 'bold' : 'normal');
-      doc.setFontSize(6.6);
+      doc.setFontSize(8.0);
       if (marker === 'study') {
         doc.setTextColor(...palette.studyDayText);
       } else if (marker === 'fellowship') {
@@ -314,7 +321,7 @@ function drawMonthCard(
       } else if (marker === 'church') {
         doc.setTextColor(255, 255, 255);
       } else {
-        doc.setTextColor(...palette.dayPlain);
+        doc.setTextColor(...palette.textMain);
       }
       doc.text(String(cell.day), cellCenterX, rowCenterY, { align: 'center' });
     });
@@ -527,36 +534,56 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
     doc.setLineWidth(0.28);
     doc.line(marginX, dividerY, pageW - marginX, dividerY);
 
-    const legendY = dividerY + 4.4;
+    const legendY = dividerY + 4.8;
     const cadenceWord =
       settings.birthdayCadence === 1
         ? 'mensal'
         : settings.birthdayCadence === 2
           ? 'bimestral'
           : 'trimestral';
-    const legendItems: { type: EventCategory | 'church'; text: string }[] = [
+    const legendItems: { type: EventCategory | 'church'; sampleDay: string; text: string }[] = [
       {
         type: 'study',
+        sampleDay: '12',
         text: sanitizePdfText(
           getStudyLegendLabel(settings.studyCadence ?? 'biweekly', settings.studyWeekday ?? 5)
         ),
       },
-      { type: 'fellowship', text: 'Confraternização (sábado)' },
-      { type: 'birthday', text: `Aniversariantes (${cadenceWord})` },
-      { type: 'church', text: 'Culto na igreja (qua e dom)' },
+      { type: 'fellowship', sampleDay: '16', text: 'Confraternização (sáb)' },
+      { type: 'birthday', sampleDay: '20', text: `Aniversariantes (${cadenceWord})` },
+      { type: 'church', sampleDay: '07', text: 'Culto (qua e dom)' },
     ];
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.1);
-    doc.setTextColor(...palette.textMain);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.8);
+    const badgeRadius = 2.0;
     let legendX = marginX;
-    const itemWidths = legendItems.map((it) => doc.getTextWidth(it.text) + 7.2);
+    const itemWidths = legendItems.map((it) => doc.getTextWidth(it.text) + badgeRadius * 2 + 2.4);
     const totalW = itemWidths.reduce((a, b) => a + b, 0);
-    const gapBetween = Math.max(3.5, (pageW - marginX * 2 - totalW) / (legendItems.length - 1));
+    const gapBetween = Math.max(3.0, (pageW - marginX * 2 - totalW) / (legendItems.length - 1));
 
     legendItems.forEach((item, idx) => {
-      drawMarkerDot(doc, legendX + 1.2, legendY - 0.9, 1.2, item.type, palette);
-      doc.text(item.text, legendX + 3.5, legendY);
+      const cx = legendX + badgeRadius;
+      const cy = legendY - 0.85;
+      drawMarkerDot(doc, cx, cy, badgeRadius, item.type, palette);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.2);
+      if (item.type === 'study') {
+        doc.setTextColor(...palette.studyDayText);
+      } else if (item.type === 'fellowship') {
+        doc.setTextColor(...palette.fellowshipDayText);
+      } else if (item.type === 'birthday') {
+        doc.setTextColor(...palette.birthdayText);
+      } else {
+        doc.setTextColor(255, 255, 255);
+      }
+      doc.text(item.sampleDay, cx, legendY - 0.1, { align: 'center' });
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.8);
+      doc.setTextColor(...palette.textMain);
+      doc.text(item.text, legendX + badgeRadius * 2 + 1.8, legendY);
       legendX += itemWidths[idx] + gapBetween;
     });
 
@@ -626,7 +653,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
       cardH,
       palette,
       settings.birthdayCadence,
-      activeYear
+      activeYear,
+      settings.birthdaySchedule
     );
     drawFooterBlock(gridTop + cardH + 6, 'Página 1 de 1', monthEvents);
     return doc;
@@ -655,7 +683,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
         cardH,
         palette,
         settings.birthdayCadence,
-        activeYear
+        activeYear,
+        settings.birthdaySchedule
       );
     });
 
@@ -683,7 +712,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
       p1CardH,
       palette,
       settings.birthdayCadence,
-      activeYear
+      activeYear,
+      settings.birthdaySchedule
     );
   });
 
@@ -733,7 +763,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
       p2CardH,
       palette,
       settings.birthdayCadence,
-      activeYear
+      activeYear,
+      settings.birthdaySchedule
     );
   });
 

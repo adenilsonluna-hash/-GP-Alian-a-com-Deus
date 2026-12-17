@@ -1,35 +1,46 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Cake,
-  CalendarDays,
   CalendarSync,
   Check,
   Copy,
   Heart,
+  Lock,
   MessageCircle,
+  RotateCcw,
   Search,
   Sparkles,
+  Unlock,
   Users,
 } from 'lucide-react';
 import { MONTHS_2027 } from '../data/calendar2027';
 import {
-  BirthdayCadence,
+  BirthdayCelebrationRule,
   BirthdayKind,
   BirthdayMember,
+  BirthdaySchedulePreset,
   CalendarEvent,
 } from '../types/calendar';
 import {
   BirthdayCelebrationGroup,
+  buildPresetBirthdaySchedule,
+  detectBirthdaySchedulePreset,
   formatBirthdayGroupWhatsApp,
   formatIndividualBirthdayWhatsApp,
+  formatMonthsListPt,
+  formatMonthsShortTitle,
   formatShortDate,
-  getCelebrationMonthsForCadence,
+  getBirthdayScheduleSummaryLabel,
+  getLockedBirthdayMonthsMap,
   getNextUpcomingBirthdays,
-  groupBirthdaysByCadence,
-  isCalendarSyncedWithCadence,
+  getUnassignedBirthdayMonths,
+  groupBirthdaysBySchedule,
+  isCalendarSyncedWithSchedule,
+  lockCelebrationRule,
   normalizeText,
   pad2,
+  unlockCelebrationRule,
 } from '../utils/calendarMath';
 import { formatBirthdayNoteShort, formatFirstNamesDisplay } from '../utils/nameFormat';
 import { TabDashboardSummary } from './TabDashboardSummary';
@@ -39,25 +50,27 @@ interface BirthdaysViewProps {
   groupName: string;
   birthdays: BirthdayMember[];
   events: CalendarEvent[];
-  cadence: BirthdayCadence;
-  onChangeCadence: (cadence: BirthdayCadence) => void;
-  onSyncCalendarWithCadence: (cadence: BirthdayCadence) => void;
+  schedule: BirthdayCelebrationRule[];
+  onChangeSchedule: (nextSchedule: BirthdayCelebrationRule[]) => void;
+  onSyncCalendarWithSchedule: (nextSchedule: BirthdayCelebrationRule[]) => void;
   onSelectEvent: (event: CalendarEvent) => void;
   onCopySuccess: (message: string) => void;
   isAdmin?: boolean;
   onOpenMembers?: () => void;
 }
 
-const CADENCE_OPTIONS: {
-  value: BirthdayCadence;
+const PRESET_OPTIONS: {
+  value: BirthdaySchedulePreset;
   label: string;
+  hint: string;
 }[] = [
-  { value: 1, label: 'A cada mês' },
-  { value: 2, label: 'A cada 2 meses' },
-  { value: 3, label: 'A cada 3 meses' },
+  { value: 'monthly', label: 'Mensal', hint: '12' },
+  { value: 'bimonthly', label: 'Bimestral', hint: '6' },
+  { value: 'quarterly', label: 'Trimestral', hint: '4' },
+  { value: 'quadrimestral', label: 'Quadrimestral', hint: '3' },
+  { value: 'semiannual', label: 'Semestral', hint: '2' },
 ];
 
-type VisibilityFilter = 'all' | 'current' | 'filled' | 'empty';
 type KindFilter = 'all' | BirthdayKind;
 
 export function BirthdaysView({
@@ -65,9 +78,9 @@ export function BirthdaysView({
   groupName,
   birthdays,
   events,
-  cadence,
-  onChangeCadence,
-  onSyncCalendarWithCadence,
+  schedule,
+  onChangeSchedule,
+  onSyncCalendarWithSchedule,
   onSelectEvent,
   onCopySuccess,
   isAdmin = false,
@@ -75,10 +88,54 @@ export function BirthdaysView({
 }: BirthdaysViewProps) {
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
-  const [visibility, setVisibility] = useState<VisibilityFilter>('all');
+  const [onlyWithDates, setOnlyWithDates] = useState(false);
+
+  // Draft state for the single "Comemoração:" builder line
+  const [isRebuildingAll, setIsRebuildingAll] = useState(false);
+  const [draftMonths, setDraftMonths] = useState<number[]>([]);
+  const [draftCelebrationMonth, setDraftCelebrationMonth] = useState<number | null>(null);
+  const [draftCelMonthCustom, setDraftCelMonthCustom] = useState(false);
+
   const [copiedGroupId, setCopiedGroupId] = useState<string | null>(null);
   const [copiedMemberId, setCopiedMemberId] = useState<string | null>(null);
+
+  const builderRef = useRef<HTMLElement | null>(null);
   const currentMonthNum = new Date().getMonth() + 1;
+
+  // Active locked rules shown in the configurator (empty while user clicked "Destravar tudo" before locking 1st)
+  const lockedRules = useMemo(
+    () => (isRebuildingAll ? [] : schedule.filter((r) => r.months.length > 0)),
+    [isRebuildingAll, schedule]
+  );
+
+  const lockedMonthsMap = useMemo(
+    () => getLockedBirthdayMonthsMap(lockedRules),
+    [lockedRules]
+  );
+
+  const openMonths = useMemo(
+    () => getUnassignedBirthdayMonths(lockedRules),
+    [lockedRules]
+  );
+
+  // Ensure draftMonths only contains currently open months
+  const validDraftMonths = useMemo(
+    () => draftMonths.filter((m) => !lockedMonthsMap.has(m)).sort((a, b) => a - b),
+    [draftMonths, lockedMonthsMap]
+  );
+
+  const effectiveDraftCelMonth = useMemo(() => {
+    if (validDraftMonths.length === 0) return null;
+    if (draftCelMonthCustom && draftCelebrationMonth !== null) {
+      return draftCelebrationMonth;
+    }
+    return validDraftMonths[validDraftMonths.length - 1];
+  }, [validDraftMonths, draftCelMonthCustom, draftCelebrationMonth]);
+
+  const activePreset = useMemo(
+    () => (isRebuildingAll ? 'custom' : detectBirthdaySchedulePreset(schedule)),
+    [isRebuildingAll, schedule]
+  );
 
   const filteredByKindBirthdays = useMemo(() => {
     if (kindFilter === 'all') return birthdays;
@@ -86,26 +143,25 @@ export function BirthdaysView({
   }, [birthdays, kindFilter]);
 
   const groups = useMemo(
-    () => groupBirthdaysByCadence(filteredByKindBirthdays, events, cadence),
-    [filteredByKindBirthdays, events, cadence]
+    () => groupBirthdaysBySchedule(filteredByKindBirthdays, events, schedule),
+    [filteredByKindBirthdays, events, schedule]
   );
 
-  const allGroupsCount = useMemo(
-    () => getCelebrationMonthsForCadence(cadence).length,
-    [cadence]
-  );
+  const activeCelebrationsCount = lockedRules.length;
+  const coveredMonthsCount = 12 - openMonths.length;
 
   const calendarSynced = useMemo(
-    () => isCalendarSyncedWithCadence(events, cadence),
-    [events, cadence]
+    () => !isRebuildingAll && isCalendarSyncedWithSchedule(events, schedule),
+    [isRebuildingAll, events, schedule]
   );
 
-  const celebrationMonthsSummary = useMemo(() => {
-    const months = getCelebrationMonthsForCadence(cadence);
-    return months
-      .map((m) => MONTHS_2027.find((item) => item.month === m)?.shortName ?? String(m))
-      .join(' · ');
-  }, [cadence]);
+  const scheduleSummaryLabel = useMemo(
+    () =>
+      isRebuildingAll
+        ? 'Montando comemorações (12 meses abertos)'
+        : getBirthdayScheduleSummaryLabel(schedule),
+    [isRebuildingAll, schedule]
+  );
 
   const upcomingBirthdays = useMemo(() => {
     const now = new Date();
@@ -115,21 +171,29 @@ export function BirthdaysView({
   const stats = useMemo(() => {
     const lifeCount = birthdays.filter((b) => (b.kind ?? 'birthday') === 'birthday').length;
     const weddingCount = birthdays.filter((b) => b.kind === 'anniversary').length;
-    const activeMonths = new Set(birthdays.map((b) => b.month)).size;
     return {
       total: birthdays.length,
       lifeCount,
       weddingCount,
-      activeMonths,
     };
   }, [birthdays]);
+
+  const memberCountByMonth = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const m of filteredByKindBirthdays) {
+      counts.set(m.month, (counts.get(m.month) ?? 0) + 1);
+    }
+    return counts;
+  }, [filteredByKindBirthdays]);
 
   const filteredGroups = useMemo(() => {
     const query = normalizeText(search);
     return groups
       .map((group) => {
         if (!query) return group;
-        const headerMatches = normalizeText(`${group.title} ${group.monthsLabel}`).includes(query);
+        const headerMatches = normalizeText(
+          `${group.title} ${group.monthsLabel} ${group.subtitle ?? ''}`
+        ).includes(query);
         if (headerMatches) return group;
         const matchedMembers = group.members.filter((m) =>
           normalizeText(
@@ -140,15 +204,111 @@ export function BirthdaysView({
       })
       .filter((group) => {
         if (query) {
-          const headerMatches = normalizeText(`${group.title} ${group.monthsLabel}`).includes(query);
+          const headerMatches = normalizeText(
+            `${group.title} ${group.monthsLabel} ${group.subtitle ?? ''}`
+          ).includes(query);
           if (!headerMatches && group.members.length === 0) return false;
         }
-        if (visibility === 'current' && !group.months.includes(currentMonthNum)) return false;
-        if (visibility === 'filled' && group.members.length === 0) return false;
-        if (visibility === 'empty' && group.members.length > 0) return false;
+        if (onlyWithDates && group.members.length === 0) return false;
         return true;
       });
-  }, [groups, search, visibility, currentMonthNum]);
+  }, [groups, search, onlyWithDates]);
+
+  const handleSelectPreset = (preset: BirthdaySchedulePreset) => {
+    const next = buildPresetBirthdaySchedule(preset);
+    setIsRebuildingAll(false);
+    setDraftMonths([]);
+    setDraftCelebrationMonth(null);
+    setDraftCelMonthCustom(false);
+    onChangeSchedule(next);
+  };
+
+  const handleUnlockAll = () => {
+    setIsRebuildingAll(true);
+    setDraftMonths([]);
+    setDraftCelebrationMonth(null);
+    setDraftCelMonthCustom(false);
+  };
+
+  const handleCancelRebuild = () => {
+    setIsRebuildingAll(false);
+    setDraftMonths([]);
+    setDraftCelebrationMonth(null);
+    setDraftCelMonthCustom(false);
+  };
+
+  const handleToggleDraftMonth = (month: number) => {
+    if (lockedMonthsMap.has(month)) return;
+    setDraftMonths((prev) => {
+      const cleanPrev = prev.filter((m) => !lockedMonthsMap.has(m));
+      const exists = cleanPrev.includes(month);
+      const next = exists
+        ? cleanPrev.filter((m) => m !== month)
+        : [...cleanPrev, month].sort((a, b) => a - b);
+      if (next.length === 0) {
+        setDraftCelebrationMonth(null);
+        setDraftCelMonthCustom(false);
+      } else if (!draftCelMonthCustom) {
+        setDraftCelebrationMonth(next[next.length - 1]);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAllOpenMonths = () => {
+    if (openMonths.length === 0) return;
+    setDraftMonths([...openMonths]);
+    if (!draftCelMonthCustom) {
+      setDraftCelebrationMonth(openMonths[openMonths.length - 1]);
+    }
+  };
+
+  const handleClearDraft = () => {
+    setDraftMonths([]);
+    setDraftCelebrationMonth(null);
+    setDraftCelMonthCustom(false);
+  };
+
+  const handleLockCelebration = () => {
+    if (validDraftMonths.length === 0) return;
+    const celMonth = effectiveDraftCelMonth ?? validDraftMonths[validDraftMonths.length - 1];
+    const nextSchedule = lockCelebrationRule(lockedRules, validDraftMonths, celMonth);
+    setIsRebuildingAll(false);
+    setDraftMonths([]);
+    setDraftCelebrationMonth(null);
+    setDraftCelMonthCustom(false);
+    onChangeSchedule(nextSchedule);
+  };
+
+  const handleUnlockRule = (ruleId: string, scrollToTop = false) => {
+    const { nextRules, releasedMonths, releasedCelebrationMonth } = unlockCelebrationRule(
+      lockedRules,
+      ruleId
+    );
+    if (releasedMonths.length === 0) return;
+
+    if (nextRules.length === 0) {
+      setIsRebuildingAll(true);
+    } else {
+      setIsRebuildingAll(false);
+      onChangeSchedule(nextRules);
+    }
+
+    // If the builder line is empty, pre-select the unlocked rule's months for fast editing;
+    // otherwise keep current draft selection so the user can combine months across unlocked groups.
+    if (validDraftMonths.length === 0) {
+      setDraftMonths(releasedMonths);
+      setDraftCelebrationMonth(releasedCelebrationMonth ?? releasedMonths[releasedMonths.length - 1]);
+      setDraftCelMonthCustom(
+        releasedCelebrationMonth !== null &&
+          releasedCelebrationMonth !== releasedMonths[releasedMonths.length - 1]
+      );
+    }
+
+    if (scrollToTop) {
+      builderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
 
   const handleCopyGroupWhatsApp = async (group: BirthdayCelebrationGroup) => {
     const text = formatBirthdayGroupWhatsApp(group, groupName, calendarYear);
@@ -180,24 +340,40 @@ export function BirthdaysView({
     }, 2200);
   };
 
+  const gridColumnsClass =
+    schedule.length <= 4
+      ? 'grid grid-cols-1 gap-4 md:grid-cols-2'
+      : 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3';
+
+  const lockedChipsGridClass =
+    lockedRules.length <= 4
+      ? 'grid grid-cols-1 gap-2 sm:grid-cols-2'
+      : lockedRules.length <= 6
+        ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
+        : 'grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4';
+
+  const nextOrder = lockedRules.length + 1;
+
   return (
-    <div className="mx-auto max-w-[1200px] space-y-6 px-4 pb-14 pt-2 sm:px-6">
-      {/* 1. Unified Top Dashboard Summary */}
+    <div className="mx-auto max-w-[1200px] space-y-5 px-4 pb-14 pt-2 sm:px-6">
+      {/* 1. Compact Top Summary */}
       <TabDashboardSummary
         ariaLabel="Resumo dos aniversariantes do grupo"
         testId="birthdays-dashboard-summary"
         headerLeft={
           <span className="tabular-nums">
-            <strong className="font-semibold text-[#f5dc8e]">Resumo de Aniversariantes</strong>
+            <strong className="font-semibold text-[#8a6012] dark:text-[#f5dc8e]">
+              Aniversariantes {calendarYear}
+            </strong>
             <span aria-hidden="true"> · </span>
-            <span>Sincronizado via Membros</span>
+            <span>{scheduleSummaryLabel}</span>
           </span>
         }
         headerRight={
           upcomingBirthdays[0] ? (
-            <span className="text-xs text-[#c8bfa8] tabular-nums">
+            <span className="text-xs text-[#5a5143] tabular-nums dark:text-[#c8bfa8]">
               Próximo:{' '}
-              <strong className="font-semibold text-[#ffc069]">
+              <strong className="font-semibold text-[#b45309] dark:text-[#ffc069]">
                 {formatFirstNamesDisplay(upcomingBirthdays[0].name)} ({pad2(upcomingBirthdays[0].day)}/
                 {pad2(upcomingBirthdays[0].month)})
               </strong>
@@ -215,9 +391,9 @@ export function BirthdaysView({
           },
           {
             id: 'life-birthdays',
-            label: 'Aniversários de vida',
+            label: 'Aniversários',
             value: stats.lifeCount,
-            subtext: 'Esposos, esposas e familiares',
+            subtext: 'Nascimentos cadastrados',
             tone: 'amber',
             testId: 'birthdays-metric-life',
           },
@@ -225,42 +401,400 @@ export function BirthdaysView({
             id: 'weddings',
             label: 'Casamentos',
             value: stats.weddingCount,
-            subtext: 'Datas de aliança marcadas',
+            subtext: 'Datas de aliança',
             tone: 'neutral',
             testId: 'birthdays-metric-weddings',
           },
           {
-            id: 'coverage',
-            label: 'Cobertura anual',
-            value: `${stats.activeMonths}/12`,
-            subtext: `${allGroupsCount} ${allGroupsCount === 1 ? 'festa' : 'festas'} em ${calendarYear}`,
+            id: 'celebrations',
+            label: 'Comemorações',
+            value: activeCelebrationsCount,
+            subtext: `${coveredMonthsCount}/12 meses travados`,
             tone: 'emerald',
             testId: 'birthdays-metric-coverage',
           },
         ]}
-        progress={{
-          label: 'Meses do ano com aniversariantes cadastrados',
-          valueText: `${stats.activeMonths} de 12 meses (${Math.round((stats.activeMonths / 12) * 100)}%)`,
-          percent: Math.round((stats.activeMonths / 12) * 100),
-        }}
       />
 
-      {/* 2. Upcoming Birthdays Spotlight Cards (with 1-click WhatsApp congrats) */}
-      {upcomingBirthdays.length > 0 ? (
+      {/* 2. Single-Line Celebration Builder (Escolhe os meses e trava) */}
+      <section
+        ref={builderRef}
+        aria-label="Configuração das comemorações de aniversariantes"
+        data-testid="birthday-schedule-configurator"
+        className="rounded-2xl border border-[#e3d7be] bg-white p-4 shadow-xs sm:p-5 dark:border-[#4a3a14] dark:bg-black dark:shadow-none"
+      >
+        {/* Header + Calendar Sync CTA */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <h2 className="font-serif-display text-2xl font-bold leading-tight text-[#8a6012] dark:text-[#f5dc8e]">
+              Comemorações do Ano
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#5a5143] dark:text-[#c8bfa8]">
+              Marque os meses na linha{' '}
+              <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">
+                Comemoração:
+              </strong>{' '}
+              e clique em{' '}
+              <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">Travar</strong>{' '}
+              — os meses escolhidos ficam travados e só os demais permanecem abertos.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {calendarSynced ? (
+              <span
+                data-testid="birthday-calendar-synced-badge"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-1.5 text-xs font-medium text-[#166534] dark:border-[#1e7f46]/50 dark:bg-[#071a0f] dark:text-[#72e0a1]"
+              >
+                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Calendário sincronizado</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={lockedRules.length === 0}
+                onClick={() => onSyncCalendarWithSchedule(lockedRules)}
+                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#b88622] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#9c7019] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
+              >
+                <CalendarSync className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  Aplicar {activeCelebrationsCount}{' '}
+                  {activeCelebrationsCount === 1 ? 'festa' : 'festas'} no Calendário
+                </span>
+              </button>
+            )}
+
+            {isAdmin && onOpenMembers && (
+              <button
+                type="button"
+                onClick={onOpenMembers}
+                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e3d7be] bg-[#faf6ee] px-3 py-1.5 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#b88622] hover:text-[#1c1812] dark:border-[#4a3a14] dark:bg-[#0a0a0a] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Membros</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Presets + Unlock All Row */}
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#ece3d0] pt-3 dark:border-[#2c220d]">
+          <div
+            role="group"
+            aria-label="Modelos rápidos de comemoração"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {PRESET_OPTIONS.map((option) => {
+              const active = activePreset === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => handleSelectPreset(option.value)}
+                  className={`inline-flex min-h-[32px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? 'border-[#b88622] bg-[#b88622] font-semibold text-white dark:border-[#d9b24c] dark:bg-[#d9b24c] dark:text-black'
+                      : 'border-[#e3d7be] bg-[#faf6ee] text-[#5a5143] hover:border-[#b88622] hover:text-[#1c1812] dark:border-[#3e3115] dark:bg-[#080808] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5efe0]'
+                  }`}
+                >
+                  <span>{option.label}</span>
+                  <span
+                    className={`text-[11px] tabular-nums ${
+                      active
+                        ? 'text-white/85 dark:text-black/75'
+                        : 'text-[#8a7e6b] dark:text-[#8f8571]'
+                    }`}
+                  >
+                    ({option.hint})
+                  </span>
+                </button>
+              );
+            })}
+
+            {activePreset === 'custom' && !isRebuildingAll && (
+              <span className="inline-flex min-h-[32px] items-center rounded-lg border border-[#d9b24c]/60 bg-[#fdf5e0] px-2.5 text-xs font-semibold text-[#8a6012] dark:border-[#d9b24c]/50 dark:bg-[#1f1808] dark:text-[#f5dc8e]">
+                Personalizado ({activeCelebrationsCount})
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {isRebuildingAll ? (
+              <button
+                type="button"
+                onClick={handleCancelRebuild}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e3d7be] bg-white px-3 py-1 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#b88622] hover:text-[#1c1812] dark:border-[#3e3115] dark:bg-[#080808] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Restaurar anterior</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleUnlockAll}
+                className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#fdf5e0] px-3 py-1 text-xs font-semibold text-[#7a520c] transition-colors hover:bg-[#f8e7be] dark:border-[#d9b24c]/70 dark:bg-[#1f1808] dark:text-[#f5dc8e] dark:hover:bg-[#2d220b]"
+              >
+                <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Destravar tudo</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Single "Comemoração:" Line */}
+        <div
+          data-testid="birthday-celebration-line"
+          className="mt-4 rounded-xl border border-[#dfcfad] bg-[#fcfaf5] p-3.5 dark:border-[#4a3a14] dark:bg-[#080808]"
+        >
+          {/* Line Header: "Comemoração:" + live example/open count + quick helpers */}
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-[#8a6012] dark:text-[#f5dc8e]">
+                Comemoração:
+              </span>
+
+              {openMonths.length === 0 ? (
+                <span className="text-xs text-[#166534] dark:text-[#72e0a1]">
+                  Todos os 12 meses estão travados · clique em <strong>Destravar</strong> abaixo ou em{' '}
+                  <strong>Destravar tudo</strong> para ajustar
+                </span>
+              ) : validDraftMonths.length > 0 ? (
+                <span
+                  data-testid="celebration-draft-preview"
+                  className="text-xs text-[#5a5143] dark:text-[#c8bfa8]"
+                >
+                  <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">
+                    {nextOrder}ª — {formatMonthsShortTitle(validDraftMonths)}
+                  </strong>{' '}
+                  <span className="tabular-nums text-[#7a6f5d] dark:text-[#a69d88]">
+                    ({validDraftMonths.length} selecionado{validDraftMonths.length === 1 ? '' : 's'} ·{' '}
+                    {openMonths.length - validDraftMonths.length} restante
+                    {openMonths.length - validDraftMonths.length === 1 ? '' : 's'} aberto
+                    {openMonths.length - validDraftMonths.length === 1 ? '' : 's'})
+                  </span>
+                </span>
+              ) : lockedRules.length === 0 ? (
+                <span className="text-xs text-[#6f6452] dark:text-[#c8bfa8]">
+                  Ex.: marque <strong>Jan, Fev e Mar</strong> (ou <strong>Jan, Fev, Mar e Abr</strong>) e clique em <strong>Travar</strong>
+                </span>
+              ) : (
+                <span className="text-xs text-[#6f6452] tabular-nums dark:text-[#c8bfa8]">
+                  <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">
+                    {openMonths.length} {openMonths.length === 1 ? 'mês aberto' : 'meses abertos'}
+                  </strong>{' '}
+                  ({formatMonthsListPt(openMonths, true)}) — escolha para a {nextOrder}ª comemoração
+                </span>
+              )}
+            </div>
+
+            {openMonths.length > 0 && (
+              <div className="flex items-center gap-2">
+                {validDraftMonths.length < openMonths.length && (
+                  <button
+                    type="button"
+                    onClick={handleSelectAllOpenMonths}
+                    className="text-xs font-semibold text-[#8a6012] underline underline-offset-2 hover:opacity-80 dark:text-[#f5dc8e]"
+                  >
+                    Marcar restantes ({openMonths.length})
+                  </button>
+                )}
+                {validDraftMonths.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearDraft}
+                    className="text-xs font-medium text-[#7a6f5d] hover:text-[#1c1812] dark:text-[#a69d88] dark:hover:text-[#f5efe0]"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Single Row: 12 Month Checkboxes + Festa em + Travar */}
+          <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center">
+            <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 md:grid-cols-12 xl:flex-1">
+              {MONTHS_2027.map((m) => {
+                const lockedInfo = lockedMonthsMap.get(m.month);
+                const isLocked = Boolean(lockedInfo);
+                const isChecked = !isLocked && validDraftMonths.includes(m.month);
+
+                return (
+                  <label
+                    key={m.month}
+                    data-month-state={isLocked ? 'locked' : isChecked ? 'selected' : 'open'}
+                    title={
+                      isLocked
+                        ? `${m.name} travado na ${lockedInfo!.order}ª comemoração`
+                        : isChecked
+                          ? `${m.name} selecionado para travar`
+                          : `Marcar ${m.name} nesta comemoração`
+                    }
+                    className={`flex min-h-[36px] select-none items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-xs transition-colors ${
+                      isLocked
+                        ? 'cursor-not-allowed border-[#e8e1d2] bg-[#f3eee3] text-[#9b907d] dark:border-[#241c0b] dark:bg-[#050505] dark:text-[#665e4f]'
+                        : isChecked
+                          ? 'cursor-pointer border-[#b88622] bg-[#fdf5e0] font-semibold text-[#7a520c] dark:border-[#d9b24c] dark:bg-[#231b09] dark:text-[#f5dc8e]'
+                          : 'cursor-pointer border-[#d8cbb0] bg-white font-medium text-[#1c1812] hover:border-[#b88622] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0] dark:hover:border-[#d9b24c]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={isLocked}
+                      checked={isChecked}
+                      aria-label={
+                        isLocked
+                          ? `${m.name} (travado na ${lockedInfo!.order}ª comemoração)`
+                          : `Marcar ${m.name} na comemoração`
+                      }
+                      onChange={() => handleToggleDraftMonth(m.month)}
+                      className={
+                        isLocked
+                          ? 'sr-only'
+                          : 'h-3.5 w-3.5 rounded accent-[#b88622] dark:accent-[#d9b24c]'
+                      }
+                    />
+                    {isLocked && (
+                      <Lock className="h-3 w-3 shrink-0 opacity-75" aria-hidden="true" />
+                    )}
+                    <span>{m.shortName}</span>
+                  </label>
+                );
+              })}
+            </div>
+
+            {/* Festa em + Travar button */}
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[#ece3d0] pt-2.5 xl:border-l xl:border-t-0 xl:pl-3 xl:pt-0 dark:border-[#2c220d]">
+              <label className="flex items-center gap-1.5 text-xs text-[#5a5143] dark:text-[#c8bfa8]">
+                <span className="whitespace-nowrap">Festa em:</span>
+                <select
+                  aria-label="Mês da festa desta comemoração"
+                  disabled={validDraftMonths.length === 0}
+                  value={effectiveDraftCelMonth ?? ''}
+                  onChange={(e) => {
+                    setDraftCelebrationMonth(Number(e.target.value));
+                    setDraftCelMonthCustom(true);
+                  }}
+                  className="min-h-[36px] rounded-lg border border-[#e3d7be] bg-white px-2 py-1 text-xs font-semibold text-[#1c1812] focus:border-[#b88622] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#4a3a14] dark:bg-[#0d0b08] dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                >
+                  {validDraftMonths.length === 0 ? (
+                    <option value="">—</option>
+                  ) : (
+                    MONTHS_2027.map((m) => (
+                      <option key={m.month} value={m.month}>
+                        {m.shortName}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+
+              <button
+                type="button"
+                disabled={validDraftMonths.length === 0}
+                onClick={handleLockCelebration}
+                className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#b88622] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#9c7019] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
+              >
+                <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Travar</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Locked Celebrations Summary Strip */}
+        <div className="mt-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
+              Comemorações travadas ({lockedRules.length})
+            </span>
+            <span className="text-[#7a6f5d] tabular-nums dark:text-[#a69d88]">
+              {coveredMonthsCount}/12 meses travados
+              {openMonths.length > 0 && ` · ${openMonths.length} abertos`}
+            </span>
+          </div>
+
+          {lockedRules.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#dfd2b7] bg-[#fcfaf5]/70 px-3.5 py-3 text-xs text-[#6f6452] dark:border-[#3e3115] dark:bg-[#060606] dark:text-[#a69d88]">
+              Nenhuma comemoração travada ainda. Marque os meses desejados na linha{' '}
+              <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">
+                Comemoração:
+              </strong>{' '}
+              acima e clique em <strong>Travar</strong>.
+            </div>
+          ) : (
+            <div
+              data-testid="locked-celebrations-list"
+              className={lockedChipsGridClass}
+            >
+              {lockedRules.map((rule, idx) => {
+                const order = idx + 1;
+                const title = formatMonthsShortTitle(rule.months);
+                const celShort =
+                  MONTHS_2027.find((m) => m.month === rule.celebrationMonth)?.shortName ??
+                  String(rule.celebrationMonth);
+                const ruleMembersCount = rule.months.reduce(
+                  (acc, m) => acc + (memberCountByMonth.get(m) ?? 0),
+                  0
+                );
+
+                return (
+                  <div
+                    key={rule.id}
+                    data-testid={`locked-celebration-item-${order}`}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[#ece3d0] bg-[#fcfaf5] px-3 py-2 dark:border-[#33270f] dark:bg-[#070707]"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <Lock
+                          className="h-3 w-3 shrink-0 text-[#b88622] dark:text-[#d9b24c]"
+                          aria-hidden="true"
+                        />
+                        <span className="truncate text-xs font-semibold text-[#1c1812] dark:text-[#f5efe0]">
+                          {order}ª · {title}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[#7a6f5d] tabular-nums dark:text-[#a69d88]">
+                        Festa em {celShort} · {ruleMembersCount}{' '}
+                        {ruleMembersCount === 1 ? 'data' : 'datas'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleUnlockRule(rule.id, false)}
+                      aria-label={`Destravar ${order}ª comemoração (${title})`}
+                      className="inline-flex min-h-[28px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[#e3d7be] bg-white px-2 py-1 text-[11px] font-medium text-[#5a5143] transition-colors hover:border-[#b88622] hover:text-[#8a6012] dark:border-[#4a3a14] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
+                    >
+                      <Unlock className="h-3 w-3" aria-hidden="true" />
+                      <span>Destravar</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Upcoming Birthdays Spotlight */}
+      {upcomingBirthdays.length > 0 && (
         <section
           aria-label="Próximos aniversariantes em destaque"
           data-testid="upcoming-birthdays-spotlight"
-          className="rounded-2xl border border-[#8f6f22]/70 bg-black p-5"
+          className="rounded-2xl border border-[#e3d7be] bg-white p-4 shadow-xs sm:p-5 dark:border-[#6e551a] dark:bg-black dark:shadow-none"
         >
-          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
-              <h2 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
+              <Sparkles className="h-4 w-4 text-[#b88622] dark:text-[#d9b24c]" aria-hidden="true" />
+              <h2 className="font-serif-display text-xl font-bold text-[#8a6012] sm:text-2xl dark:text-[#f5dc8e]">
                 Próximos Aniversariantes
               </h2>
             </div>
-            <span className="text-xs text-[#c8bfa8]">
-              Copie os parabéns prontos para enviar no WhatsApp
+            <span className="text-xs text-[#6f6452] dark:text-[#a69d88]">
+              Parabéns prontos para WhatsApp
             </span>
           </div>
 
@@ -280,35 +814,43 @@ export function BirthdaysView({
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col justify-between rounded-xl border border-[#3e3115] bg-black/80 p-3.5 transition-colors hover:border-[#8f6f22]"
+                  className="flex flex-col justify-between rounded-xl border border-[#ece3d0] bg-[#fcfaf5] p-3.5 transition-colors hover:border-[#b88622] dark:border-[#3e3115] dark:bg-[#070707] dark:hover:border-[#8f6f22]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-md border border-[#8f6f22]/60 bg-black px-2 py-0.5 text-xs font-bold text-[#ffc069] tabular-nums">
+                      <span className="rounded-md border border-[#e3d7be] bg-white px-2 py-0.5 text-xs font-bold text-[#b45309] tabular-nums dark:border-[#8f6f22]/60 dark:bg-black dark:text-[#ffc069]">
                         {pad2(item.day)}/{pad2(item.month)}
                       </span>
                       <span
                         className={`text-[11px] font-semibold tabular-nums ${
-                          item.daysUntil <= 1 ? 'text-[#72e0a1]' : 'text-[#c8bfa8]'
+                          item.daysUntil <= 1
+                            ? 'text-[#166534] dark:text-[#72e0a1]'
+                            : 'text-[#6f6452] dark:text-[#c8bfa8]'
                         }`}
                       >
                         {countdownText}
                       </span>
                     </div>
 
-                    <p className="mt-2.5 truncate text-sm font-semibold text-[#f5efe0]">
+                    <p className="mt-2 truncate text-sm font-semibold text-[#1c1812] dark:text-[#f5efe0]">
                       {shortName}
                     </p>
 
-                    <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#c8bfa8]">
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#6f6452] dark:text-[#c8bfa8]">
                       {isWedding ? (
                         <>
-                          <Heart className="h-3 w-3 shrink-0 text-[#f5dc8e]" aria-hidden="true" />
-                          <span className="text-[#f5dc8e]">Casamento</span>
+                          <Heart
+                            className="h-3 w-3 shrink-0 text-[#8a6012] dark:text-[#f5dc8e]"
+                            aria-hidden="true"
+                          />
+                          <span className="text-[#8a6012] dark:text-[#f5dc8e]">Casamento</span>
                         </>
                       ) : (
                         <>
-                          <Cake className="h-3 w-3 shrink-0 text-[#d9b24c]" aria-hidden="true" />
+                          <Cake
+                            className="h-3 w-3 shrink-0 text-[#b88622] dark:text-[#d9b24c]"
+                            aria-hidden="true"
+                          />
                           <span>Aniversário</span>
                         </>
                       )}
@@ -324,16 +866,22 @@ export function BirthdaysView({
                   <button
                     type="button"
                     onClick={() => handleCopyIndividualWhatsApp(item)}
-                    className="mt-3 inline-flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#3e3115] bg-black px-2.5 py-1 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                    className="mt-3 inline-flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#e3d7be] bg-white px-2.5 py-1 text-xs font-medium text-[#1c1812] transition-colors hover:border-[#b88622] hover:text-[#8a6012] dark:border-[#3e3115] dark:bg-black dark:text-[#f5efe0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
                   >
                     {isCopied ? (
                       <>
-                        <Check className="h-3.5 w-3.5 text-[#72e0a1]" aria-hidden="true" />
-                        <span className="text-[#72e0a1]">Parabéns copiado</span>
+                        <Check
+                          className="h-3.5 w-3.5 text-[#166534] dark:text-[#72e0a1]"
+                          aria-hidden="true"
+                        />
+                        <span className="text-[#166534] dark:text-[#72e0a1]">Parabéns copiado</span>
                       </>
                     ) : (
                       <>
-                        <MessageCircle className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+                        <MessageCircle
+                          className="h-3.5 w-3.5 text-[#b88622] dark:text-[#d9b24c]"
+                          aria-hidden="true"
+                        />
                         <span>Copiar parabéns</span>
                       </>
                     )}
@@ -343,99 +891,14 @@ export function BirthdaysView({
             })}
           </div>
         </section>
-      ) : null}
+      )}
 
-      {/* 3. Celebration Frequency & Centralized Membros Source Bar */}
-      <section
-        aria-label="Organização das festas de aniversariantes"
-        className="rounded-2xl border border-[#4a3a14] bg-black p-5"
-      >
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="max-w-xl">
-            <h2 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
-              Organização das celebrações
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-              {upcomingBirthdays.length === 0
-                ? 'Nenhuma data marcada ainda. Cadastre nascimentos e casamentos em Membros para preenchimento automático.'
-                : 'Datas atualizadas automaticamente a partir do cadastro único de Membros.'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {isAdmin && onOpenMembers && (
-              <button
-                type="button"
-                onClick={onOpenMembers}
-                className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#d9b24c] px-4 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
-              >
-                <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Gerenciar em Membros</span>
-                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            )}
-
-            <div
-              role="group"
-              aria-label="Frequência das festas de aniversariantes"
-              className="flex shrink-0 flex-wrap items-center gap-1 rounded-lg border border-[#4a3a14] bg-black p-1 sm:flex-nowrap"
-            >
-              {CADENCE_OPTIONS.map((option) => {
-                const active = cadence === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onChangeCadence(option.value)}
-                    className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-[#d9b24c] font-semibold text-black'
-                        : 'text-[#c8bfa8] hover:text-[#f5efe0]'
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* Calendar Sync Strip */}
-        <div className="mt-4 flex flex-col gap-3 border-t border-[#4a3a14]/70 pt-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#c8bfa8]">
-            <CalendarDays className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
-            <span>
-              Meses de festa:{' '}
-              <strong className="font-medium text-[#f5dc8e]">{celebrationMonthsSummary}</strong>
-            </span>
-          </div>
-
-          {calendarSynced ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-[#72e0a1]">
-              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Calendário {calendarYear} sincronizado ({allGroupsCount} festas)</span>
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => onSyncCalendarWithCadence(cadence)}
-              className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-black px-3.5 py-1.5 text-xs font-medium text-[#f5dc8e] transition-colors hover:bg-[#d9b24c] hover:text-black"
-            >
-              <CalendarSync className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Aplicar {allGroupsCount} festas no Calendário</span>
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* 4. Search, Type Filter & Cycle Filter Strip */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      {/* 4. Simplified Single-Row Filter Strip */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative max-w-sm flex-1">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#c8bfa8]"
+            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8a7e6b] dark:text-[#c8bfa8]"
           />
           <label htmlFor="birthday-search" className="sr-only">
             Buscar aniversariante, data ou mês
@@ -446,16 +909,15 @@ export function BirthdaysView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar nome, data (DD/MM) ou mês..."
-            className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black pl-10 pr-3.5 text-sm text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+            className="min-h-[40px] w-full rounded-lg border border-[#e3d7be] bg-white pl-10 pr-3.5 text-sm text-[#1c1812] placeholder:text-[#8a7e6b] focus:border-[#b88622] focus:outline-none dark:border-[#4a3a14] dark:bg-[#080808] dark:text-[#f5efe0] dark:placeholder:text-[#a69d88] dark:focus:border-[#d9b24c]"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* Kind Filter */}
           <div
             role="group"
             aria-label="Filtrar por tipo de comemoração"
-            className="flex items-center gap-1 rounded-lg border border-[#4a3a14] bg-black p-1"
+            className="flex items-center gap-1 rounded-lg border border-[#e3d7be] bg-white p-1 dark:border-[#4a3a14] dark:bg-black"
           >
             {(
               [
@@ -471,8 +933,8 @@ export function BirthdaysView({
                 onClick={() => setKindFilter(item.value)}
                 className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                   kindFilter === item.value
-                    ? 'bg-[#d9b24c] font-semibold text-black'
-                    : 'text-[#c8bfa8] hover:text-[#f5efe0]'
+                    ? 'bg-[#b88622] font-semibold text-white dark:bg-[#d9b24c] dark:text-black'
+                    : 'text-[#5a5143] hover:text-[#1c1812] dark:text-[#c8bfa8] dark:hover:text-[#f5efe0]'
                 }`}
               >
                 {item.label}
@@ -480,62 +942,38 @@ export function BirthdaysView({
             ))}
           </div>
 
-          {/* Visibility Filter */}
-          <div
-            role="group"
-            aria-label="Filtrar ciclos de aniversariantes"
-            className="flex items-center gap-1 rounded-lg border border-[#4a3a14] bg-black p-1"
-          >
-            {(
-              [
-                { value: 'all', label: 'Todos os períodos' },
-                { value: 'current', label: cadence === 1 ? 'Mês atual' : 'Período atual' },
-                { value: 'filled', label: 'Com datas' },
-                { value: 'empty', label: 'Sem datas' },
-              ] as { value: VisibilityFilter; label: string }[]
-            ).map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={visibility === item.value}
-                onClick={() => setVisibility(item.value)}
-                className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  visibility === item.value
-                    ? 'bg-[#111111] text-[#f5dc8e]'
-                    : 'text-[#c8bfa8] hover:text-[#f5efe0]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <label className="inline-flex min-h-[36px] select-none items-center gap-2 rounded-lg border border-[#e3d7be] bg-white px-3 py-1 text-xs font-medium text-[#5a5143] dark:border-[#4a3a14] dark:bg-black dark:text-[#c8bfa8]">
+            <input
+              type="checkbox"
+              checked={onlyWithDates}
+              onChange={(e) => setOnlyWithDates(e.target.checked)}
+              className="h-3.5 w-3.5 rounded accent-[#b88622] dark:accent-[#d9b24c]"
+            />
+            <span>Só com datas</span>
+          </label>
 
-          <span className="text-xs text-[#c8bfa8] tabular-nums">
+          <span className="text-xs text-[#6f6452] tabular-nums dark:text-[#a69d88]">
             {filteredGroups.length} de {groups.length}{' '}
-            {cadence === 1 ? 'meses' : cadence === 2 ? 'bimestres' : 'trimestres'}
+            {groups.length === 1 ? 'comemoração' : 'comemorações'}
           </span>
         </div>
       </div>
 
-      {/* 5. Dynamic Month-by-Month / Bimonthly / Quarterly Grid */}
+      {/* 5. Celebration Cards Grid */}
       {filteredGroups.length === 0 ? (
-        <div className="rounded-2xl border border-[#4a3a14] bg-black px-5 py-12 text-center">
-          <p className="font-serif-display text-2xl text-[#f5dc8e]">
-            Nenhum aniversariante corresponde ao filtro atual
+        <div className="rounded-2xl border border-[#e3d7be] bg-white px-5 py-12 text-center dark:border-[#4a3a14] dark:bg-black">
+          <p className="font-serif-display text-2xl text-[#8a6012] dark:text-[#f5dc8e]">
+            Nenhuma comemoração corresponde ao filtro atual
           </p>
-          <p className="mt-1.5 text-sm text-[#c8bfa8]">
-            Limpe a busca ou alterne os filtros acima para visualizar todos os períodos do ano.
+          <p className="mt-1.5 text-sm text-[#5a5143] dark:text-[#c8bfa8]">
+            Limpe a busca ou desmarque &ldquo;Só com datas&rdquo; para ver todas as comemorações.
           </p>
         </div>
       ) : (
         <div
           data-testid="birthdays-cycle-grid"
-          data-cadence={cadence}
-          className={
-            cadence === 3
-              ? 'grid grid-cols-1 gap-5 md:grid-cols-2'
-              : 'grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3'
-          }
+          data-group-count={groups.length}
+          className={gridColumnsClass}
         >
           {filteredGroups.map((group) => {
             const isCopied = copiedGroupId === group.id;
@@ -546,36 +984,34 @@ export function BirthdaysView({
             return (
               <article
                 key={group.id}
-                className={`flex flex-col rounded-2xl border bg-black p-5 transition-colors ${
+                data-testid={`birthday-group-card-${group.index}`}
+                className={`flex flex-col rounded-2xl border bg-white p-5 transition-colors dark:bg-black ${
                   isCurrentCycle
-                    ? 'card-quarterly border-[#d9b24c]'
+                    ? 'border-[#b88622] shadow-xs dark:card-quarterly dark:border-[#d9b24c]'
                     : hasMembers || isSyncedEvent
-                      ? 'card-quarterly border-[#8f6f22]'
-                      : 'border-[#4a3a14]'
+                      ? 'border-[#d6c298] dark:border-[#6e551a]'
+                      : 'border-[#e3d7be] dark:border-[#3e3115]'
                 }`}
               >
                 {/* Card Header */}
-                <div className="flex items-start justify-between gap-3 border-b border-[#4a3a14] pb-3">
+                <div className="flex items-start justify-between gap-3 border-b border-[#ece3d0] pb-3 dark:border-[#33270f]">
                   <div className="min-w-0">
-                    <div className="flex items-baseline gap-2">
-                      <h3 className="font-serif-display text-2xl font-bold leading-none text-[#d9b24c]">
-                        {group.title}
-                      </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-medium text-[#6f6452] dark:text-[#a69d88]">
+                        {group.subtitle}
+                      </span>
                       {isCurrentCycle && (
-                        <span className="text-[11px] font-semibold text-[#72e0a1]">
-                          {cadence === 1 ? 'Mês atual' : 'Período atual'}
+                        <span className="text-[11px] font-semibold text-[#166534] dark:text-[#72e0a1]">
+                          · Atual
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-xs text-[#c8bfa8]">
-                      {group.monthsLabel}
-                      <span className="mx-1.5" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="tabular-nums">
-                        {group.members.length}{' '}
-                        {group.members.length === 1 ? 'data' : 'datas'}
-                      </span>
+                    <h3 className="font-serif-display mt-0.5 text-2xl font-bold leading-tight text-[#8a6012] dark:text-[#f5dc8e]">
+                      {group.title}
+                    </h3>
+                    <p className="mt-1 text-xs text-[#6f6452] tabular-nums dark:text-[#c8bfa8]">
+                      {group.members.length}{' '}
+                      {group.members.length === 1 ? 'data cadastrada' : 'datas cadastradas'}
                     </p>
                   </div>
 
@@ -583,7 +1019,7 @@ export function BirthdaysView({
                     <button
                       type="button"
                       onClick={() => onSelectEvent(group.celebrationEvent!)}
-                      className="shrink-0 whitespace-nowrap text-right text-xs text-[#f5dc8e] underline-offset-4 hover:underline"
+                      className="shrink-0 whitespace-nowrap rounded-md border border-[#e3d7be] bg-[#faf6ee] px-2.5 py-1 text-xs font-medium text-[#8a6012] transition-colors hover:border-[#b88622] dark:border-[#4a3a14] dark:bg-[#0d0b08] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
                     >
                       {isSyncedEvent ? 'Festa: ' : 'Encontro: '}
                       {formatShortDate(group.celebrationEvent.date)}
@@ -591,17 +1027,16 @@ export function BirthdaysView({
                   )}
                 </div>
 
-                {/* Members List (Read-only synced from Membros + 1-click WhatsApp congrats) */}
+                {/* Members List */}
                 {group.members.length === 0 ? (
                   <div className="flex flex-1 flex-col items-center justify-center py-7 text-center">
-                    <Cake className="mb-2 h-4 w-4 text-[#8f6f22]" aria-hidden="true" />
-                    <p className="text-xs text-[#c8bfa8]">
-                      Nenhuma data marcada para exibir
-                      {cadence === 1 ? ' neste mês.' : ' neste ciclo.'}
+                    <Cake className="mb-2 h-4 w-4 text-[#b88622] dark:text-[#8f6f22]" aria-hidden="true" />
+                    <p className="text-xs text-[#6f6452] dark:text-[#c8bfa8]">
+                      Nenhuma data cadastrada neste período.
                     </p>
                   </div>
                 ) : (
-                  <ul className="mt-2.5 flex-1 divide-y divide-[#4a3a14]/60">
+                  <ul className="mt-2 flex-1 divide-y divide-[#ece3d0] dark:divide-[#2c220d]">
                     {group.members.map((member) => {
                       const shortName = formatFirstNamesDisplay(member.name);
                       const shortNote = formatBirthdayNoteShort(member.note);
@@ -614,17 +1049,17 @@ export function BirthdaysView({
                         >
                           <div className="min-w-0">
                             <div className="flex items-baseline gap-2">
-                              <span className="shrink-0 text-xs font-semibold text-[#ffc069] tabular-nums">
+                              <span className="shrink-0 text-xs font-semibold text-[#b45309] tabular-nums dark:text-[#ffc069]">
                                 {pad2(member.day)}/{pad2(member.month)}
                               </span>
-                              <span className="truncate text-sm font-medium text-[#f5efe0]">
+                              <span className="truncate text-sm font-medium text-[#1c1812] dark:text-[#f5efe0]">
                                 {shortName}
                               </span>
                             </div>
                             {(member.kind === 'anniversary' || shortNote) && (
-                              <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#c8bfa8]">
+                              <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#6f6452] dark:text-[#c8bfa8]">
                                 {member.kind === 'anniversary' && (
-                                  <span className="inline-flex items-center gap-1 text-[#f5dc8e]">
+                                  <span className="inline-flex items-center gap-1 text-[#8a6012] dark:text-[#f5dc8e]">
                                     <Heart className="h-3 w-3 shrink-0" aria-hidden="true" />
                                     <span>Casamento</span>
                                   </span>
@@ -642,10 +1077,13 @@ export function BirthdaysView({
                             onClick={() => handleCopyIndividualWhatsApp(member)}
                             aria-label={`Copiar parabéns de ${shortName} para WhatsApp`}
                             title="Copiar mensagem de parabéns"
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#c8bfa8] transition-colors hover:border-[#4a3a14] hover:bg-[#0d0d0d] hover:text-[#f5dc8e]"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#6f6452] transition-colors hover:border-[#e3d7be] hover:bg-[#faf6ee] hover:text-[#8a6012] dark:text-[#c8bfa8] dark:hover:border-[#4a3a14] dark:hover:bg-[#0d0d0d] dark:hover:text-[#f5dc8e]"
                           >
                             {isRowCopied ? (
-                              <Check className="h-3.5 w-3.5 text-[#72e0a1]" aria-hidden="true" />
+                              <Check
+                                className="h-3.5 w-3.5 text-[#166534] dark:text-[#72e0a1]"
+                                aria-hidden="true"
+                              />
                             ) : (
                               <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                             )}
@@ -656,29 +1094,44 @@ export function BirthdaysView({
                   </ul>
                 )}
 
-                {/* Card Footer Actions (shown only when group has members to copy) */}
-                {hasMembers && (
-                  <div className="mt-3 flex items-center justify-end border-t border-[#4a3a14]/70 pt-3">
+                {/* Card Footer Actions */}
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#ece3d0] pt-3 dark:border-[#2c220d]">
+                  <button
+                    type="button"
+                    onClick={() => handleUnlockRule(group.id, true)}
+                    className="inline-flex min-h-[30px] items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-[#6f6452] transition-colors hover:bg-[#faf6ee] hover:text-[#8a6012] dark:text-[#c8bfa8] dark:hover:bg-[#111111] dark:hover:text-[#f5dc8e]"
+                  >
+                    <Unlock className="h-3 w-3" aria-hidden="true" />
+                    <span>Destravar para editar</span>
+                  </button>
+
+                  {hasMembers && (
                     <button
                       type="button"
                       onClick={() => handleCopyGroupWhatsApp(group)}
                       aria-label={`Copiar lista de ${group.title} para WhatsApp`}
-                      className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#4a3a14] px-2.5 py-1 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                      className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[#e3d7be] bg-white px-2.5 py-1 text-xs font-medium text-[#1c1812] transition-colors hover:border-[#b88622] hover:text-[#8a6012] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
                     >
                       {isCopied ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-[#72e0a1]" aria-hidden="true" />
-                          <span className="text-[#72e0a1]">Copiado</span>
+                          <Check
+                            className="h-3.5 w-3.5 text-[#166534] dark:text-[#72e0a1]"
+                            aria-hidden="true"
+                          />
+                          <span className="text-[#166534] dark:text-[#72e0a1]">Copiado</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5 text-[#c8bfa8]" aria-hidden="true" />
+                          <Copy
+                            className="h-3.5 w-3.5 text-[#8a7e6b] dark:text-[#c8bfa8]"
+                            aria-hidden="true"
+                          />
                           <span>Lista WhatsApp</span>
                         </>
                       )}
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </article>
             );
           })}

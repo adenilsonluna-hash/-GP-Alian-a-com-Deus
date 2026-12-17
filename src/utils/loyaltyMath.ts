@@ -11,7 +11,11 @@ import {
   MeetingGuest,
   PresenceStatus,
 } from '../types/calendar';
-import { filterEventsByAnalyticsQuarter } from './analyticsMath';
+import {
+  countConfirmedGuests,
+  filterEventsByAnalyticsQuarter,
+  isGuestConfirmedPresent,
+} from './analyticsMath';
 import {
   BirthDateFormatMode,
   buildCoupleDisplayName,
@@ -51,6 +55,7 @@ export {
   parseFlexibleDayMonth,
   parseFullBirthDate,
 };
+export { countConfirmedGuests, isGuestConfirmedPresent };
 
 export const PUNCTUALITY_BONUS_ID = 'bonus-punctuality';
 
@@ -236,16 +241,23 @@ export function mergeCoupleBirthdays(
   return next;
 }
 
-export function getCouplePresenceStatus(
+export function getExplicitCouplePresenceStatus(
   record: AttendanceRecord | undefined,
   coupleId: string
-): PresenceStatus {
-  if (!record) return 'absent';
+): PresenceStatus | null {
+  if (!record) return null;
   const explicit = record.coupleStatuses?.[coupleId];
   if (explicit === 'present' || explicit === 'partial' || explicit === 'absent') {
     return explicit;
   }
-  return record.presentCoupleIds.includes(coupleId) ? 'present' : 'absent';
+  return record.presentCoupleIds.includes(coupleId) ? 'present' : null;
+}
+
+export function getCouplePresenceStatus(
+  record: AttendanceRecord | undefined,
+  coupleId: string
+): PresenceStatus {
+  return getExplicitCouplePresenceStatus(record, coupleId) ?? 'absent';
 }
 
 export function setCouplePresenceStatus(
@@ -287,7 +299,16 @@ export function setCouplePresenceStatus(
     delete nextPartialNotes[coupleId];
   }
 
+  const nextBonusAwards = { ...(existing.bonusAwards ?? {}) };
+  if (status === 'absent') {
+    delete nextBonusAwards[coupleId];
+  }
+
   const nextPresentIds = Array.from(presentSet);
+  const hasAnyFilled =
+    Object.keys(nextStatuses).length > 0 ||
+    nextPresentIds.length > 0 ||
+    countConfirmedGuests(existing) > 0;
 
   return {
     ...attendance,
@@ -296,9 +317,60 @@ export function setCouplePresenceStatus(
       presentCoupleIds: nextPresentIds,
       coupleStatuses: nextStatuses,
       partialNotes: nextPartialNotes,
-      completed: nextPresentIds.length > 0 ? true : existing.completed,
+      bonusAwards: nextBonusAwards,
+      completed: hasAnyFilled ? true : existing.completed,
     },
   };
+}
+
+export function clearCouplePresenceStatus(
+  attendance: AttendanceMap,
+  eventId: string,
+  coupleId: string
+): AttendanceMap {
+  const existing = attendance[eventId];
+  if (!existing) return attendance;
+
+  const nextStatuses = { ...(existing.coupleStatuses ?? {}) };
+  delete nextStatuses[coupleId];
+
+  const nextPresentIds = existing.presentCoupleIds.filter((id) => id !== coupleId);
+
+  const nextPartialNotes = { ...(existing.partialNotes ?? {}) };
+  delete nextPartialNotes[coupleId];
+
+  const nextIndividual = { ...(existing.individualPresence ?? {}) };
+  delete nextIndividual[coupleId];
+
+  const nextBonusAwards = { ...(existing.bonusAwards ?? {}) };
+  delete nextBonusAwards[coupleId];
+
+  const hasAnyRemaining =
+    Object.keys(nextStatuses).length > 0 ||
+    nextPresentIds.length > 0 ||
+    countConfirmedGuests(existing) > 0;
+
+  return {
+    ...attendance,
+    [eventId]: {
+      ...existing,
+      presentCoupleIds: nextPresentIds,
+      coupleStatuses: nextStatuses,
+      partialNotes: nextPartialNotes,
+      individualPresence: nextIndividual,
+      bonusAwards: nextBonusAwards,
+      completed: hasAnyRemaining ? existing.completed : false,
+    },
+  };
+}
+
+export function clearEventAttendance(
+  attendance: AttendanceMap,
+  eventId: string
+): AttendanceMap {
+  const next = { ...attendance };
+  delete next[eventId];
+  return next;
 }
 
 export function toggleCoupleBonusItem(
@@ -363,20 +435,60 @@ export function addMeetingGuest(
     id: `guest-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name,
     broughtByGroup,
+    attended: guestInput.attended === true,
     ...(guestInput.broughtByCoupleId
       ? { broughtByCoupleId: guestInput.broughtByCoupleId }
       : {}),
   };
 
   const nextGuests = [...(existing.guests ?? []), nextGuest];
+  const confirmedCount = nextGuests.filter(isGuestConfirmedPresent).length;
 
   return {
     ...attendance,
     [eventId]: {
       ...existing,
       guests: nextGuests,
-      visitorsCount: Math.max(nextGuests.length, existing.visitorsCount + 1),
-      completed: true,
+      visitorsCount: confirmedCount,
+      completed: confirmedCount > 0 ? true : existing.completed,
+    },
+  };
+}
+
+export function toggleMeetingGuestAttended(
+  attendance: AttendanceMap,
+  eventId: string,
+  guestId: string,
+  explicitAttended?: boolean
+): AttendanceMap {
+  const existing = attendance[eventId];
+  if (!existing) return attendance;
+
+  const currentGuests = existing.guests ?? [];
+  let changed = false;
+  const nextGuests = currentGuests.map((guest) => {
+    if (guest.id !== guestId) return guest;
+    changed = true;
+    const nextAttended =
+      explicitAttended !== undefined ? explicitAttended : !isGuestConfirmedPresent(guest);
+    return { ...guest, attended: nextAttended };
+  });
+
+  if (!changed) return attendance;
+
+  const confirmedCount = nextGuests.filter(isGuestConfirmedPresent).length;
+  const hasAnyFilled =
+    Object.keys(existing.coupleStatuses ?? {}).length > 0 ||
+    existing.presentCoupleIds.length > 0 ||
+    confirmedCount > 0;
+
+  return {
+    ...attendance,
+    [eventId]: {
+      ...existing,
+      guests: nextGuests,
+      visitorsCount: confirmedCount,
+      completed: confirmedCount > 0 ? true : hasAnyFilled ? existing.completed : false,
     },
   };
 }
@@ -391,14 +503,19 @@ export function removeMeetingGuest(
 
   const currentGuests = existing.guests ?? [];
   const nextGuests = currentGuests.filter((g) => g.id !== guestId);
-  const removedCount = currentGuests.length - nextGuests.length;
+  const confirmedCount = nextGuests.filter(isGuestConfirmedPresent).length;
+  const hasAnyRemaining =
+    Object.keys(existing.coupleStatuses ?? {}).length > 0 ||
+    existing.presentCoupleIds.length > 0 ||
+    confirmedCount > 0;
 
   return {
     ...attendance,
     [eventId]: {
       ...existing,
       guests: nextGuests,
-      visitorsCount: Math.max(nextGuests.length, existing.visitorsCount - removedCount),
+      visitorsCount: confirmedCount,
+      completed: hasAnyRemaining ? existing.completed : false,
     },
   };
 }
@@ -429,7 +546,7 @@ export function computeMeetingPointsForCouple(
         : 0;
 
   const guestsForCouple = (record.guests ?? []).filter(
-    (g) => g.broughtByCoupleId === coupleId
+    (g) => g.broughtByCoupleId === coupleId && isGuestConfirmedPresent(g)
   ).length;
   const guestPts = countGuests ? guestsForCouple * config.guestPoints : 0;
 
@@ -471,14 +588,14 @@ export function computeLoyaltyLeaderboard(
 
       for (const evt of scopedEvents) {
         const rec = attendance[evt.id];
-        if (!rec || !rec.completed) continue;
+        if (!rec || (!rec.completed && countConfirmedGuests(rec) === 0)) continue;
 
         const status = getCouplePresenceStatus(rec, couple.id);
         if (status === 'present') presentCount++;
         else if (status === 'partial') partialCount++;
 
         const broughtHere = (rec.guests ?? []).filter(
-          (g) => g.broughtByCoupleId === couple.id
+          (g) => g.broughtByCoupleId === couple.id && isGuestConfirmedPresent(g)
         ).length;
         guestsBroughtCount += broughtHere;
 

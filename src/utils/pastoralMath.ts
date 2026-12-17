@@ -16,7 +16,7 @@ import {
   PastoralFollowUpRecord,
 } from '../types/calendar';
 import { getNextUpcomingBirthdays, parseIsoDate, toIsoDate } from './calendarMath';
-import { getCouplePresenceStatus } from './loyaltyMath';
+import { getExplicitCouplePresenceStatus } from './loyaltyMath';
 import { extractFirstName, getCoupleFirstNames, parseFlexibleDayMonth } from './nameFormat';
 
 export const DEFAULT_LEADERSHIP_CONFIG: LeadershipConfig = {
@@ -268,23 +268,24 @@ export function computeCoupleAttendanceInsights(
       let consecutiveAbsences = 0;
 
       for (const evt of sortedCompletedEvents) {
-        const status = getCouplePresenceStatus(attendance[evt.id], couple.id);
+        const status = getExplicitCouplePresenceStatus(attendance[evt.id], couple.id);
         if (status === 'present') {
           presentCount++;
           consecutiveAbsences = 0;
         } else if (status === 'partial') {
           partialCount++;
           consecutiveAbsences = 0;
-        } else {
+        } else if (status === 'absent') {
           absentCount++;
           consecutiveAbsences++;
         }
       }
 
       const completedMeetings = sortedCompletedEvents.length;
+      const markedMeetings = presentCount + partialCount + absentCount;
       const attended = presentCount + partialCount;
       const attendanceRatePct =
-        completedMeetings > 0 ? Math.round((attended / completedMeetings) * 100) : 100;
+        markedMeetings > 0 ? Math.round((attended / markedMeetings) * 100) : 0;
 
       let needsOutreach = false;
       let outreachReason: string | undefined;

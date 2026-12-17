@@ -215,25 +215,25 @@ export function CoupleCareDrawer({
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4 tabular-nums">
               <div className="rounded-lg border border-[#2c220d] bg-black px-3 py-2">
                 <p className="text-[11px] text-[#c8bfa8]">Frequência</p>
-                <p className="font-serif-display text-xl font-bold text-[#f5dc8e]">
+                <p className="font-sans text-xl font-semibold tracking-tight text-[#f5dc8e]">
                   {insight ? `${insight.attendanceRatePct}%` : '—'}
                 </p>
               </div>
               <div className="rounded-lg border border-[#2c220d] bg-black px-3 py-2">
                 <p className="text-[11px] text-[#c8bfa8]">Presenças</p>
-                <p className="font-serif-display text-xl font-bold text-[#72e0a1]">
+                <p className="font-sans text-xl font-semibold tracking-tight text-[#72e0a1]">
                   {insight?.presentCount ?? 0}
                 </p>
               </div>
               <div className="rounded-lg border border-[#2c220d] bg-black px-3 py-2">
                 <p className="text-[11px] text-[#c8bfa8]">Justificadas</p>
-                <p className="font-serif-display text-xl font-bold text-[#ffc069]">
+                <p className="font-sans text-xl font-semibold tracking-tight text-[#ffc069]">
                   {insight?.partialCount ?? 0}
                 </p>
               </div>
               <div className="rounded-lg border border-[#2c220d] bg-black px-3 py-2">
                 <p className="text-[11px] text-[#c8bfa8]">Faltas</p>
-                <p className="font-serif-display text-xl font-bold text-[#f5efe0]">
+                <p className="font-sans text-xl font-semibold tracking-tight text-[#f5efe0]">
                   {insight?.absentCount ?? 0}
                 </p>
               </div>

@@ -252,7 +252,7 @@ export function NewEventModal({
                 <Repeat className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>
                   {RECURRENCE_LABELS[recurrence]} · {plannedDates.length}{' '}
-                  {plannedDates.length === 1 ? 'data' : 'datas'} em 2027:
+                  {plannedDates.length === 1 ? 'data' : 'datas'} em {calendarYear}:
                 </span>
               </p>
               <p className="mt-1 text-[#c8bfa8] tabular-nums">

@@ -327,28 +327,28 @@ export function PresenceFrequencyReport({
         <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 tabular-nums">
           <div className="rounded-xl border border-[#261e0c] bg-black/70 px-3.5 py-2.5">
             <p className="text-[11px] text-[#a69d88]">Encontros realizados</p>
-            <p className="font-serif-display mt-0.5 text-2xl font-bold text-[#f5dc8e]">
+            <p className="font-sans mt-0.5 text-2xl font-semibold tracking-tight text-[#f5dc8e]">
               {totals.meetings}
             </p>
             <p className="text-[11px] text-[#c8bfa8]">Taxa média {totals.avgRate}%</p>
           </div>
           <div className="rounded-xl border border-[#261e0c] bg-black/70 px-3.5 py-2.5">
             <p className="text-[11px] text-[#a69d88]">Presenças</p>
-            <p className="font-serif-display mt-0.5 text-2xl font-bold text-[#72e0a1]">
+            <p className="font-sans mt-0.5 text-2xl font-semibold tracking-tight text-[#72e0a1]">
               {totals.pres}
             </p>
             <p className="text-[11px] text-[#c8bfa8]">Casal completo</p>
           </div>
           <div className="rounded-xl border border-[#261e0c] bg-black/70 px-3.5 py-2.5">
             <p className="text-[11px] text-[#a69d88]">Justificadas / Parciais</p>
-            <p className="font-serif-display mt-0.5 text-2xl font-bold text-[#ffc069]">
+            <p className="font-sans mt-0.5 text-2xl font-semibold tracking-tight text-[#ffc069]">
               {totals.part}
             </p>
             <p className="text-[11px] text-[#c8bfa8]">1 cônjuge ou aviso</p>
           </div>
           <div className="rounded-xl border border-[#261e0c] bg-black/70 px-3.5 py-2.5">
             <p className="text-[11px] text-[#a69d88]">Faltas</p>
-            <p className="font-serif-display mt-0.5 text-2xl font-bold text-[#f5efe0]">
+            <p className="font-sans mt-0.5 text-2xl font-semibold tracking-tight text-[#f5efe0]">
               {totals.abs}
             </p>
             <p className="text-[11px] text-[#c8bfa8]">

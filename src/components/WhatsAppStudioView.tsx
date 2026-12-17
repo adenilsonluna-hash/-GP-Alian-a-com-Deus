@@ -29,6 +29,7 @@ import {
 } from '../utils/calendarMath';
 import { formatBirthdayMemberShort } from '../utils/nameFormat';
 import { renderWhatsAppCardToCanvas } from '../utils/whatsappCardCanvas';
+import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface WhatsAppStudioViewProps {
   settings: AppSettings;
@@ -71,6 +72,19 @@ export function WhatsAppStudioView({
     () => [...events].sort((a, b) => a.date.localeCompare(b.date)),
     [events]
   );
+
+  const eventsByMonth = useMemo(() => {
+    const map = new Map<number, CalendarEvent[]>();
+    for (const evt of sortedEvents) {
+      const m = parseIsoDate(evt.date)?.month ?? 1;
+      const list = map.get(m) ?? [];
+      list.push(evt);
+      map.set(m, list);
+    }
+    return months
+      .map((meta) => ({ meta, items: map.get(meta.month) ?? [] }))
+      .filter((group) => group.items.length > 0);
+  }, [sortedEvents, months]);
 
   const nextStudy = useMemo(
     () => getNextEventByCategories(sortedEvents, ['study'], todayIso),
@@ -179,6 +193,7 @@ export function WhatsAppStudioView({
         }
       }
       if (cancelled) return;
+      const evtYear = parseIsoDate(selectedEvent.date)?.year ?? settings.calendarYear ?? 2027;
       await renderWhatsAppCardToCanvas(
         canvas,
         {
@@ -187,7 +202,7 @@ export function WhatsAppStudioView({
           kicker: cardKicker || getCategoryDisplayName(selectedEvent.category),
           headline: cardHeadline || selectedEvent.title,
           subtitle: cardSubtitle,
-          dateText: `${formatShortDate(selectedEvent.date)}/2027`,
+          dateText: `${formatShortDate(selectedEvent.date)}/${evtYear}`,
           timeText: selectedEvent.time || settings.defaultStudyTime || '19:30',
           locationText: selectedEvent.location || settings.defaultLocation || 'A confirmar no grupo',
           hostText: selectedEvent.host,
@@ -206,6 +221,7 @@ export function WhatsAppStudioView({
     };
   }, [
     selectedEvent,
+    settings.calendarYear,
     settings.groupName,
     settings.logoUrl,
     settings.defaultStudyTime,
@@ -327,6 +343,44 @@ export function WhatsAppStudioView({
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-6 px-4 pb-14 pt-2 sm:px-6">
+      {/* Top Dashboard Summary */}
+      <TabDashboardSummary
+        ariaLabel="Resumo do estúdio de convites"
+        testId="whatsapp-dashboard-summary"
+        items={[
+          {
+            id: 'wa-events',
+            label: 'Encontros disponíveis',
+            value: sortedEvents.length,
+            subtext: 'Calendário do grupo',
+            tone: 'gold',
+          },
+          {
+            id: 'wa-next-study',
+            label: 'Próximo estudo',
+            value: nextStudy ? formatShortDate(nextStudy.date) : '—',
+            subtext: nextStudy?.title ?? 'Sem estudo pendente',
+            tone: 'amber',
+          },
+          {
+            id: 'wa-next-social',
+            label: 'Próxima confraternização',
+            value: nextSocial ? formatShortDate(nextSocial.date) : '—',
+            subtext: nextSocial?.title ?? 'Sem confraternização pendente',
+            tone: 'emerald',
+          },
+          {
+            id: 'wa-status',
+            label: 'Convite atual',
+            value: generatedPack ? 'Gerado' : 'Pronto',
+            subtext: `${cardAspect === 'square' ? 'Card 1:1' : 'Status 9:16'} · ${
+              THEME_OPTIONS.find((t) => t.value === cardTheme)?.label ?? ''
+            }`,
+            tone: 'neutral',
+          },
+        ]}
+      />
+
       {/* 1. Event Selection & Gemini Prompt Configuration */}
       <section
         aria-label="Configuração do gerador de convites WhatsApp com Gemini"
@@ -338,9 +392,8 @@ export function WhatsAppStudioView({
               Estúdio de mensagens e cards com Gemini
             </h2>
             <p className="mt-1 text-xs text-[#c8bfa8] sm:text-sm">
-              Escolha o próximo estudo quinzenal ou confraternização e gere automaticamente o
-              convite completo para WhatsApp, lembrete do dia, pergunta quebra-gelo e card visual em
-              alta definição.
+              Escolha o próximo estudo ou confraternização e gere automaticamente o convite completo
+              para WhatsApp, lembrete do dia, pergunta quebra-gelo e card visual em alta definição.
             </p>
           </div>
 
@@ -386,7 +439,7 @@ export function WhatsAppStudioView({
               htmlFor="whatsapp-event-select"
               className="mb-1.5 block text-xs font-medium text-[#f5efe0]"
             >
-              Encontro de referência (2027)
+              Encontro de referência ({settings.calendarYear ?? 2027})
             </label>
             <select
               id="whatsapp-event-select"
@@ -394,10 +447,15 @@ export function WhatsAppStudioView({
               onChange={(e) => setSelectedEventId(e.target.value)}
               className="min-h-[42px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
             >
-              {sortedEvents.map((evt) => (
-                <option key={evt.id} value={evt.id}>
-                  {formatShortDate(evt.date)} · {getCategoryDisplayName(evt.category)} — {evt.title}
-                </option>
+              {eventsByMonth.map(({ meta, items }) => (
+                <optgroup key={meta.month} label={`${meta.name} (${items.length})`}>
+                  {items.map((evt) => (
+                    <option key={evt.id} value={evt.id}>
+                      {formatShortDate(evt.date)} · {getCategoryDisplayName(evt.category)} —{' '}
+                      {evt.title}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>

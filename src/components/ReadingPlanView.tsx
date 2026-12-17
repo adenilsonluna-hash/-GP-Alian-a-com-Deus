@@ -25,6 +25,7 @@ import {
   filterReadingDays,
   getDateForReadingDay,
 } from '../utils/readingMath';
+import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface ReadingPlanViewProps {
   settings: AppSettings;
@@ -56,6 +57,17 @@ export function ReadingPlanView({
     () => computeReadingStats(progress.completedDays),
     [progress.completedDays]
   );
+
+  const todayReadingDay = useMemo(() => {
+    const startMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(settings.readingStartDate || '');
+    const now = new Date();
+    const startUtc = startMatch
+      ? Date.UTC(Number(startMatch[1]), Number(startMatch[2]) - 1, Number(startMatch[3]))
+      : Date.UTC(now.getFullYear(), 0, 1);
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.floor((todayUtc - startUtc) / 86_400_000) + 1;
+    return Math.max(1, Math.min(365, diffDays));
+  }, [settings.readingStartDate]);
 
   const spotlightDayNumber = spotlightOffset ?? stats.nextUnreadDay ?? 365;
   const spotlightDay =
@@ -110,11 +122,111 @@ export function ReadingPlanView({
   const allFilteredCompleted =
     filteredDays.length > 0 && filteredDays.every((d) => completedSet.has(d.day));
 
+  const nextUnreadDate = useMemo(
+    () =>
+      stats.nextUnreadDay
+        ? getDateForReadingDay(settings.readingStartDate, stats.nextUnreadDay)
+        : null,
+    [settings.readingStartDate, stats.nextUnreadDay]
+  );
+
+  const notesCount = useMemo(
+    () => Object.values(progress.notes).filter((n) => n && n.trim().length > 0).length,
+    [progress.notes]
+  );
+
+  const testamentBreakdown = useMemo(() => {
+    let atTotal = 0;
+    let atDone = 0;
+    let ntTotal = 0;
+    let ntDone = 0;
+    for (const d of READING_PLAN_365) {
+      if (d.testament === 'AT') {
+        atTotal++;
+        if (completedSet.has(d.day)) atDone++;
+      } else {
+        ntTotal++;
+        if (completedSet.has(d.day)) ntDone++;
+      }
+    }
+    return {
+      atTotal,
+      atDone,
+      atPct: atTotal > 0 ? Math.round((atDone / atTotal) * 100) : 0,
+      ntTotal,
+      ntDone,
+      ntPct: ntTotal > 0 ? Math.round((ntDone / ntTotal) * 100) : 0,
+    };
+  }, [completedSet]);
+
   return (
     <section
-      aria-label="Plano de Leitura Cronológica em 365 dias"
-      className="mx-auto max-w-[1200px] px-4 pb-16 pt-4 sm:px-6"
+      aria-label="Leitura 365 dias — Plano de Leitura Cronológica"
+      className="mx-auto max-w-[1200px] space-y-5 px-4 pb-16 pt-2 sm:px-6"
     >
+      {/* Top Dashboard Summary */}
+      <TabDashboardSummary
+        ariaLabel="Resumo da Leitura 365 dias"
+        testId="reading-dashboard-summary"
+        headerLeft={
+          <span className="tabular-nums">
+            <strong className="font-semibold text-[#f5dc8e]">Resumo · Leitura 365 dias</strong>
+            <span aria-hidden="true"> · </span>
+            <span>Ordem cronológica da Bíblia</span>
+          </span>
+        }
+        headerRight={
+          <span className="text-xs text-[#c8bfa8] tabular-nums">
+            {notesCount === 0
+              ? 'Sem anotações ainda'
+              : `${notesCount} ${notesCount === 1 ? 'anotação salva' : 'anotações salvas'}`}
+          </span>
+        }
+        items={[
+          {
+            id: 'reading-completed',
+            label: 'Dias concluídos',
+            value: stats.completedCount,
+            suffix: '/ 365',
+            subtext: `${stats.percent}% da jornada completa`,
+            tone: 'emerald',
+            testId: 'reading-metric-completed',
+          },
+          {
+            id: 'reading-remaining',
+            label: 'Dias restantes',
+            value: stats.remainingCount,
+            subtext: stats.remainingCount === 0 ? 'Plano concluído!' : 'Para fechar os 365 dias',
+            tone: 'neutral',
+            testId: 'reading-metric-remaining',
+          },
+          {
+            id: 'reading-streak',
+            label: 'Sequência atual',
+            value: stats.currentStreak,
+            suffix: stats.currentStreak === 1 ? 'dia' : 'dias',
+            subtext: `Melhor sequência: ${stats.longestStreak} d`,
+            tone: 'amber',
+            testId: 'reading-metric-streak',
+          },
+          {
+            id: 'reading-next',
+            label: 'Próxima leitura',
+            value: stats.nextUnreadDay ? `Dia ${stats.nextUnreadDay}` : 'Concluído',
+            subtext: nextUnreadDate
+              ? `${nextUnreadDate.shortLabel} · ${READING_PLAN_365[Math.max(0, (stats.nextUnreadDay ?? 1) - 1)]?.passage ?? ''}`
+              : 'Todos os 365 dias lidos',
+            tone: 'gold',
+            testId: 'reading-metric-next',
+          },
+        ]}
+        progress={{
+          label: 'Progresso anual da Leitura 365 dias',
+          valueText: `${stats.completedCount} de 365 dias (${stats.percent}%)`,
+          percent: stats.percent,
+        }}
+      />
+
       {/* Top Spotlight + Journey Progress */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Daily Spotlight Card */}
@@ -194,57 +306,73 @@ export function ReadingPlanView({
               <Copy className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
               <span>WhatsApp</span>
             </button>
+
+            {spotlightDay.day !== todayReadingDay && (
+              <button
+                type="button"
+                data-testid="reading-jump-today"
+                onClick={() => setSpotlightOffset(todayReadingDay)}
+                className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black/50 px-3 py-2 text-xs font-medium text-[#cfc6b0] tabular-nums transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+              >
+                <span>Ir para hoje (Dia {todayReadingDay})</span>
+              </button>
+            )}
+
+            {spotlightOffset !== null && stats.nextUnreadDay && spotlightDay.day !== stats.nextUnreadDay && (
+              <button
+                type="button"
+                onClick={() => setSpotlightOffset(null)}
+                className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black/50 px-3 py-2 text-xs font-medium text-[#cfc6b0] tabular-nums transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+              >
+                <span>Próxima pendente (Dia {stats.nextUnreadDay})</span>
+              </button>
+            )}
           </div>
         </article>
 
-        {/* Progress & Chronological Context Card */}
+        {/* Chronological Context & Testament Breakdown Card */}
         <aside className="flex flex-col justify-between rounded-[14px] border border-[#4a3a14] bg-black p-5 sm:p-6 lg:col-span-5">
           <div>
             <div className="flex items-baseline justify-between gap-2">
               <h3 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
-                Progresso da Jornada
+                Ordem Cronológica
               </h3>
-              <span className="font-serif-display text-2xl font-bold text-[#d9b24c] tabular-nums">
-                {stats.percent}%
+              <span className="text-xs font-medium text-[#d9b24c] tabular-nums">
+                10 etapas bíblicas
               </span>
             </div>
 
-            <div
-              role="progressbar"
-              aria-valuenow={stats.completedCount}
-              aria-valuemin={0}
-              aria-valuemax={365}
-              aria-label="Progresso anual do plano de leitura"
-              className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-black"
-            >
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#d9b24c] to-[#ff9a1f] transition-all duration-300"
-                style={{ width: `${stats.percent}%` }}
-              />
-            </div>
+            <div className="mt-4 space-y-3 border-y border-[#4a3a14]/70 py-3.5 tabular-nums">
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span className="text-[#e5dcc6]">Antigo Testamento</span>
+                  <span className="text-[#c8bfa8]">
+                    <strong className="font-semibold text-[#f5dc8e]">{testamentBreakdown.atDone}</strong>/{testamentBreakdown.atTotal} ({testamentBreakdown.atPct}%)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#161616]">
+                  <div
+                    className="h-full rounded-full bg-[#d9b24c] transition-all duration-300"
+                    style={{ width: `${testamentBreakdown.atPct}%` }}
+                  />
+                </div>
+              </div>
 
-            <dl className="mt-4 grid grid-cols-3 gap-2 border-y border-[#4a3a14]/70 py-3 text-center tabular-nums">
               <div>
-                <dt className="text-[11px] text-[#c8bfa8]">Lidos</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-[#f5dc8e]">
-                  {stats.completedCount}
-                  <span className="text-xs font-normal text-[#a69d88]">/365</span>
-                </dd>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span className="text-[#e5dcc6]">Novo Testamento</span>
+                  <span className="text-[#c8bfa8]">
+                    <strong className="font-semibold text-[#72e0a1]">{testamentBreakdown.ntDone}</strong>/{testamentBreakdown.ntTotal} ({testamentBreakdown.ntPct}%)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#161616]">
+                  <div
+                    className="h-full rounded-full bg-[#1e7f46] transition-all duration-300"
+                    style={{ width: `${testamentBreakdown.ntPct}%` }}
+                  />
+                </div>
               </div>
-              <div>
-                <dt className="text-[11px] text-[#c8bfa8]">Sequência</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-[#ffc069]">
-                  {stats.currentStreak}
-                  <span className="text-xs font-normal text-[#a69d88]"> d</span>
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] text-[#c8bfa8]">Restantes</dt>
-                <dd className="mt-0.5 text-lg font-semibold text-[#f5efe0]">
-                  {stats.remainingCount}
-                </dd>
-              </div>
-            </dl>
+            </div>
           </div>
 
           <p className="mt-4 text-xs leading-relaxed text-[#c8bfa8]">

@@ -107,11 +107,15 @@ export function getSpecialDatesForYear(year: number): SpecialDateInfo[] {
   ];
 }
 
-export function buildDefaultFooterNoticeForYear(year: number): string {
+export function buildDefaultFooterNoticeForYear(year: number, studyWeekday: number = 5): string {
   const y = clampCalendarYear(year);
   const gf = getGoodFriday(y);
   const gfStr = formatDayMonthBr(gf.month, gf.day);
   const dec24Weekday = new Date(y, 11, 24).getDay();
+
+  if (studyWeekday !== 5) {
+    return `Sem reunião nos feriados de Sexta-feira Santa (${gfStr}), Natal (24–25/12) e Ano Novo (31/12–01/01). Datas podem ser ajustadas pelo grupo.`;
+  }
 
   if (dec24Weekday === 5) {
     return `Sem reunião nas sextas ${gfStr} (Sexta-feira Santa) e 24/12 (véspera de Natal). Datas podem ser ajustadas pelo grupo.`;
@@ -519,10 +523,11 @@ export function updateSettingsForYear(settings: AppSettings, nextYear: number): 
   const isDefaultHolidayNotice =
     !settings.footerNotice.trim() ||
     /Sexta-feira Santa/i.test(settings.footerNotice) ||
-    /véspera de Natal/i.test(settings.footerNotice);
+    /véspera de Natal/i.test(settings.footerNotice) ||
+    /Natal \(24–25\/12\)/i.test(settings.footerNotice);
 
   const nextFooterNotice = isDefaultHolidayNotice
-    ? buildDefaultFooterNoticeForYear(targetYear)
+    ? buildDefaultFooterNoticeForYear(targetYear, settings.studyWeekday ?? 5)
     : updateTextYearMentions(settings.footerNotice, prevYear, targetYear);
 
   return {

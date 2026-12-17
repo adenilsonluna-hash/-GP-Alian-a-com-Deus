@@ -199,9 +199,9 @@ function wrapTextLines(
 
 interface MeasuredEventBlock {
   event: CalendarEvent;
-  headerLine: string;
+  headerLines: string[];
   titleLines: string[];
-  metaLine: string | null;
+  metaLines: string[];
   birthdayLines: string[];
   height: number;
 }
@@ -309,7 +309,7 @@ function measureMonthCard(
   const textColWidth = innerWidth - (typo.dotRadius * 2 + 18);
 
   ctx.font = `italic 600 ${typo.themeFontSize}px "Cormorant Garamond", Georgia, serif`;
-  const themeLines = wrapTextLines(ctx, entry.month.theme, innerWidth, 2);
+  const themeLines = wrapTextLines(ctx, entry.month.theme, innerWidth, 3);
 
   const weeks = buildMonthGrid(entry.month.month, entry.events, {
     year,
@@ -317,9 +317,12 @@ function measureMonthCard(
   });
 
   const eventBlocks: MeasuredEventBlock[] = entry.events.map((evt) => {
-    const headerLine = `${formatShortDate(evt.date)} · ${evt.label}`;
+    const rawHeader = `${formatShortDate(evt.date)} · ${evt.label}`;
+    ctx.font = `600 ${typo.eventHeaderSize}px "Jost", system-ui, sans-serif`;
+    const headerLines = wrapTextLines(ctx, rawHeader, textColWidth, 3);
+
     ctx.font = `400 ${typo.eventTitleSize}px "Jost", system-ui, sans-serif`;
-    const titleLines = wrapTextLines(ctx, evt.title, textColWidth, 3);
+    const titleLines = wrapTextLines(ctx, evt.title, textColWidth, 6);
 
     const hasCustomLocation =
       evt.location &&
@@ -330,26 +333,30 @@ function measureMonthCard(
       hasCustomLocation ? evt.location : null,
       evt.host ? `Resp.: ${evt.host}` : null,
     ].filter(Boolean);
-    const metaLine = metaParts.length > 0 ? metaParts.join(' · ') : null;
+    let metaLines: string[] = [];
+    if (metaParts.length > 0) {
+      ctx.font = `400 ${typo.metaFontSize}px "Jost", system-ui, sans-serif`;
+      metaLines = wrapTextLines(ctx, metaParts.join(' · '), textColWidth, 3);
+    }
 
     let birthdayLines: string[] = [];
     if (evt.category === 'birthday' && entry.birthdayMembers.length > 0) {
       ctx.font = `500 ${typo.metaFontSize}px "Jost", system-ui, sans-serif`;
       const namesText = `Aniversariantes: ${entry.birthdayMembers.map((m) => formatBirthdayMemberShort(m)).join(', ')}`;
-      birthdayLines = wrapTextLines(ctx, namesText, textColWidth, 3);
+      birthdayLines = wrapTextLines(ctx, namesText, textColWidth, 6);
     }
 
-    let h = typo.eventLineHeight; // date + label
+    let h = headerLines.length * typo.eventLineHeight; // date + label
     h += titleLines.length * typo.eventLineHeight;
-    if (metaLine) h += typo.metaLineHeight + 2;
+    if (metaLines.length > 0) h += metaLines.length * typo.metaLineHeight + 2;
     if (birthdayLines.length > 0) h += birthdayLines.length * typo.metaLineHeight + 4;
     h += 12; // vertical spacing between events
 
     return {
       event: evt,
-      headerLine,
+      headerLines,
       titleLines,
-      metaLine,
+      metaLines,
       birthdayLines,
       height: h,
     };
@@ -583,26 +590,13 @@ function drawMonthCard(
         palette
       );
 
-      // Date + Label on first line
-      const dateStr = formatShortDate(block.event.date);
+      // Date + Label (full wrapped lines — never clipped)
       ctx.font = `600 ${typo.eventHeaderSize}px "Jost", system-ui, sans-serif`;
       ctx.fillStyle = palette.eventDate;
-      ctx.fillText(dateStr, textStartX, cursorY + typo.eventHeaderSize * 0.85);
-      const dateW = ctx.measureText(dateStr).width;
-
-      ctx.fillStyle = palette.subtleText;
-      ctx.font = `400 ${typo.eventHeaderSize}px "Jost", system-ui, sans-serif`;
-      const sep = ' · ';
-      ctx.fillText(sep, textStartX + dateW, cursorY + typo.eventHeaderSize * 0.85);
-      const sepW = ctx.measureText(sep).width;
-
-      ctx.fillStyle = palette.eventLabel;
-      ctx.font = `500 ${typo.eventHeaderSize}px "Jost", system-ui, sans-serif`;
-      const maxLabelW = Math.max(80, innerRight - (textStartX + dateW + sepW));
-      const labelFitted = wrapTextLines(ctx, block.event.label, maxLabelW, 1)[0] ?? block.event.label;
-      ctx.fillText(labelFitted, textStartX + dateW + sepW, cursorY + typo.eventHeaderSize * 0.85);
-
-      cursorY += typo.eventLineHeight;
+      for (const hLine of block.headerLines) {
+        ctx.fillText(hLine, textStartX, cursorY + typo.eventHeaderSize * 0.85);
+        cursorY += typo.eventLineHeight;
+      }
 
       // Event title
       ctx.fillStyle = palette.eventTitle;
@@ -612,13 +606,15 @@ function drawMonthCard(
         cursorY += typo.eventLineHeight;
       }
 
-      // Optional time/location/host
-      if (block.metaLine) {
+      // Optional time/location/host (full wrapped)
+      if (block.metaLines.length > 0) {
         ctx.fillStyle = palette.eventMeta;
         ctx.font = `400 ${typo.metaFontSize}px "Jost", system-ui, sans-serif`;
-        const fittedMeta = wrapTextLines(ctx, block.metaLine, innerRight - textStartX, 1)[0] ?? '';
-        ctx.fillText(fittedMeta, textStartX, cursorY + typo.metaFontSize * 0.85);
-        cursorY += typo.metaLineHeight + 2;
+        for (const mLine of block.metaLines) {
+          ctx.fillText(mLine, textStartX, cursorY + typo.metaFontSize * 0.85);
+          cursorY += typo.metaLineHeight;
+        }
+        cursorY += 2;
       }
 
       // Birthday honorees

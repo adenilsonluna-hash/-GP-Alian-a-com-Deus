@@ -8,6 +8,8 @@ export type PeriodSelection = 'annual' | 'monthly' | 1 | 2 | 3 | 4;
 
 export type BirthdayCadence = 1 | 2 | 3;
 
+export type StudyCadence = 'biweekly' | 'weekly';
+
 export type BirthdayKind = 'birthday' | 'anniversary';
 
 export type ViewMode =
@@ -30,6 +32,8 @@ export type AnalyticsQuarterFilter = 'all' | 1 | 2 | 3 | 4;
 export type AccessRole = 'visitor' | 'guia' | 'aprendiz';
 
 export interface CoupleSpouseInfo {
+  /** Individual numeric registration code for this spouse, e.g. "001", "002" */
+  registrationCode?: string;
   name: string;
   /** Optional birthday in YYYY-MM-DD, DD/MM/AAAA, or DD/MM format */
   birthDate?: string;
@@ -87,6 +91,8 @@ export interface CoupleCareProfile {
 
 export interface GroupCouple {
   id: string;
+  /** Individual numeric registration code, e.g. "001", "002" */
+  registrationCode?: string;
   /** Display name of the couple, e.g. "Adenilson de Lima Luna e Nauara Sousa de Lima" */
   names: string;
   /** Individual spouse 1 details */
@@ -186,10 +192,12 @@ export interface MeetingGuest {
   id: string;
   /** Guest full name (or visiting couple name) */
   name: string;
-  /** Optional couple ID from the GP who brought this guest (+1 loyalty point) */
+  /** Optional couple ID from the GP who brought this guest */
   broughtByCoupleId?: string;
   /** Group name that brought the guest (e.g. "GP Aliança com Deus", "GP Vida Nova") */
   broughtByGroup: string;
+  /** Confirmed attendance flag — only counted in totals, charts, and points when true */
+  attended?: boolean;
 }
 
 export interface LoyaltyBonusItem {
@@ -376,6 +384,10 @@ export interface AppSettings {
   readingStartDate: string;
   /** Birthday celebration cadence: 1 = monthly, 2 = bimonthly, 3 = quarterly */
   birthdayCadence: BirthdayCadence;
+  /** Study meeting cadence: 'biweekly' (15 em 15 dias) or 'weekly' (toda semana) */
+  studyCadence: StudyCadence;
+  /** Default study weekday (0 = Domingo .. 6 = Sábado; default 5 = Sexta-feira) */
+  studyWeekday: number;
   /** Optional overrides for month themes keyed by month number 1..12 */
   monthThemes: Record<number, string>;
 }

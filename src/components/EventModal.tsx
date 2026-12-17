@@ -3,6 +3,7 @@ import {
   BookOpen,
   Calendar,
   Check,
+  ClipboardCheck,
   Clock,
   Copy,
   Download,
@@ -39,6 +40,7 @@ interface EventModalProps {
   onDeleteEvent: (id: string) => void;
   onExportEventIcs: (event: CalendarEvent) => void;
   onOpenWhatsAppStudio?: (event: CalendarEvent) => void;
+  onOpenAttendance?: (event: CalendarEvent) => void;
 }
 
 export function EventModal({
@@ -52,6 +54,7 @@ export function EventModal({
   onDeleteEvent,
   onExportEventIcs,
   onOpenWhatsAppStudio,
+  onOpenAttendance,
 }: EventModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -470,6 +473,20 @@ export function EventModal({
                   >
                     <Sparkles className="h-4 w-4" aria-hidden="true" />
                     <span>Card e Mensagem IA</span>
+                  </button>
+                )}
+
+                {onOpenAttendance && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenAttendance(event);
+                      onClose();
+                    }}
+                    className="inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[#1e7f46] bg-black px-3.5 py-2 text-sm font-medium text-[#72e0a1] transition-colors hover:bg-[#1e7f46]/20"
+                  >
+                    <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+                    <span>Marcar frequência</span>
                   </button>
                 )}
 

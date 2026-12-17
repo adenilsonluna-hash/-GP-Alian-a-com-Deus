@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Calendar } from 'lucide-react';
-import { AppSettings, CalendarEvent } from '../types/calendar';
+import { AppSettings, CalendarEvent, StudyCadence } from '../types/calendar';
 import { formatShortDate } from '../utils/calendarMath';
+import {
+  getStudyCadenceShortLabel,
+  getStudyLegendLabel,
+} from '../utils/studyScheduleMath';
+import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface HeroHeaderProps {
   settings: AppSettings;
@@ -9,6 +14,8 @@ interface HeroHeaderProps {
   studyCount: number;
   fellowshipCount: number;
   birthdayCount: number;
+  isAdmin?: boolean;
+  onChangeStudySchedule?: (cadence: StudyCadence, weekday: number) => void;
   onSelectEvent: (event: CalendarEvent) => void;
 }
 
@@ -18,6 +25,8 @@ export function HeroHeader({
   studyCount,
   fellowshipCount,
   birthdayCount,
+  isAdmin = false,
+  onChangeStudySchedule,
   onSelectEvent,
 }: HeroHeaderProps) {
   const [logoFailed, setLogoFailed] = useState(false);
@@ -25,6 +34,9 @@ export function HeroHeader({
   useEffect(() => {
     setLogoFailed(false);
   }, [settings.logoUrl]);
+
+  const studyCadence = settings.studyCadence ?? 'biweekly';
+  const studyWeekday = settings.studyWeekday ?? 5;
 
   return (
     <section className="hero-glow px-4 pb-4 pt-5 sm:px-6 sm:pt-6">
@@ -55,19 +67,44 @@ export function HeroHeader({
             </div>
 
             <div className="min-w-0 flex-1 text-left">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#d9b24c]">
                   {settings.groupName}
                 </p>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#c8bfa8] tabular-nums">
-                  <span className="text-[#f5efe0]">{studyCount} estudos</span>
-                  <span aria-hidden="true" className="text-[#8f6f22]">·</span>
-                  <span className="text-[#f5efe0]">
-                    {fellowshipCount + birthdayCount} confraternizações
-                  </span>
-                  <span aria-hidden="true" className="text-[#8f6f22]">·</span>
-                  <span className="text-[#f5efe0]">{birthdayCount} festas</span>
-                </div>
+
+                {isAdmin && onChangeStudySchedule && (
+                  <div
+                    role="group"
+                    aria-label="Ritmo dos estudos no calendário"
+                    data-testid="calendar-study-cadence-toggle"
+                    className="no-print inline-flex items-center rounded-lg border border-[#3a2d10] bg-black p-0.5 text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={studyCadence === 'biweekly'}
+                      onClick={() => onChangeStudySchedule('biweekly', studyWeekday)}
+                      className={`min-h-[28px] whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        studyCadence === 'biweekly'
+                          ? 'bg-[#d9b24c] font-semibold text-black'
+                          : 'text-[#c8bfa8] hover:text-[#f5dc8e]'
+                      }`}
+                    >
+                      Quinzenal
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={studyCadence === 'weekly'}
+                      onClick={() => onChangeStudySchedule('weekly', studyWeekday)}
+                      className={`min-h-[28px] whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
+                        studyCadence === 'weekly'
+                          ? 'bg-[#d9b24c] font-semibold text-black'
+                          : 'text-[#c8bfa8] hover:text-[#f5dc8e]'
+                      }`}
+                    >
+                      Semanal
+                    </button>
+                  </div>
+                )}
               </div>
 
               <h1 className="font-serif-display mt-1 text-3xl font-semibold leading-[1.06] tracking-[0.015em] text-[#f5dc8e] sm:text-[2.75rem]">
@@ -91,7 +128,7 @@ export function HeroHeader({
                   aria-hidden="true"
                   className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-[#ff9a1f]"
                 />
-                <span>Estudo de casais (sexta)</span>
+                <span>{getStudyLegendLabel(studyCadence, studyWeekday)}</span>
               </span>
               <span className="inline-flex items-center gap-2">
                 <i
@@ -138,6 +175,48 @@ export function HeroHeader({
               </button>
             )}
           </div>
+        </div>
+
+        {/* Calendar Top Summary Dashboard */}
+        <div className="mt-4">
+          <TabDashboardSummary
+            ariaLabel="Resumo anual do calendário"
+            testId="calendar-dashboard-summary"
+            items={[
+              {
+                id: 'cal-total',
+                label: 'Encontros no ano',
+                value: studyCount + fellowshipCount + birthdayCount,
+                subtext: `Programação ${settings.calendarYear ?? 2027}`,
+                tone: 'gold',
+                testId: 'calendar-metric-total',
+              },
+              {
+                id: 'cal-studies',
+                label: 'Estudos de casais',
+                value: studyCount,
+                subtext: getStudyCadenceShortLabel(studyCadence, studyWeekday),
+                tone: 'amber',
+                testId: 'calendar-metric-studies',
+              },
+              {
+                id: 'cal-fellowships',
+                label: 'Confraternizações',
+                value: fellowshipCount + birthdayCount,
+                subtext: 'Sábados de comunhão',
+                tone: 'emerald',
+                testId: 'calendar-metric-fellowships',
+              },
+              {
+                id: 'cal-birthdays',
+                label: 'Festas de aniversariantes',
+                value: birthdayCount,
+                subtext: 'Comemorações do grupo',
+                tone: 'neutral',
+                testId: 'calendar-metric-birthdays',
+              },
+            ]}
+          />
         </div>
       </div>
     </section>

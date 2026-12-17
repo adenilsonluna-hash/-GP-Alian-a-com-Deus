@@ -25,6 +25,7 @@ import {
 } from './nameFormat';
 import { applySettingsToMonths, getDateForReadingDay } from './readingMath';
 import { DEFAULT_APP_SETTINGS } from './storage';
+import { getStudyLegendLabel } from './studyScheduleMath';
 
 export type PdfTheme = 'dark' | 'light';
 
@@ -325,35 +326,53 @@ function drawMonthCard(
   doc.setLineWidth(0.25);
   doc.line(x + padX, tableBottomY, x + width - padX, tableBottomY);
 
-  // Events list
-  let listY = tableBottomY + 3.8;
-  const maxListY = y + height - 2.5;
-  const textStartX = x + padX + 3.4;
-  const textMaxW = innerW - 3.4;
+  // Events list (render full wrapped text safely above the pinned footer band)
+  // Automatically compact metrics when a month has 5+ events (e.g., weekly studies + fellowship)
+  const isDenseMonth = monthEvents.length >= 5;
+  const footerH = 12.0;
+  const footerY = y + height - footerH;
+  let listY = tableBottomY + (isDenseMonth ? 2.6 : 3.5);
+  const maxListY = footerY - 1.0;
+  const textStartX = x + padX + 3.1;
+  const textMaxW = innerW - 3.1;
+  const headerSize = isDenseMonth ? 5.4 : 6.4;
+  const headerLineH = isDenseMonth ? 1.95 : 2.45;
+  const titleSize = isDenseMonth ? 5.2 : 6.2;
+  const titleLineH = isDenseMonth ? 1.88 : 2.35;
+  const maxTitleLines = isDenseMonth ? 2 : 4;
+  const extraSize = isDenseMonth ? 4.9 : 5.7;
+  const extraLineH = isDenseMonth ? 1.75 : 2.2;
+  const eventGap = isDenseMonth ? 0.45 : 1.0;
 
   for (const evt of monthEvents) {
-    if (listY > maxListY - 8) break;
+    if (listY > maxListY - (isDenseMonth ? 3.2 : 4.5)) break;
 
-    drawMarkerDot(doc, x + padX + 1.1, listY - 0.9, 1.0, evt.category, palette);
+    drawMarkerDot(doc, x + padX + 1.1, listY - 0.85, isDenseMonth ? 0.8 : 0.95, evt.category, palette);
 
-    // Date + Label line
+    // Date + Label (full wrapped lines — never truncated to line 0)
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(headerSize);
     doc.setTextColor(...palette.amberText);
     const headerLine = sanitizePdfText(`${formatShortDate(evt.date)} · ${evt.label}`);
     const headerLines = doc.splitTextToSize(headerLine, textMaxW);
-    doc.text(headerLines[0], textStartX, listY);
-    listY += 2.8;
+    const availHeaderLines = Math.max(1, Math.floor((maxListY - listY) / headerLineH));
+    const drawnHeader = headerLines.slice(0, availHeaderLines);
+    doc.text(drawnHeader, textStartX, listY);
+    listY += drawnHeader.length * headerLineH;
 
-    // Event title (wrapped, up to 2 lines)
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.6);
-    doc.setTextColor(...palette.textMain);
-    const titleLines = doc.splitTextToSize(sanitizePdfText(evt.title), textMaxW).slice(0, 2);
-    doc.text(titleLines, textStartX, listY);
-    listY += titleLines.length * 2.7;
+    // Event title (full wrapped lines)
+    if (listY <= maxListY - 1.8) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(titleSize);
+      doc.setTextColor(...palette.textMain);
+      const titleLines = doc.splitTextToSize(sanitizePdfText(evt.title), textMaxW);
+      const availTitleLines = Math.max(1, Math.floor((maxListY - listY) / titleLineH));
+      const drawnTitle = titleLines.slice(0, Math.min(maxTitleLines, availTitleLines));
+      doc.text(drawnTitle, textStartX, listY);
+      listY += drawnTitle.length * titleLineH;
+    }
 
-    // Extra metadata if customized
+    // Extra metadata if customized (full wrapped)
     const hasCustomLoc =
       evt.location &&
       evt.location !== 'A definir pelo grupo' &&
@@ -364,33 +383,35 @@ function drawMonthCard(
       evt.host ? `Resp.: ${evt.host}` : null,
     ].filter(Boolean);
 
-    if (extras.length > 0 && listY <= maxListY - 5) {
-      doc.setFontSize(5.9);
+    if (extras.length > 0 && listY <= maxListY - 1.8) {
+      doc.setFontSize(extraSize);
       doc.setTextColor(...palette.textMuted);
       const extraText = sanitizePdfText(extras.join(' · '));
-      const extraLines = doc.splitTextToSize(extraText, textMaxW).slice(0, 1);
-      doc.text(extraLines[0], textStartX, listY);
-      listY += 2.5;
+      const extraLines = doc.splitTextToSize(extraText, textMaxW);
+      const availExtra = Math.max(1, Math.floor((maxListY - listY) / extraLineH));
+      const drawnExtra = extraLines.slice(0, Math.min(2, availExtra));
+      doc.text(drawnExtra, textStartX, listY);
+      listY += drawnExtra.length * extraLineH;
     }
 
-    if (evt.category === 'birthday' && qMembers.length > 0 && listY <= maxListY - 5) {
-      doc.setFontSize(5.9);
+    if (evt.category === 'birthday' && qMembers.length > 0 && listY <= maxListY - 1.8) {
+      doc.setFontSize(extraSize);
       doc.setTextColor(...palette.goldPrimary);
       const namesText = sanitizePdfText(
         `Aniv.: ${qMembers.map((m) => formatBirthdayMemberShort(m)).join(', ')}`
       );
-      const nameLines = doc.splitTextToSize(namesText, textMaxW).slice(0, 2);
-      doc.text(nameLines, textStartX, listY);
-      listY += nameLines.length * 2.4;
+      const nameLines = doc.splitTextToSize(namesText, textMaxW);
+      const availNames = Math.max(1, Math.floor((maxListY - listY) / extraLineH));
+      const drawnNames = nameLines.slice(0, Math.min(3, availNames));
+      doc.text(drawnNames, textStartX, listY);
+      listY += drawnNames.length * extraLineH;
     }
 
-    listY += 1.3;
+    listY += eventGap;
   }
 
   // Modern pinned architectural footer band for church services
-  const footerH = 12.2;
-  const footerY = y + height - footerH;
-  if (listY <= footerY + 1.5) {
+  {
     const isLightCard = palette.pageBg[0] > 200;
     const footerBg: [number, number, number] = isLightCard ? [245, 243, 238] : [8, 8, 8];
     const footerBorder: [number, number, number] = isLightCard ? [196, 219, 205] : [28, 66, 44];
@@ -514,7 +535,12 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
           ? 'bimestral'
           : 'trimestral';
     const legendItems: { type: EventCategory | 'church'; text: string }[] = [
-      { type: 'study', text: 'Estudo de casais (sexta)' },
+      {
+        type: 'study',
+        text: sanitizePdfText(
+          getStudyLegendLabel(settings.studyCadence ?? 'biweekly', settings.studyWeekday ?? 5)
+        ),
+      },
       { type: 'fellowship', text: 'Confraternização (sábado)' },
       { type: 'birthday', text: `Aniversariantes (${cadenceWord})` },
       { type: 'church', text: 'Culto na igreja (qua e dom)' },

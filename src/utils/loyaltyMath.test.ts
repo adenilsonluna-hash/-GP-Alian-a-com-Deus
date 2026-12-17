@@ -32,6 +32,7 @@ import {
   removeMeetingGuest,
   setCouplePresenceStatus,
   toggleCoupleBonusItem,
+  toggleMeetingGuestAttended,
   updatePunctualityRule,
 } from './loyaltyMath';
 
@@ -213,7 +214,7 @@ describe('loyaltyMath', () => {
       'Somente Carlos pôde comparecer'
     );
 
-    // Couple A brings 2 guests (+2), one external guest with no couple
+    // Couple A brings 2 guests (+2 when confirmed), one external guest with no couple
     map = addMeetingGuest(map, eventId, {
       name: 'Pedro e Júlia',
       broughtByCoupleId: coupleA.id,
@@ -229,7 +230,18 @@ describe('loyaltyMath', () => {
       broughtByGroup: 'Igreja Central',
     });
 
+    // Newly registered guests are NOT counted until confirmed as attended
     assert.equal(map[eventId].guests?.length, 3);
+    assert.equal(map[eventId].visitorsCount, 0);
+    assert.equal(
+      computeMeetingPointsForCouple(map[eventId], coupleA.id, DEFAULT_LOYALTY_CONFIG).guestPts,
+      0
+    );
+
+    // Confirm attendance for all 3 guests
+    for (const g of map[eventId].guests!) {
+      map = toggleMeetingGuestAttended(map, eventId, g.id, true);
+    }
     assert.equal(map[eventId].visitorsCount, 3);
 
     // Add custom scoring rule (+3 pts) and award to Couple B
@@ -324,5 +336,50 @@ describe('loyaltyMath', () => {
 
     const disabledPunctuality = updatePunctualityRule(updated, { active: false });
     assert.equal(computeMeetingPointsForCouple(map[eventId], 'cpl-1', disabledPunctuality).bonusPts, 0);
+  });
+
+  it('automatically recalculates couple guest points using configured weight only for confirmed guests', () => {
+    const couple: GroupCouple = {
+      id: 'cpl-guest-test',
+      names: 'Rafael Souza e Camila Lima',
+      active: true,
+    };
+    const eventId = DEFAULT_EVENTS_2027[0].id;
+    let map: AttendanceMap = {};
+
+    // Register 2 guests — neither confirmed yet
+    map = addMeetingGuest(map, eventId, {
+      name: 'Convidado 1',
+      broughtByCoupleId: couple.id,
+      broughtByGroup: 'GP Aliança com Deus',
+    });
+    map = addMeetingGuest(map, eventId, {
+      name: 'Convidado 2',
+      broughtByCoupleId: couple.id,
+      broughtByGroup: 'GP Aliança com Deus',
+    });
+
+    const weightedConfig = { ...DEFAULT_LOYALTY_CONFIG, guestPoints: 3 };
+    let board = computeLoyaltyLeaderboard([couple], DEFAULT_EVENTS_2027, map, weightedConfig, 'all');
+    assert.equal(board[0].guestsBroughtCount, 0);
+    assert.equal(board[0].guestPoints, 0);
+    assert.equal(board[0].totalPoints, 0);
+
+    // Confirm only the first guest -> awards 1 * 3 = 3 pts automatically
+    const firstGuestId = map[eventId].guests![0].id;
+    map = toggleMeetingGuestAttended(map, eventId, firstGuestId);
+    assert.equal(map[eventId].visitorsCount, 1);
+
+    board = computeLoyaltyLeaderboard([couple], DEFAULT_EVENTS_2027, map, weightedConfig, 'all');
+    assert.equal(board[0].guestsBroughtCount, 1);
+    assert.equal(board[0].guestPoints, 3);
+    assert.equal(board[0].totalPoints, 3);
+
+    // Unconfirming returns points and count to 0
+    map = toggleMeetingGuestAttended(map, eventId, firstGuestId);
+    assert.equal(map[eventId].visitorsCount, 0);
+    board = computeLoyaltyLeaderboard([couple], DEFAULT_EVENTS_2027, map, weightedConfig, 'all');
+    assert.equal(board[0].guestPoints, 0);
+    assert.equal(board[0].totalPoints, 0);
   });
 });

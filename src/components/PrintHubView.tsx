@@ -45,6 +45,8 @@ import {
   formatFirstNamesDisplay,
 } from '../utils/nameFormat';
 import { applySettingsToMonths, getDateForReadingDay } from '../utils/readingMath';
+import { getStudyLegendLabel } from '../utils/studyScheduleMath';
+import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface PrintHubViewProps {
   selectedDoc: PrintDocType;
@@ -250,8 +252,8 @@ export function PrintHubView({
       id: 'reading',
       title:
         period === 'annual'
-          ? 'Plano de Leitura 365 Dias'
-          : `Plano de Leitura · ${periodLabel}`,
+          ? 'Leitura 365 dias'
+          : `Leitura 365 dias · ${periodLabel}`,
       subtitle:
         period === 'annual'
           ? 'Roteiro cronológico completo da Bíblia dividido em 3 folhas A4 equilibradas.'
@@ -345,8 +347,52 @@ export function PrintHubView({
   return (
     <section
       aria-label="Central de Impressão e PDF"
-      className="mx-auto max-w-[1200px] px-4 pb-16 pt-3 sm:px-6"
+      className="mx-auto max-w-[1200px] space-y-5 px-4 pb-16 pt-2 sm:px-6"
     >
+      {/* Top Dashboard Summary */}
+      <div className="no-print">
+        <TabDashboardSummary
+          ariaLabel="Resumo da central de impressão"
+          testId="print-dashboard-summary"
+          items={[
+            {
+              id: 'print-doc',
+              label: 'Documento ativo',
+              value:
+                selectedDoc === 'calendar'
+                  ? 'Calendário'
+                  : selectedDoc === 'reading'
+                    ? 'Leitura 365'
+                    : 'Agenda',
+              subtext:
+                selectedDoc === 'reading' ? 'Leitura 365 dias' : `${scopedEvents.length} encontros no período`,
+              tone: 'gold',
+            },
+            {
+              id: 'print-period',
+              label: 'Período selecionado',
+              value: periodLabel,
+              subtext: `${scopedMonths.length} ${scopedMonths.length === 1 ? 'mês' : 'meses'}`,
+              tone: 'neutral',
+            },
+            {
+              id: 'print-pages',
+              label: 'Folhas A4',
+              value: totalPages,
+              subtext: totalPages === 1 ? 'Página pronta para PDF' : 'Páginas prontas para PDF',
+              tone: 'emerald',
+            },
+            {
+              id: 'print-theme',
+              label: 'Estilo de impressão',
+              value: isLight ? 'Fundo Claro' : 'Fundo Escuro',
+              subtext: isLight ? 'Econômico para papel' : 'Edição premium em tela',
+              tone: 'amber',
+            },
+          ]}
+        />
+      </div>
+
       {/* 1. Document Selector Cards */}
       <div
         role="radiogroup"
@@ -724,7 +770,12 @@ export function PrintHubView({
                             >
                               <span className="inline-flex items-center gap-1.5">
                                 <i className="inline-block h-2.5 w-2.5 rounded-full bg-[#ff9a1f]" />
-                                <span>Estudo de casais (sexta)</span>
+                                <span>
+                                  {getStudyLegendLabel(
+                                    settings.studyCadence ?? 'biweekly',
+                                    settings.studyWeekday ?? 5
+                                  )}
+                                </span>
                               </span>
                               <span className="inline-flex items-center gap-1.5">
                                 <i className="inline-block h-2.5 w-2.5 rounded-full border-2 border-[#ff9a1f]" />
@@ -902,36 +953,62 @@ export function PrintHubView({
                                   </table>
 
                                   <div
-                                    className={`space-y-1.5 border-t pt-2 text-[10px] leading-snug ${
-                                      isLight ? 'border-[#dfd0b0]' : 'border-[#2f2510]'
-                                    }`}
+                                    className={`border-t pt-2 ${
+                                      monthEvents.length >= 5
+                                        ? 'space-y-1 text-[8.8px] leading-[1.24]'
+                                        : 'space-y-1.5 text-[9.5px] leading-[1.32]'
+                                    } ${isLight ? 'border-[#dfd0b0]' : 'border-[#2f2510]'}`}
                                   >
-                                    {monthEvents.map((evt) => (
-                                      <div key={evt.id}>
-                                        <span
-                                          className={`font-semibold ${
-                                            isLight ? 'text-[#a85204]' : 'text-[#ffc069]'
-                                          }`}
-                                        >
-                                          {formatShortDate(evt.date)} · {evt.label}
-                                        </span>
-                                        <p className={`truncate ${isLight ? 'text-[#14120e]' : 'text-[#f5efe0]'}`}>
-                                          {evt.title}
-                                        </p>
-                                        {evt.category === 'birthday' && qMembers.length > 0 && (
+                                    {monthEvents.map((evt) => {
+                                      const hasCustomLoc =
+                                        evt.location &&
+                                        evt.location !== 'A definir pelo grupo' &&
+                                        !evt.location.endsWith('a combinar');
+                                      const extraInfo = [
+                                        evt.time && evt.time !== '19:30' ? evt.time : null,
+                                        hasCustomLoc ? evt.location : null,
+                                        evt.host ? `Resp.: ${evt.host}` : null,
+                                      ].filter(Boolean);
+                                      return (
+                                        <div key={evt.id}>
                                           <p
-                                            className={`text-[9px] font-medium ${
-                                              isLight ? 'text-[#7a560b]' : 'text-[#f5dc8e]'
+                                            className={`font-semibold leading-tight break-words ${
+                                              isLight ? 'text-[#a85204]' : 'text-[#ffc069]'
                                             }`}
                                           >
-                                            Aniv.:{' '}
-                                            {qMembers
-                                              .map((m) => formatBirthdayMemberShort(m))
-                                              .join(', ')}
+                                            {formatShortDate(evt.date)} · {evt.label}
                                           </p>
-                                        )}
-                                      </div>
-                                    ))}
+                                          <p
+                                            className={`mt-0.5 break-words ${
+                                              isLight ? 'text-[#14120e]' : 'text-[#f5efe0]'
+                                            }`}
+                                          >
+                                            {evt.title}
+                                          </p>
+                                          {extraInfo.length > 0 && (
+                                            <p
+                                              className={`mt-0.5 text-[8.5px] break-words ${
+                                                isLight ? 'text-[#4a4336]' : 'text-[#c8bfa8]'
+                                              }`}
+                                            >
+                                              {extraInfo.join(' · ')}
+                                            </p>
+                                          )}
+                                          {evt.category === 'birthday' && qMembers.length > 0 && (
+                                            <p
+                                              className={`mt-0.5 text-[8.5px] font-medium leading-tight break-words ${
+                                                isLight ? 'text-[#7a560b]' : 'text-[#f5dc8e]'
+                                              }`}
+                                            >
+                                              Aniv.:{' '}
+                                              {qMembers
+                                                .map((m) => formatBirthdayMemberShort(m))
+                                                .join(', ')}
+                                            </p>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 </div>
 

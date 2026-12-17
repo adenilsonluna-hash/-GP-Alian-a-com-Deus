@@ -121,8 +121,8 @@ export const MonthCard: React.FC<MonthCardProps> = ({
         {/* Standardized Month Header (uniform height across all 12 cards) */}
         <div className="mb-3 flex min-h-[54px] items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2">
-              <h2 className="font-serif-display truncate text-[1.68rem] font-bold leading-none text-[#e0b84f]">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <h2 className="font-serif-display text-[1.68rem] font-bold leading-none text-[#e0b84f]">
                 {monthMeta.name}
               </h2>
               {hasBirthdayEvent && (
@@ -131,10 +131,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                 </span>
               )}
             </div>
-            <p
-              title={monthMeta.theme}
-              className="font-serif-display mt-1 truncate text-[1rem] italic leading-snug text-[#f5dc8e]"
-            >
+            <p className="font-serif-display mt-1 text-[1rem] italic leading-snug text-[#f5dc8e] break-words">
               {monthMeta.theme}
             </p>
           </div>
@@ -238,7 +235,13 @@ export const MonthCard: React.FC<MonthCardProps> = ({
           data-month-divider="true"
           className="flex-1 border-t border-[#2a2210] pt-3"
         >
-          <ul className="grid gap-1.5 text-[0.8rem] leading-[1.36]">
+          <ul
+            className={`grid ${
+              monthEvents.length >= 5
+                ? 'gap-0.5 text-[0.76rem] leading-[1.3]'
+                : 'gap-1.5 text-[0.8rem] leading-[1.36]'
+            }`}
+          >
             {monthEvents.map((evt) => {
               const hasLocation =
                 evt.location &&
@@ -252,27 +255,35 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectEvent(evt)}
-                    className="group flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-[#0d0d0d] focus:bg-[#0d0d0d] focus:outline-none focus:ring-1 focus:ring-[#d9b24c]/70"
+                    className={`group flex w-full items-start gap-2 rounded-lg px-2 text-left transition-colors hover:bg-[#0d0d0d] focus:bg-[#0d0d0d] focus:outline-none focus:ring-1 focus:ring-[#d9b24c]/70 ${
+                      monthEvents.length >= 5 ? 'py-1' : 'py-1.5'
+                    }`}
                   >
                     <EventDot category={evt.category} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate font-semibold text-[#ffc069] group-hover:text-[#ffd696]">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold leading-snug text-[#ffc069] break-words group-hover:text-[#ffd696]">
                           {formatShortDate(evt.date)} · {evt.label}
                         </span>
                         {evt.time && (
-                          <span className="shrink-0 text-[0.7rem] font-medium tabular-nums text-[#b5ac96]">
+                          <span className="mt-0.5 shrink-0 text-[0.7rem] font-medium tabular-nums text-[#b5ac96]">
                             {evt.time}
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-[0.79rem] text-[#f5efe0]">
+                      <p
+                        className={`mt-0.5 text-[#f5efe0] break-words ${
+                          monthEvents.length >= 5
+                            ? 'text-[0.75rem] leading-[1.34]'
+                            : 'text-[0.79rem] leading-[1.4]'
+                        }`}
+                      >
                         {evt.title}
                       </p>
                       {(evt.host || hasLocation || checklistDone > 0) && (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[0.71rem] text-[#c8bfa8]">
-                          {evt.host && <span className="truncate">Resp.: {evt.host}</span>}
-                          {hasLocation && <span className="truncate">{evt.location}</span>}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[0.71rem] leading-snug text-[#c8bfa8] break-words">
+                          {evt.host && <span>Resp.: {evt.host}</span>}
+                          {hasLocation && <span>{evt.location}</span>}
                           {checklistDone > 0 && (
                             <span className="shrink-0 font-medium text-[#72e0a1]">
                               ✓ {checklistDone}/{checklistTotal}
@@ -281,15 +292,11 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                         </div>
                       )}
                       {evt.category === 'birthday' && quarterlyBirthdayMembers.length > 0 && (
-                        <p className="mt-1 truncate text-[0.72rem] font-medium text-[#f5dc8e]">
+                        <p className="mt-1 text-[0.72rem] font-medium leading-snug text-[#f5dc8e] break-words">
                           Aniv.:{' '}
                           {quarterlyBirthdayMembers
-                            .slice(0, 4)
                             .map((m) => formatBirthdayMemberShort(m))
                             .join(', ')}
-                          {quarterlyBirthdayMembers.length > 4
-                            ? ` +${quarterlyBirthdayMembers.length - 4}`
-                            : ''}
                         </p>
                       )}
                     </div>

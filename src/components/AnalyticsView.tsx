@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   Bar,
@@ -23,6 +23,7 @@ import {
   MeetingGuest,
   PresenceStatus,
   ReadingProgressState,
+  StudyCadence,
 } from '../types/calendar';
 import {
   BiweeklyStudyPoint,
@@ -33,7 +34,8 @@ import {
   CoupleFrequencyItem,
   QuarterlyProgressPoint,
 } from '../utils/analyticsMath';
-import { computeLoyaltyLeaderboard } from '../utils/loyaltyMath';
+import { CoupleLoyaltySummary, computeLoyaltyLeaderboard } from '../utils/loyaltyMath';
+import { getWeekdayShortLower } from '../utils/studyScheduleMath';
 import { AttendanceQuickView } from './AttendanceQuickView';
 
 export type PresenceWorkspaceMode = 'chamada' | 'painel';
@@ -45,6 +47,8 @@ export interface RankingDashboardPanelProps {
   attendance: AttendanceMap;
   readingProgress: ReadingProgressState;
   loyaltyConfig: LoyaltyConfig;
+  studyCadence?: StudyCadence;
+  studyWeekday?: number;
   isAdmin?: boolean;
   onRequestAdminLogin?: () => void;
   onOpenAttendanceForEvent?: (eventId: string) => void;
@@ -60,9 +64,12 @@ interface AnalyticsViewProps {
   attendance: AttendanceMap;
   readingProgress: ReadingProgressState;
   loyaltyConfig: LoyaltyConfig;
+  studyCadence?: StudyCadence;
+  studyWeekday?: number;
+  initialEventId?: string | null;
+  onClearInitialEventId?: () => void;
   isAdmin: boolean;
   onSwitchMode: (mode: PresenceWorkspaceMode) => void;
-  onOpenRanking?: () => void;
   onRequestAdminLogin: () => void;
   onSetCouplePresence: (
     eventId: string,
@@ -70,22 +77,21 @@ interface AnalyticsViewProps {
     status: PresenceStatus,
     partialNote?: string
   ) => void;
-  onToggleCoupleBonus: (eventId: string, coupleId: string, bonusItemId: string) => void;
+  onClearCouplePresence?: (eventId: string, coupleId: string) => void;
+  onClearMeetingAttendance?: (eventId: string) => void;
   onAddMeetingGuest: (eventId: string, guest: Omit<MeetingGuest, 'id'>) => void;
+  onToggleMeetingGuestAttended: (eventId: string, guestId: string) => void;
   onRemoveMeetingGuest: (eventId: string, guestId: string) => void;
   onUpdateEventAttendance: (
     eventId: string,
     patch: { visitorsCount?: number; completed?: boolean; presentCoupleIds?: string[] }
   ) => void;
-  onUpdateLoyaltyConfig: (next: LoyaltyConfig) => void;
-  onAddLoyaltyRule: (input: { label: string; points: number; description?: string }) => void;
   onOpenEventWhatsApp: (event: CalendarEvent) => void;
   onSetIndividualSpousePresence?: (
     eventId: string,
     coupleId: string,
     patch: IndividualSpousePresence
   ) => void;
-  onOpenCoupleCare?: (coupleId: string) => void;
 }
 
 const QUARTER_OPTIONS: { value: AnalyticsQuarterFilter; label: string }[] = [
@@ -183,7 +189,7 @@ function CoupleTooltip({
           <strong className="text-[#f5dc8e]">{item.taxaGeral}%</strong>
         </p>
         <p className="flex justify-between gap-4">
-          <span>Estudos quinzenais:</span>
+          <span>Estudos do grupo:</span>
           <strong className="text-[#f5efe0]">
             {item.estudosPresentes}/{item.totalEstudos}
           </strong>
@@ -199,6 +205,46 @@ function CoupleTooltip({
   );
 }
 
+function PointsTooltip({
+  active,
+  payload,
+  guestWeight,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: CoupleLoyaltySummary }>;
+  guestWeight: number;
+}) {
+  if (!active || !payload || payload.length === 0) return null;
+  const row = payload[0].payload;
+  return (
+    <div className="rounded-lg border border-[#8f6f22] bg-black px-3.5 py-2.5 text-xs shadow-xl tabular-nums">
+      <p className="font-medium text-[#f5dc8e]">{row.names}</p>
+      <div className="mt-1.5 space-y-1 border-t border-[#4a3a14]/70 pt-1.5 text-[#c8bfa8]">
+        <p className="flex justify-between gap-4">
+          <span>Presenças ({row.presentCount + row.partialCount}):</span>
+          <strong className="text-[#f5dc8e]">+{row.presencePoints} pts</strong>
+        </p>
+        <p className="flex justify-between gap-4">
+          <span>
+            Convidados ({row.guestsBroughtCount} × {guestWeight} pt{guestWeight === 1 ? '' : 's'}):
+          </span>
+          <strong className="text-[#72e0a1]">+{row.guestPoints} pts</strong>
+        </p>
+        {row.bonusPoints > 0 && (
+          <p className="flex justify-between gap-4">
+            <span>Extras:</span>
+            <strong className="text-[#ffc069]">+{row.bonusPoints} pts</strong>
+          </p>
+        )}
+        <p className="flex justify-between gap-4 border-t border-[#4a3a14]/70 pt-1">
+          <span>Total de pontos:</span>
+          <strong className="text-[#f5efe0]">{row.totalPoints} pts</strong>
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function RankingDashboardPanel({
   calendarYear,
   couples,
@@ -206,6 +252,8 @@ export function RankingDashboardPanel({
   attendance,
   readingProgress,
   loyaltyConfig,
+  studyCadence = 'biweekly',
+  studyWeekday = 5,
   isAdmin = true,
   onRequestAdminLogin,
   onOpenAttendanceForEvent,
@@ -301,7 +349,7 @@ export function RankingDashboardPanel({
           <p className="text-xs font-medium text-[#c8bfa8]">Frequência média dos casais</p>
           <p
             data-testid="kpi-avg-frequency"
-            className="font-serif-display mt-1.5 text-4xl font-bold text-[#f5dc8e] tabular-nums"
+            className="font-sans mt-1.5 text-3xl font-semibold tracking-tight text-[#f5dc8e] tabular-nums sm:text-4xl"
           >
             {kpis.averageFrequencyPct}%
           </p>
@@ -311,10 +359,14 @@ export function RankingDashboardPanel({
         </div>
 
         <div className="p-5">
-          <p className="text-xs font-medium text-[#c8bfa8]">Participação nos estudos quinzenais</p>
+          <p className="text-xs font-medium text-[#c8bfa8]">
+            {studyCadence === 'weekly'
+              ? 'Participação nos estudos semanais'
+              : 'Participação nos estudos quinzenais'}
+          </p>
           <p
             data-testid="kpi-study-participation"
-            className="font-serif-display mt-1.5 text-4xl font-bold text-[#ffc069] tabular-nums"
+            className="font-sans mt-1.5 text-3xl font-semibold tracking-tight text-[#ffc069] tabular-nums sm:text-4xl"
           >
             {kpis.studyParticipationPct}%
           </p>
@@ -327,7 +379,7 @@ export function RankingDashboardPanel({
           <p className="text-xs font-medium text-[#c8bfa8]">Progresso geral do grupo</p>
           <p
             data-testid="kpi-overall-progress"
-            className="font-serif-display mt-1.5 text-4xl font-bold text-[#72e0a1] tabular-nums"
+            className="font-sans mt-1.5 text-3xl font-semibold tracking-tight text-[#72e0a1] tabular-nums sm:text-4xl"
           >
             {kpis.overallProgressPct}%
           </p>
@@ -338,10 +390,10 @@ export function RankingDashboardPanel({
         </div>
 
         <div className="p-5">
-          <p className="text-xs font-medium text-[#c8bfa8]">Pontuação de fidelidade</p>
+          <p className="text-xs font-medium text-[#c8bfa8]">Pontuação total</p>
           <p
             data-testid="kpi-loyalty-points"
-            className="font-serif-display mt-1.5 text-4xl font-bold text-[#f5efe0] tabular-nums"
+            className="font-sans mt-1.5 text-3xl font-semibold tracking-tight text-[#f5efe0] tabular-nums sm:text-4xl"
           >
             {totalLoyaltyPointsAll} pts
           </p>
@@ -359,22 +411,31 @@ export function RankingDashboardPanel({
       >
         <div className="flex flex-col gap-2 border-b border-[#4a3a14] pb-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-[0.12em] text-[#d9b24c]">
+            <p className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-[#d9b24c]">
               <Trophy className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Programa de Fidelidade</span>
+              <span>Pontuação do Grupo</span>
             </p>
             <h2
               id="loyalty-ranking-title"
               className="font-serif-display mt-0.5 text-2xl font-bold text-[#f5dc8e]"
             >
-              Ranking de fidelidade dos casais
+              Ranking de Pontuação dos Casais
             </h2>
-            <p className="mt-1 text-xs text-[#c8bfa8]">
-              {loyaltyConfig.presencePoints} pt por presença (ou parcial/justificada) ·{' '}
-              {loyaltyConfig.guestPoints} pt por convidado presente · itens extras configuráveis.
+            <p className="mt-1 text-xs text-[#c8bfa8] tabular-nums">
+              {loyaltyConfig.countPresence !== false
+                ? `${loyaltyConfig.presencePoints} ${loyaltyConfig.presencePoints === 1 ? 'pt' : 'pts'} por presença`
+                : 'Presença desativada'}{' '}
+              ·{' '}
+              {loyaltyConfig.countPartial !== false
+                ? `${loyaltyConfig.partialPresencePoints} ${loyaltyConfig.partialPresencePoints === 1 ? 'pt' : 'pts'} parcial`
+                : 'Parcial desativada'}{' '}
+              ·{' '}
+              {loyaltyConfig.countGuests !== false
+                ? `${loyaltyConfig.guestPoints} ${loyaltyConfig.guestPoints === 1 ? 'pt' : 'pts'} por convidado confirmado`
+                : 'Convidados desativados'}
             </p>
           </div>
-          {loyaltyLeaderboardQuarter[0] && (
+          {loyaltyLeaderboardQuarter[0] && loyaltyLeaderboardQuarter[0].totalPoints > 0 ? (
             <div className="text-left sm:text-right">
               <p className="text-[11px] text-[#c8bfa8]">Destaque no período</p>
               <p className="font-serif-display text-lg font-bold text-[#f5dc8e]">
@@ -384,23 +445,32 @@ export function RankingDashboardPanel({
                 </span>
               </p>
             </div>
+          ) : (
+            <div className="text-left sm:text-right">
+              <p className="text-[11px] text-[#c8bfa8]">Destaque no período</p>
+              <p className="font-sans text-sm font-medium text-[#a69d88] tabular-nums">
+                Aguardando registros · 0 pts
+              </p>
+            </div>
           )}
         </div>
 
         {loyaltyLeaderboardQuarter.length === 0 ? (
           <p className="py-8 text-center text-sm text-[#c8bfa8]">
-            Cadastre os casais do grupo para acompanhar a pontuação de fidelidade.
+            Cadastre os casais do grupo para acompanhar a pontuação e o ranking.
           </p>
         ) : (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[580px] border-collapse text-left text-xs sm:text-sm">
+            <table className="w-full min-w-[520px] border-collapse text-left text-xs sm:text-sm">
               <thead>
                 <tr className="border-b border-[#4a3a14]/80 text-[11px] uppercase tracking-wider text-[#c8bfa8]">
                   <th className="py-2.5 pr-3 font-medium">#</th>
                   <th className="py-2.5 pr-3 font-medium">Casal</th>
                   <th className="py-2.5 px-3 text-right font-medium">Presenças</th>
                   <th className="py-2.5 px-3 text-right font-medium">Convidados</th>
-                  <th className="py-2.5 px-3 text-right font-medium">Itens extras</th>
+                  {loyaltyLeaderboardQuarter.some((r) => r.bonusPoints > 0) && (
+                    <th className="py-2.5 px-3 text-right font-medium">Extras</th>
+                  )}
                   <th className="py-2.5 pl-3 text-right font-semibold text-[#f5dc8e]">Total</th>
                 </tr>
               </thead>
@@ -433,9 +503,11 @@ export function RankingDashboardPanel({
                         ({row.guestsBroughtCount})
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-right text-[#ffc069]">
-                      +{row.bonusPoints} pts
-                    </td>
+                    {loyaltyLeaderboardQuarter.some((r) => r.bonusPoints > 0) && (
+                      <td className="py-2.5 px-3 text-right text-[#ffc069]">
+                        +{row.bonusPoints} pts
+                      </td>
+                    )}
                     <td className="py-2.5 pl-3 text-right font-bold text-[#f5dc8e]">
                       {row.totalPoints} pts
                     </td>
@@ -443,6 +515,132 @@ export function RankingDashboardPanel({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+      </section>
+
+      {/* 3b. Couple Points Breakdown Chart (Presence + Confirmed Guests automatically weighted) */}
+      <section
+        aria-labelledby="chart-couple-points-title"
+        data-testid="chart-couple-points"
+        className="rounded-[14px] border border-[#4a3a14] bg-black/90 p-5 sm:p-6"
+      >
+        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2
+              id="chart-couple-points-title"
+              className="font-serif-display text-2xl font-bold text-[#f5dc8e]"
+            >
+              Pontuação dos casais (Presenças e Convidados)
+            </h2>
+            <p className="mt-1 text-xs text-[#c8bfa8] tabular-nums">
+              Contabiliza automaticamente{' '}
+              <strong className="text-[#72e0a1]">
+                +{loyaltyConfig.countGuests !== false ? loyaltyConfig.guestPoints : 0}{' '}
+                {loyaltyConfig.guestPoints === 1 ? 'pt' : 'pts'}
+              </strong>{' '}
+              por cada convidado confirmado como comparecido, conforme os Critérios de Pontuação acima.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 text-xs text-[#c8bfa8]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#d9b24c]" aria-hidden="true" />
+              <span>Presenças (pts)</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#6fd69b]" aria-hidden="true" />
+              <span>Convidados (pts)</span>
+            </span>
+            {loyaltyLeaderboardQuarter.some((r) => r.bonusPoints > 0) && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#ffc069]" aria-hidden="true" />
+                <span>Extras (pts)</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {loyaltyLeaderboardQuarter.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-10 text-center">
+            <Users className="mb-2 h-5 w-5 text-[#8f6f22]" aria-hidden="true" />
+            <p className="text-sm text-[#c8bfa8]">
+              Cadastre os casais do grupo para visualizar o gráfico de pontuação.
+            </p>
+          </div>
+        ) : (
+          <div
+            className="w-full"
+            style={{ height: Math.max(220, loyaltyLeaderboardQuarter.length * 38 + 44) }}
+          >
+            <ResponsiveContainer
+              width="100%"
+              height={Math.max(220, loyaltyLeaderboardQuarter.length * 38 + 44)}
+            >
+              <BarChart
+                data={loyaltyLeaderboardQuarter}
+                layout="vertical"
+                margin={{ top: 4, right: 24, left: 10, bottom: 4 }}
+              >
+                <CartesianGrid
+                  stroke="#4a3a14"
+                  strokeDasharray="3 3"
+                  horizontal={false}
+                  strokeOpacity={0.45}
+                />
+                <XAxis
+                  type="number"
+                  allowDecimals={false}
+                  domain={[0, 'dataMax + 1']}
+                  stroke="#8c846f"
+                  tick={{ fill: '#a89d82', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#4a3a14' }}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="shortName"
+                  width={140}
+                  stroke="#8c846f"
+                  tick={{ fill: '#e9e2d0', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={{ stroke: '#4a3a14' }}
+                />
+                <Tooltip
+                  cursor={{ fill: 'rgba(217, 178, 76, 0.08)' }}
+                  content={<PointsTooltip guestWeight={loyaltyConfig.guestPoints} />}
+                />
+                <Bar
+                  dataKey="presencePoints"
+                  name="Presenças (pts)"
+                  stackId="points"
+                  fill="#d9b24c"
+                  barSize={18}
+                />
+                <Bar
+                  dataKey="guestPoints"
+                  name="Convidados (pts)"
+                  stackId="points"
+                  fill="#6fd69b"
+                  radius={
+                    loyaltyLeaderboardQuarter.some((r) => r.bonusPoints > 0)
+                      ? undefined
+                      : [0, 4, 4, 0]
+                  }
+                  barSize={18}
+                />
+                {loyaltyLeaderboardQuarter.some((r) => r.bonusPoints > 0) && (
+                  <Bar
+                    dataKey="bonusPoints"
+                    name="Extras (pts)"
+                    stackId="points"
+                    fill="#ffc069"
+                    radius={[0, 4, 4, 0]}
+                    barSize={18}
+                  />
+                )}
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         )}
       </section>
@@ -459,10 +657,13 @@ export function RankingDashboardPanel({
               id="chart-studies-title"
               className="font-serif-display text-2xl font-bold text-[#f5dc8e]"
             >
-              Participações nos estudos quinzenais
+              {studyCadence === 'weekly'
+                ? 'Participações nos estudos semanais'
+                : 'Participações nos estudos quinzenais'}
             </h2>
             <p className="mt-1 text-xs text-[#c8bfa8] sm:text-sm">
-              Evolução de casais presentes e convidados em cada sexta-feira de estudo.
+              Evolução de casais presentes e convidados em cada encontro de estudo (
+              {getWeekdayShortLower(studyWeekday)}).
             </p>
           </div>
 
@@ -506,6 +707,8 @@ export function RankingDashboardPanel({
               <CartesianGrid stroke="#4a3a14" strokeDasharray="3 3" strokeOpacity={0.45} />
               <XAxis
                 dataKey="dateLabel"
+                interval={studySeries.length > 26 ? 'preserveStartEnd' : 0}
+                minTickGap={16}
                 stroke="#8c846f"
                 tick={{ fill: '#a89d82', fontSize: 11 }}
                 tickLine={false}
@@ -519,7 +722,10 @@ export function RankingDashboardPanel({
                 tickLine={false}
                 axisLine={{ stroke: '#4a3a14' }}
               />
-              <Tooltip content={<StudyTooltip />} />
+              <Tooltip
+                cursor={{ stroke: '#8f6f22', strokeDasharray: '3 3', fill: 'rgba(217, 178, 76, 0.06)' }}
+                content={<StudyTooltip />}
+              />
               {kpis.activeCouplesCount > 0 && (
                 <ReferenceLine
                   y={Math.round(kpis.activeCouplesCount * 0.8)}
@@ -534,7 +740,7 @@ export function RankingDashboardPanel({
                 fill="#6fd69b"
                 fillOpacity={0.85}
                 radius={[4, 4, 0, 0]}
-                barSize={quarter === 'all' ? 12 : 24}
+                barSize={studySeries.length > 30 ? 7 : quarter === 'all' ? 12 : 24}
               />
               <Area
                 type="monotone"
@@ -616,7 +822,10 @@ export function RankingDashboardPanel({
                   tickLine={false}
                   axisLine={{ stroke: '#4a3a14' }}
                 />
-                <Tooltip content={<QuarterlyTooltip />} />
+                <Tooltip
+                  cursor={{ fill: 'rgba(217, 178, 76, 0.08)' }}
+                  content={<QuarterlyTooltip />}
+                />
                 <Bar
                   dataKey="frequenciaCasais"
                   name="Frequência (%)"
@@ -715,7 +924,10 @@ export function RankingDashboardPanel({
                     tickLine={false}
                     axisLine={{ stroke: '#4a3a14' }}
                   />
-                  <Tooltip content={<CoupleTooltip />} />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(217, 178, 76, 0.08)' }}
+                    content={<CoupleTooltip />}
+                  />
                   <Bar dataKey="taxaGeral" name="Frequência" radius={[0, 4, 4, 0]} barSize={16}>
                     {coupleRanking.map((entry) => (
                       <Cell
@@ -749,27 +961,31 @@ export function AnalyticsView({
   attendance,
   readingProgress,
   loyaltyConfig,
+  studyCadence = 'biweekly',
+  studyWeekday = 5,
+  initialEventId,
+  onClearInitialEventId,
   isAdmin,
   onSwitchMode,
-  onOpenRanking,
   onRequestAdminLogin,
   onSetCouplePresence,
-  onToggleCoupleBonus,
+  onClearCouplePresence,
+  onClearMeetingAttendance,
   onAddMeetingGuest,
+  onToggleMeetingGuestAttended,
   onRemoveMeetingGuest,
   onUpdateEventAttendance,
-  onUpdateLoyaltyConfig,
-  onAddLoyaltyRule,
   onOpenEventWhatsApp,
   onSetIndividualSpousePresence,
-  onOpenCoupleCare,
 }: AnalyticsViewProps) {
-  const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
+  const [focusedEventId, setFocusedEventId] = useState<string | null>(initialEventId ?? null);
 
-  const loyaltyLeaderboardAnnual = useMemo(
-    () => computeLoyaltyLeaderboard(couples, events, attendance, loyaltyConfig, 'all'),
-    [couples, events, attendance, loyaltyConfig]
-  );
+  useEffect(() => {
+    if (initialEventId) {
+      setFocusedEventId(initialEventId);
+      onClearInitialEventId?.();
+    }
+  }, [initialEventId, onClearInitialEventId]);
 
   if (mode === 'chamada') {
     return (
@@ -780,21 +996,17 @@ export function AnalyticsView({
           couples={couples}
           events={events}
           attendance={attendance}
-          loyaltyConfig={loyaltyConfig}
-          loyaltyLeaderboard={loyaltyLeaderboardAnnual}
           isAdmin={isAdmin}
           onRequestAdminLogin={onRequestAdminLogin}
           onSetCouplePresence={onSetCouplePresence}
-          onToggleCoupleBonus={onToggleCoupleBonus}
+          onClearCouplePresence={onClearCouplePresence}
+          onClearMeetingAttendance={onClearMeetingAttendance}
           onAddMeetingGuest={onAddMeetingGuest}
+          onToggleMeetingGuestAttended={onToggleMeetingGuestAttended}
           onRemoveMeetingGuest={onRemoveMeetingGuest}
           onUpdateEventAttendance={onUpdateEventAttendance}
-          onUpdateLoyaltyConfig={onUpdateLoyaltyConfig}
-          onAddLoyaltyRule={onAddLoyaltyRule}
           onOpenEventWhatsApp={onOpenEventWhatsApp}
           onSetIndividualSpousePresence={onSetIndividualSpousePresence}
-          onOpenCoupleCare={onOpenCoupleCare}
-          onOpenCharts={onOpenRanking ?? (() => onSwitchMode('painel'))}
           controlledEventId={focusedEventId}
           onControlledEventIdChange={setFocusedEventId}
         />
@@ -810,6 +1022,8 @@ export function AnalyticsView({
       attendance={attendance}
       readingProgress={readingProgress}
       loyaltyConfig={loyaltyConfig}
+      studyCadence={studyCadence}
+      studyWeekday={studyWeekday}
       isAdmin={isAdmin}
       onRequestAdminLogin={onRequestAdminLogin}
       onOpenAttendanceForEvent={(eventId) => {

@@ -75,7 +75,7 @@ const PRIMARY_ITEMS: NavEntry[] = [
   },
   {
     key: 'chamada',
-    label: 'Presença',
+    label: 'Frequência',
     icon: ClipboardCheck,
     target: { view: 'analytics', presenceTab: 'chamada' },
     isActive: (v) => v === 'analytics',
@@ -89,7 +89,7 @@ const PRIMARY_ITEMS: NavEntry[] = [
   },
   {
     key: 'reading',
-    label: 'Leitura 365',
+    label: 'Leitura 365 dias',
     icon: BookOpen,
     target: { view: 'reading' },
     isActive: (v) => v === 'reading',

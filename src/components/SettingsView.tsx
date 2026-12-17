@@ -1,5 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -9,17 +10,15 @@ import {
   ImagePlus,
   KeyRound,
   Link2,
-  Plus,
   RotateCcw,
   Save,
   ShieldCheck,
   Trash2,
-  Trophy,
   Upload,
   UserPlus,
 } from 'lucide-react';
 import { MONTHS_2027 } from '../data/calendar2027';
-import { AdminSecurityConfig, AppSettings, LoyaltyConfig } from '../types/calendar';
+import { AdminSecurityConfig, AppSettings, StudyCadence } from '../types/calendar';
 import { DEFAULT_ADMIN_PIN, hashAdminPin } from '../utils/adminAuth';
 import {
   MAX_CALENDAR_YEAR,
@@ -27,14 +26,16 @@ import {
   clampCalendarYear,
   getYearOverviewInfo,
 } from '../utils/calendarYearMath';
-import {
-  DEFAULT_LOYALTY_CONFIG,
-  PUNCTUALITY_BONUS_ID,
-  getPunctualityRule,
-  updatePunctualityRule,
-} from '../utils/loyaltyMath';
 import { DEFAULT_MONTH_THEMES } from '../utils/storage';
+import {
+  WEEKDAY_FULL_LABELS,
+  countAnnualStudiesForSchedule,
+  getRecessSummaryForSchedule,
+  getStudyCadenceBadgeLabel,
+  getWeekdayFullLabel,
+} from '../utils/studyScheduleMath';
 import { ConfirmRestoreModal } from './ConfirmRestoreModal';
+import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface PendingRestoreAction {
   title: string;
@@ -47,13 +48,11 @@ interface PendingRestoreAction {
 interface SettingsViewProps {
   settings: AppSettings;
   adminSecurity: AdminSecurityConfig;
-  loyaltyConfig: LoyaltyConfig;
   shareUrl: string;
   onUpdateSettings: (next: AppSettings) => void;
   onChangeCalendarYear: (nextYear: number) => void;
+  onChangeStudySchedule: (cadence: StudyCadence, weekday: number) => void;
   onUpdateAdminSecurity: (next: AdminSecurityConfig) => void;
-  onUpdateLoyaltyConfig: (next: LoyaltyConfig) => void;
-  onAddLoyaltyRule: (input: { label: string; points: number; description?: string }) => void;
   onCopyShareLink: () => void;
   onResetSettings: () => void;
   onResetEvents: () => void;
@@ -101,13 +100,11 @@ function resizeImageToDataUrl(file: File, maxDim = 420): Promise<string> {
 export function SettingsView({
   settings,
   adminSecurity,
-  loyaltyConfig,
   shareUrl,
   onUpdateSettings,
   onChangeCalendarYear,
+  onChangeStudySchedule,
   onUpdateAdminSecurity,
-  onUpdateLoyaltyConfig,
-  onAddLoyaltyRule,
   onCopyShareLink,
   onResetSettings,
   onResetEvents,
@@ -117,6 +114,7 @@ export function SettingsView({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [savedBanner, setSavedBanner] = useState(false);
   const [yearSavedBanner, setYearSavedBanner] = useState<string | null>(null);
+  const [scheduleSavedBanner, setScheduleSavedBanner] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
@@ -148,6 +146,34 @@ export function SettingsView({
     window.setTimeout(() => setYearSavedBanner(null), 3200);
   };
 
+  const activeStudyCadence = settings.studyCadence ?? 'biweekly';
+  const activeStudyWeekday = settings.studyWeekday ?? 5;
+  const biweeklyAnnualCount = countAnnualStudiesForSchedule(
+    activeYear,
+    'biweekly',
+    activeStudyWeekday
+  );
+  const weeklyAnnualCount = countAnnualStudiesForSchedule(
+    activeYear,
+    'weekly',
+    activeStudyWeekday
+  );
+  const activeAnnualStudiesCount =
+    activeStudyCadence === 'weekly' ? weeklyAnnualCount : biweeklyAnnualCount;
+  const recessDates = getRecessSummaryForSchedule(activeYear, activeStudyWeekday);
+
+  const handleSelectStudySchedule = (nextCadence: StudyCadence, nextWeekday: number) => {
+    if (nextCadence === activeStudyCadence && nextWeekday === activeStudyWeekday) return;
+    onChangeStudySchedule(nextCadence, nextWeekday);
+    const nextTotal = countAnnualStudiesForSchedule(activeYear, nextCadence, nextWeekday);
+    setScheduleSavedBanner(
+      `Calendário sincronizado: ${nextTotal} estudos ${
+        nextCadence === 'weekly' ? 'semanais' : 'quinzenais'
+      } (${getWeekdayFullLabel(nextWeekday)}) em ${activeYear}.`
+    );
+    window.setTimeout(() => setScheduleSavedBanner(null), 3600);
+  };
+
   // Share link & admin security controls
   const [copiedLink, setCopiedLink] = useState(false);
   const [newAdminName, setNewAdminName] = useState('');
@@ -157,35 +183,8 @@ export function SettingsView({
   const [confirmPin, setConfirmPin] = useState('');
   const [pinStatus, setPinStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Custom loyalty bonus item controls
-  const [extraRuleLabel, setExtraRuleLabel] = useState('');
-  const [extraRulePts, setExtraRulePts] = useState(1);
-  const [extraRuleError, setExtraRuleError] = useState('');
-
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
-
-  const punctualityRule = getPunctualityRule(loyaltyConfig);
-  const extraBonusItems = loyaltyConfig.bonusItems.filter(
-    (item) =>
-      item.id !== PUNCTUALITY_BONUS_ID && item.label.trim().toLowerCase() !== 'pontualidade'
-  );
-  const countPresence = loyaltyConfig.countPresence !== false;
-  const countPartial = loyaltyConfig.countPartial !== false;
-  const countGuests = loyaltyConfig.countGuests !== false;
-
-  const handleAddExtraRule = (e: FormEvent) => {
-    e.preventDefault();
-    const label = extraRuleLabel.trim();
-    if (label.length < 2) {
-      setExtraRuleError('Informe o nome do critério.');
-      return;
-    }
-    onAddLoyaltyRule({ label, points: extraRulePts });
-    setExtraRuleLabel('');
-    setExtraRulePts(1);
-    setExtraRuleError('');
-  };
 
   const handleCopyLinkClick = () => {
     onCopyShareLink();
@@ -321,7 +320,7 @@ export function SettingsView({
       const text = await file.text();
       setPendingRestore({
         title: 'Deseja restaurar o sistema com este backup?',
-        description: `O arquivo "${file.name}" será aplicado ao sistema, restaurando configurações, calendário, membros, presenças e leitura 365.`,
+        description: `O arquivo "${file.name}" será aplicado ao sistema, restaurando configurações, calendário, membros, frequência e Leitura 365 dias.`,
         warningText:
           'Os dados atualmente salvos neste navegador serão substituídos pelo conteúdo do backup selecionado.',
         confirmLabel: 'Sim, restaurar backup',
@@ -368,23 +367,6 @@ export function SettingsView({
     });
   };
 
-  const handleRequestRestoreLoyaltyWeights = () => {
-    setPendingRestore({
-      title: 'Deseja restaurar os pesos padrão?',
-      description:
-        'Todos os critérios de pontuação (Presença, Parcial, Visitantes, Pontualidade e extras) voltarão aos valores originais do sistema.',
-      warningText:
-        'As alterações e critérios personalizados de pontuação serão substituídos pelos padrões.',
-      confirmLabel: 'Sim, restaurar pesos',
-      onConfirm: () => {
-        onUpdateLoyaltyConfig({
-          ...DEFAULT_LOYALTY_CONFIG,
-          bonusItems: DEFAULT_LOYALTY_CONFIG.bonusItems.map((b) => ({ ...b })),
-        });
-      },
-    });
-  };
-
   const handleRequestRestoreSettings = () => {
     setPendingRestore({
       title: 'Deseja restaurar as configurações do sistema?',
@@ -410,16 +392,56 @@ export function SettingsView({
 
   const isCustomLogo = draft.logoUrl !== '/logo-gp.jpg';
 
+  const readingStartLabel = draft.readingStartDate
+    ? draft.readingStartDate.split('-').reverse().join('/')
+    : '01/01/2027';
+
   return (
     <section
       aria-label="Configurações do aplicativo"
-      className="mx-auto max-w-[1200px] px-4 pb-16 pt-4 sm:px-6"
+      className="mx-auto max-w-[1200px] space-y-5 px-4 pb-16 pt-2 sm:px-6"
     >
+      {/* Top Dashboard Summary */}
+      <TabDashboardSummary
+        ariaLabel="Resumo das configurações do grupo"
+        testId="settings-dashboard-summary"
+        items={[
+          {
+            id: 'set-year',
+            label: 'Ano do calendário',
+            value: activeYear,
+            subtext: settings.groupName,
+            tone: 'gold',
+          },
+          {
+            id: 'set-admins',
+            label: 'Administradores',
+            value: adminSecurity.admins.length,
+            subtext: 'Com acesso protegido por PIN',
+            tone: 'emerald',
+          },
+          {
+            id: 'set-study-cadence',
+            label: 'Ritmo dos estudos',
+            value: getStudyCadenceBadgeLabel(activeStudyCadence, activeStudyWeekday),
+            subtext: `${activeAnnualStudiesCount} estudos em ${activeYear}`,
+            tone: 'amber',
+          },
+          {
+            id: 'set-reading-start',
+            label: 'Início Leitura 365 dias',
+            value: readingStartLabel,
+            subtext: `Horário padrão: ${draft.defaultStudyTime}`,
+            tone: 'neutral',
+          },
+        ]}
+      />
+
       {/* Calendar Year Switcher (Past & Future Years) — Prominent Above-the-Fold Control */}
       <div
         aria-label="Ano do calendário e atualização automática"
         data-testid="settings-calendar-year"
-        className="gp-card mb-6 rounded-2xl border border-[#8f6f22]/75 p-5 sm:p-6"
+        className="gp-card rounded-2xl border border-[#8f6f22]/75 p-5 sm:p-6"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -432,7 +454,7 @@ export function SettingsView({
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
               Altere para anos anteriores ou posteriores. Todos os 12 meses, encontros do GP,
-              cultos na igreja, feriados, Leitura 365 e rodapé são recalculados automaticamente.
+              cultos na igreja, feriados, Leitura 365 dias e rodapé são recalculados automaticamente.
             </p>
           </div>
           <span className="rounded-lg border border-[#4a3a14] bg-black px-3.5 py-1.5 font-serif-display text-2xl font-bold leading-none text-[#f5dc8e] tabular-nums">
@@ -533,326 +555,125 @@ export function SettingsView({
         )}
       </div>
 
-      {/* Scoring & Loyalty Weights Configuration (Presença, Visitantes, Pontualidade & Extras) */}
+      {/* Study Cadence & Weekday Switcher (Quinzenal vs Semanal) */}
       <div
-        aria-label="Pesos da pontuação de fidelidade do GP"
-        data-testid="settings-loyalty-weights"
-        className="gp-card mb-6 rounded-2xl border p-5 sm:p-6"
+        aria-label="Ritmo e dia semanal dos estudos de casais"
+        data-testid="settings-study-schedule"
+        className="gp-card rounded-2xl border border-[#8f6f22]/75 p-5 sm:p-6"
       >
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#261e0c] pb-4">
-          <div>
-            <div className="flex items-center gap-2 text-[#d9b24c]">
-              <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="text-xs font-medium tracking-wide">
-                Fidelidade do GP Aliança
-              </span>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-xs font-medium text-[#d9b24c]">
+              <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Frequência das Reuniões de Estudo</span>
             </div>
             <h2 className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e]">
-              Pesos da Pontuação (Presença, Visitantes e Pontualidade)
+              Ritmo e Dia dos Estudos
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-              Personalize quantos pontos cada critério soma na aba Presença e no Ranking. As alterações
-              são aplicadas imediatamente em todo o sistema.
+              Escolha se o GP se reúne a cada 15 dias ou todas as semanas, e defina o dia da semana.
+              Os temas extras semanais são preenchidos automaticamente sem perder presenças ou
+              eventos personalizados.
             </p>
           </div>
-
-          <button
-            type="button"
-            onClick={handleRequestRestoreLoyaltyWeights}
-            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 py-1.5 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Restaurar pesos padrão</span>
-          </button>
+          <span className="shrink-0 self-start whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs font-semibold text-[#ffc069] tabular-nums">
+            {activeAnnualStudiesCount} estudos em {activeYear}
+          </span>
         </div>
 
-        {/* 4 Core Weight Cards */}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Presença */}
-          <div className="rounded-xl border border-[#2f2510] bg-black/80 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="settings-weight-presence-toggle"
-                className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#f5efe0]"
-              >
-                <input
-                  id="settings-weight-presence-toggle"
-                  type="checkbox"
-                  checked={countPresence}
-                  onChange={(e) =>
-                    onUpdateLoyaltyConfig({
-                      ...loyaltyConfig,
-                      countPresence: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 accent-[#d9b24c]"
-                />
-                <span>Presença</span>
-              </label>
-              <span className="text-[11px] text-[#a69d88]">Por encontro</span>
-            </div>
-            <div className="mt-2.5 flex items-center gap-2">
-              <label htmlFor="settings-weight-presence" className="sr-only">
-                Peso de presença em pontos
-              </label>
-              <input
-                id="settings-weight-presence"
-                type="number"
-                min={0}
-                max={20}
-                disabled={!countPresence}
-                value={loyaltyConfig.presencePoints}
-                onChange={(e) =>
-                  onUpdateLoyaltyConfig({
-                    ...loyaltyConfig,
-                    presencePoints: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
-                  })
-                }
-                className="min-h-[38px] w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none disabled:opacity-40"
-              />
-              <span className="shrink-0 text-xs text-[#c8bfa8]">pts</span>
-            </div>
-          </div>
-
-          {/* Presença Parcial */}
-          <div className="rounded-xl border border-[#2f2510] bg-black/80 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="settings-weight-partial-toggle"
-                className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#f5efe0]"
-              >
-                <input
-                  id="settings-weight-partial-toggle"
-                  type="checkbox"
-                  checked={countPartial}
-                  onChange={(e) =>
-                    onUpdateLoyaltyConfig({
-                      ...loyaltyConfig,
-                      countPartial: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 accent-[#d9b24c]"
-                />
-                <span>Parcial</span>
-              </label>
-              <span className="text-[11px] text-[#a69d88]">Justificada</span>
-            </div>
-            <div className="mt-2.5 flex items-center gap-2">
-              <label htmlFor="settings-weight-partial" className="sr-only">
-                Peso de presença parcial em pontos
-              </label>
-              <input
-                id="settings-weight-partial"
-                type="number"
-                min={0}
-                max={20}
-                disabled={!countPartial}
-                value={loyaltyConfig.partialPresencePoints}
-                onChange={(e) =>
-                  onUpdateLoyaltyConfig({
-                    ...loyaltyConfig,
-                    partialPresencePoints: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
-                  })
-                }
-                className="min-h-[38px] w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none disabled:opacity-40"
-              />
-              <span className="shrink-0 text-xs text-[#c8bfa8]">pts</span>
-            </div>
-          </div>
-
-          {/* Visitantes / Convidados */}
-          <div className="rounded-xl border border-[#2f2510] bg-black/80 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="settings-weight-guests-toggle"
-                className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#f5efe0]"
-              >
-                <input
-                  id="settings-weight-guests-toggle"
-                  type="checkbox"
-                  checked={countGuests}
-                  onChange={(e) =>
-                    onUpdateLoyaltyConfig({
-                      ...loyaltyConfig,
-                      countGuests: e.target.checked,
-                    })
-                  }
-                  className="h-4 w-4 accent-[#d9b24c]"
-                />
-                <span>Visitantes</span>
-              </label>
-              <span className="text-[11px] text-[#a69d88]">Por convidado</span>
-            </div>
-            <div className="mt-2.5 flex items-center gap-2">
-              <label htmlFor="settings-weight-guests" className="sr-only">
-                Peso de visitantes em pontos
-              </label>
-              <input
-                id="settings-weight-guests"
-                type="number"
-                min={0}
-                max={20}
-                disabled={!countGuests}
-                value={loyaltyConfig.guestPoints}
-                onChange={(e) =>
-                  onUpdateLoyaltyConfig({
-                    ...loyaltyConfig,
-                    guestPoints: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
-                  })
-                }
-                className="min-h-[38px] w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none disabled:opacity-40"
-              />
-              <span className="shrink-0 text-xs text-[#c8bfa8]">pts</span>
-            </div>
-          </div>
-
-          {/* Pontualidade */}
-          <div className="rounded-xl border border-[#2f2510] bg-black/80 p-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <label
-                htmlFor="settings-weight-punctuality-toggle"
-                className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#f5efe0]"
-              >
-                <input
-                  id="settings-weight-punctuality-toggle"
-                  type="checkbox"
-                  checked={punctualityRule.active}
-                  onChange={(e) =>
-                    onUpdateLoyaltyConfig(
-                      updatePunctualityRule(loyaltyConfig, { active: e.target.checked })
-                    )
-                  }
-                  className="h-4 w-4 accent-[#d9b24c]"
-                />
-                <span>Pontualidade</span>
-              </label>
-              <span className="text-[11px] text-[#a69d88]">No horário</span>
-            </div>
-            <div className="mt-2.5 flex items-center gap-2">
-              <label htmlFor="settings-weight-punctuality" className="sr-only">
-                Peso de pontualidade em pontos
-              </label>
-              <input
-                id="settings-weight-punctuality"
-                type="number"
-                min={0}
-                max={20}
-                disabled={!punctualityRule.active}
-                value={punctualityRule.points}
-                onChange={(e) =>
-                  onUpdateLoyaltyConfig(
-                    updatePunctualityRule(loyaltyConfig, {
-                      points: Math.max(0, Math.min(20, Number(e.target.value) || 0)),
-                    })
-                  )
-                }
-                className="min-h-[38px] w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none disabled:opacity-40"
-              />
-              <span className="shrink-0 text-xs text-[#c8bfa8]">pts</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Extra Bonus Items + Quick Add */}
-        <div className="mt-4 flex flex-col gap-3 border-t border-[#261e0c] pt-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-[#c8bfa8]">Critérios extras:</span>
-            {extraBonusItems.map((item) => (
-              <div
-                key={item.id}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#2f2510] bg-black px-2.5 py-1.5 text-xs"
-              >
-                <input
-                  type="checkbox"
-                  aria-label={`Ativar critério ${item.label}`}
-                  checked={item.active}
-                  onChange={() =>
-                    onUpdateLoyaltyConfig({
-                      ...loyaltyConfig,
-                      bonusItems: loyaltyConfig.bonusItems.map((b) =>
-                        b.id === item.id ? { ...b, active: !b.active } : b
-                      ),
-                    })
-                  }
-                  className="h-3.5 w-3.5 accent-[#d9b24c]"
-                />
-                <span className={item.active ? 'text-[#f5efe0]' : 'text-[#a69d88] line-through'}>
-                  {item.label}
-                </span>
-                <input
-                  type="number"
-                  aria-label={`Pontos de ${item.label}`}
-                  min={0}
-                  max={20}
-                  value={item.points}
-                  onChange={(e) =>
-                    onUpdateLoyaltyConfig({
-                      ...loyaltyConfig,
-                      bonusItems: loyaltyConfig.bonusItems.map((b) =>
-                        b.id === item.id
-                          ? { ...b, points: Math.max(0, Math.min(20, Number(e.target.value) || 0)) }
-                          : b
-                      ),
-                    })
-                  }
-                  className="h-6 w-11 rounded border border-[#3a2d10] bg-black px-1 text-right text-xs font-semibold text-[#ffc069] tabular-nums focus:border-[#d9b24c] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateLoyaltyConfig({
-                      ...loyaltyConfig,
-                      bonusItems: loyaltyConfig.bonusItems.filter((b) => b.id !== item.id),
-                    })
-                  }
-                  aria-label={`Remover critério ${item.label}`}
-                  className="text-[#a69d88] hover:text-[#ffc069]"
-                >
-                  <Trash2 className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <form onSubmit={handleAddExtraRule} className="flex shrink-0 items-center gap-1.5">
-            <label htmlFor="settings-new-bonus-label" className="sr-only">
-              Novo critério de pontuação
-            </label>
-            <input
-              id="settings-new-bonus-label"
-              type="text"
-              value={extraRuleLabel}
-              onChange={(e) => {
-                setExtraRuleLabel(e.target.value);
-                if (extraRuleError) setExtraRuleError('');
-              }}
-              placeholder="Novo critério (ex: Louvor)"
-              className="h-9 w-44 rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
-            />
-            <label htmlFor="settings-new-bonus-pts" className="sr-only">
-              Pontos do novo critério
-            </label>
-            <input
-              id="settings-new-bonus-pts"
-              type="number"
-              min={1}
-              max={20}
-              value={extraRulePts}
-              onChange={(e) => setExtraRulePts(Math.max(1, Number(e.target.value) || 1))}
-              className="h-9 w-14 rounded-lg border border-[#3a2d10] bg-black px-2 text-right text-xs text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none"
-            />
+        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-12">
+          {/* Cadence Option Cards */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:col-span-8">
             <button
-              type="submit"
-              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#d9b24c] px-3 text-xs font-semibold text-black hover:bg-[#f2d98c]"
+              type="button"
+              data-testid="study-cadence-biweekly"
+              aria-pressed={activeStudyCadence === 'biweekly'}
+              onClick={() => handleSelectStudySchedule('biweekly', activeStudyWeekday)}
+              className={`rounded-xl border p-3.5 text-left transition-colors ${
+                activeStudyCadence === 'biweekly'
+                  ? 'border-[#d9b24c] bg-[#d9b24c]/12'
+                  : 'border-[#3a2d10] bg-black/75 hover:border-[#8f6f22]'
+              }`}
             >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Adicionar</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-[#f5dc8e]">
+                  Quinzenal (15 em 15 dias)
+                </span>
+                <span className="text-xs font-semibold text-[#ffc069] tabular-nums">
+                  {biweeklyAnnualCount}/ano
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-[#c8bfa8]">
+                2 estudos por mês com intervalo quinzenal, mantendo sábados livres para
+                confraternizações.
+              </p>
             </button>
-          </form>
+
+            <button
+              type="button"
+              data-testid="study-cadence-weekly"
+              aria-pressed={activeStudyCadence === 'weekly'}
+              onClick={() => handleSelectStudySchedule('weekly', activeStudyWeekday)}
+              className={`rounded-xl border p-3.5 text-left transition-colors ${
+                activeStudyCadence === 'weekly'
+                  ? 'border-[#d9b24c] bg-[#d9b24c]/12'
+                  : 'border-[#3a2d10] bg-black/75 hover:border-[#8f6f22]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-[#f5dc8e]">
+                  Semanal (toda semana)
+                </span>
+                <span className="text-xs font-semibold text-[#72e0a1] tabular-nums">
+                  {weeklyAnnualCount}/ano
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-[#c8bfa8]">
+                Estudo bíblico todas as semanas com temas e versículos exclusivos para cada encontro
+                do mês.
+              </p>
+            </button>
+          </div>
+
+          {/* Weekday Selector */}
+          <div className="flex flex-col justify-between rounded-xl border border-[#3a2d10] bg-black/75 p-3.5 md:col-span-4">
+            <div>
+              <label
+                htmlFor="setting-study-weekday"
+                className="block text-xs font-medium text-[#d9b24c]"
+              >
+                Dia fixo dos estudos
+              </label>
+              <select
+                id="setting-study-weekday"
+                value={activeStudyWeekday}
+                onChange={(e) =>
+                  handleSelectStudySchedule(activeStudyCadence, Number(e.target.value))
+                }
+                className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#8f6f22] bg-black px-3 py-2 text-sm font-semibold text-[#f5dc8e] focus:border-[#d9b24c] focus:outline-none"
+              >
+                {WEEKDAY_FULL_LABELS.map((dayLabel, idx) => (
+                  <option key={dayLabel} value={idx}>
+                    {dayLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="mt-2 text-[11px] leading-snug text-[#a69d88]">
+              {recessDates.length > 0
+                ? `Recessos pulados em ${activeYear}: ${recessDates.join(', ')}.`
+                : `Nenhum feriado de recesso cai em ${getWeekdayFullLabel(activeStudyWeekday)} em ${activeYear}.`}
+            </p>
+          </div>
         </div>
-        {extraRuleError && (
-          <p role="alert" className="mt-1.5 text-xs text-[#ffc069]">
-            {extraRuleError}
+
+        {scheduleSavedBanner && (
+          <p
+            role="status"
+            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#72e0a1]"
+          >
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{scheduleSavedBanner}</span>
           </p>
         )}
       </div>
@@ -871,7 +692,7 @@ export function SettingsView({
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
             Compartilhe este link no WhatsApp do grupo. Quem abrir visualiza o calendário,
-            agenda, painel de fidelidade, leitura 365 e impressão — sem acesso às Configurações
+            agenda, frequência, Leitura 365 dias e impressão — sem acesso às Configurações
             ou ao cadastro privado.
           </p>
 
@@ -1287,7 +1108,7 @@ export function SettingsView({
                   htmlFor="setting-reading-start"
                   className="mb-1.5 block text-xs font-medium text-[#d9b24c]"
                 >
-                  Data de início da Leitura 365
+                  Data de início da Leitura 365 dias
                 </label>
                 <input
                   id="setting-reading-start"

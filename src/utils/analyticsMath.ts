@@ -6,6 +6,7 @@ import {
   CalendarEvent,
   EventCategory,
   GroupCouple,
+  MeetingGuest,
   ReadingProgressState,
 } from '../types/calendar';
 import { pad2, parseIsoDate } from './calendarMath';
@@ -106,6 +107,18 @@ function countValidPresent(record: AttendanceRecord, activeIds: Set<string>): nu
   return count;
 }
 
+export function isGuestConfirmedPresent(guest: MeetingGuest): boolean {
+  return guest.attended === true;
+}
+
+export function countConfirmedGuests(record: AttendanceRecord | undefined): number {
+  if (!record) return 0;
+  if (record.guests && record.guests.length > 0) {
+    return record.guests.filter(isGuestConfirmedPresent).length;
+  }
+  return Math.max(0, record.visitorsCount || 0);
+}
+
 export function computeOverviewKpis(
   couples: GroupCouple[],
   events: CalendarEvent[],
@@ -128,7 +141,7 @@ export function computeOverviewKpis(
   for (const evt of completedEvents) {
     const rec = getSafeRecord(attendance, evt.id);
     totalPresentAll += countValidPresent(rec, activeIds);
-    totalVisitors += Math.max(0, rec.visitorsCount || 0);
+    totalVisitors += countConfirmedGuests(rec);
   }
 
   let totalPresentStudies = 0;
@@ -221,7 +234,7 @@ export function computeQuarterlyProgressSeries(
     const studyPresent = sumPresent(qStudies);
     const socialPresent = sumPresent(qSocial);
     const visitantes = completed.reduce(
-      (acc, evt) => acc + Math.max(0, getSafeRecord(attendance, evt.id).visitorsCount || 0),
+      (acc, evt) => acc + countConfirmedGuests(getSafeRecord(attendance, evt.id)),
       0
     );
 
@@ -292,7 +305,7 @@ export function computeBiweeklyStudySeries(
     const monthMeta = parsed ? MONTHS_2027.find((m) => m.month === parsed.month) : undefined;
     const rec = getSafeRecord(attendance, evt.id);
     const casaisPresentes = rec.completed ? countValidPresent(rec, activeIds) : 0;
-    const visitantes = rec.completed ? Math.max(0, rec.visitorsCount || 0) : 0;
+    const visitantes = rec.completed ? countConfirmedGuests(rec) : 0;
     const taxaPresenca =
       rec.completed && activeCount > 0 ? Math.round((casaisPresentes / activeCount) * 100) : 0;
 

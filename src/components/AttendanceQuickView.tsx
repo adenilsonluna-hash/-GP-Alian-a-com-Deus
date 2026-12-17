@@ -1,24 +1,20 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
-  Clock,
   FastForward,
-  HeartHandshake,
-  LayoutGrid,
   Lock,
   MapPin,
   Minus,
   Plus,
   RotateCcw,
   Search,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
+  UserCheck,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -28,18 +24,15 @@ import {
   EventCategory,
   GroupCouple,
   IndividualSpousePresence,
-  LoyaltyConfig,
   MeetingGuest,
   PresenceStatus,
 } from '../types/calendar';
 import { formatShortDate, parseIsoDate } from '../utils/calendarMath';
 import {
-  CoupleLoyaltySummary,
-  computeMeetingPointsForCouple,
-  formatCoupleBirthdaysShort,
+  countConfirmedGuests,
   getCoupleFirstNames,
-  getCouplePresenceStatus,
-  getPunctualityRule,
+  getExplicitCouplePresenceStatus,
+  isGuestConfirmedPresent,
 } from '../utils/loyaltyMath';
 import {
   buildMonthlyMeetingGroups,
@@ -48,18 +41,14 @@ import {
   formatMeetingSelectOption,
   stepMeetingEventId,
 } from '../utils/meetingPickerMath';
+import {
+  getCoupleSpouseCodes,
+  getDisplayRegistrationCode,
+  sortCouplesByRegistrationCode,
+} from '../utils/memberCode';
 import { getCoupleSpouseFirstNames } from '../utils/nameFormat';
-import {
-  PresenceStatusFilter,
-  filterCouplesForAttendance,
-} from '../utils/presenceMatrixMath';
-import {
-  MonthlyPresenceMatrix,
-  PresenceFrequencyReport,
-} from './PresenceMatrixAndReport';
-import { PresenceScoringPanel } from './PresenceScoringPanel';
-
-type PresenceSubView = 'meeting' | 'matrix' | 'report';
+import { PresenceStatusFilter } from '../utils/presenceMatrixMath';
+import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface AttendanceQuickViewProps {
   calendarYear: number;
@@ -67,8 +56,6 @@ interface AttendanceQuickViewProps {
   couples: GroupCouple[];
   events: CalendarEvent[];
   attendance: AttendanceMap;
-  loyaltyConfig: LoyaltyConfig;
-  loyaltyLeaderboard: CoupleLoyaltySummary[];
   isAdmin: boolean;
   onRequestAdminLogin: () => void;
   onSetCouplePresence: (
@@ -77,26 +64,30 @@ interface AttendanceQuickViewProps {
     status: PresenceStatus,
     partialNote?: string
   ) => void;
-  onToggleCoupleBonus: (eventId: string, coupleId: string, bonusItemId: string) => void;
+  onClearCouplePresence?: (eventId: string, coupleId: string) => void;
+  onClearMeetingAttendance?: (eventId: string) => void;
   onAddMeetingGuest: (eventId: string, guest: Omit<MeetingGuest, 'id'>) => void;
+  onToggleMeetingGuestAttended: (eventId: string, guestId: string) => void;
   onRemoveMeetingGuest: (eventId: string, guestId: string) => void;
   onUpdateEventAttendance: (
     eventId: string,
     patch: { visitorsCount?: number; completed?: boolean; presentCoupleIds?: string[] }
   ) => void;
-  onUpdateLoyaltyConfig: (next: LoyaltyConfig) => void;
-  onAddLoyaltyRule: (input: { label: string; points: number; description?: string }) => void;
   onOpenEventWhatsApp: (event: CalendarEvent) => void;
   onSetIndividualSpousePresence?: (
     eventId: string,
     coupleId: string,
     patch: IndividualSpousePresence
   ) => void;
-  onOpenCoupleCare?: (coupleId: string) => void;
-  onOpenCharts?: () => void;
   controlledEventId?: string | null;
   onControlledEventIdChange?: (eventId: string) => void;
 }
+
+const CATEGORY_TEXT: Record<EventCategory, string> = {
+  study: 'Estudo',
+  fellowship: 'Confraternização',
+  birthday: 'Aniversariantes',
+};
 
 export function AttendanceQuickView({
   calendarYear,
@@ -104,21 +95,17 @@ export function AttendanceQuickView({
   couples,
   events,
   attendance,
-  loyaltyConfig,
-  loyaltyLeaderboard,
   isAdmin,
   onRequestAdminLogin,
   onSetCouplePresence,
-  onToggleCoupleBonus,
+  onClearCouplePresence,
+  onClearMeetingAttendance,
   onAddMeetingGuest,
+  onToggleMeetingGuestAttended,
   onRemoveMeetingGuest,
   onUpdateEventAttendance,
-  onUpdateLoyaltyConfig,
-  onAddLoyaltyRule,
   onOpenEventWhatsApp,
   onSetIndividualSpousePresence,
-  onOpenCoupleCare,
-  onOpenCharts,
   controlledEventId,
   onControlledEventIdChange,
 }: AttendanceQuickViewProps) {
@@ -136,330 +123,518 @@ export function AttendanceQuickView({
     onControlledEventIdChange?.(id);
   };
 
-  const [subView, setSubView] = useState<PresenceSubView>('meeting');
   const [coupleQuery, setCoupleQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<PresenceStatusFilter>('all');
-  const [expandedExtraCoupleId, setExpandedExtraCoupleId] = useState<string | null>(null);
-  const [configOpen, setConfigOpen] = useState(false);
-  const [guestsDrawerOpen, setGuestsDrawerOpen] = useState(false);
-  const [reportPeriod, setReportPeriod] = useState<'all' | 'month' | 1 | 2 | 3 | 4>('all');
-
-  // Per-row quick guest state
+  const [guestRowCoupleId, setGuestRowCoupleId] = useState<string | null>(null);
   const [rowGuestName, setRowGuestName] = useState('');
   const [rowGuestGroup, setRowGuestGroup] = useState(groupName);
   const [rowGuestError, setRowGuestError] = useState('');
 
-  // Inline quick guest bar state (only shown when user clicks "Convidados")
-  const [guestName, setGuestName] = useState('');
-  const [guestCoupleId, setGuestCoupleId] = useState('');
-  const [guestGroup, setGuestGroup] = useState(groupName);
-  const [guestError, setGuestError] = useState('');
+  // Optional unlinked guest form (guests who arrived without a specific host couple)
+  const [showUnlinkedGuestForm, setShowUnlinkedGuestForm] = useState(false);
+  const [unlinkedGuestName, setUnlinkedGuestName] = useState('');
+  const [unlinkedGuestGroup, setUnlinkedGuestGroup] = useState(groupName);
+  const [unlinkedGuestError, setUnlinkedGuestError] = useState('');
 
   const effectiveSelectedEventId = useMemo(() => {
     if (sortedEvents.some((e) => e.id === selectedEventId)) return selectedEventId;
     return sortedEvents[0]?.id ?? '';
   }, [sortedEvents, selectedEventId]);
 
-  const selectedEventIndex = useMemo(
-    () => sortedEvents.findIndex((e) => e.id === effectiveSelectedEventId),
+  const selectedEvent = useMemo(
+    () => sortedEvents.find((e) => e.id === effectiveSelectedEventId) ?? sortedEvents[0] ?? null,
     [sortedEvents, effectiveSelectedEventId]
   );
 
-  const selectedEvent = selectedEventIndex >= 0 ? sortedEvents[selectedEventIndex] : null;
-  const selectedEventMonth = useMemo(() => {
-    if (!selectedEvent) return 1;
-    return parseIsoDate(selectedEvent.date)?.month ?? 1;
-  }, [selectedEvent]);
-
-  const [viewedMonth, setViewedMonth] = useState<number>(selectedEventMonth);
-
-  useEffect(() => {
-    setViewedMonth(selectedEventMonth);
-  }, [selectedEventMonth]);
-
-  const activeCouples = useMemo(() => couples.filter((c) => c.active), [couples]);
+  const activeCouples = useMemo(
+    () => sortCouplesByRegistrationCode(couples.filter((c) => c.active)),
+    [couples]
+  );
 
   const monthlyGroups = useMemo(
     () => buildMonthlyMeetingGroups(sortedEvents, attendance, activeCouples),
     [sortedEvents, attendance, activeCouples]
   );
 
-  const activeMonthGroup = useMemo(
-    () => monthlyGroups.find((g) => g.meta.month === viewedMonth) ?? monthlyGroups[0],
-    [monthlyGroups, viewedMonth]
+  const activeMonthNum = useMemo(() => {
+    if (selectedEvent) return parseIsoDate(selectedEvent.date)?.month ?? 1;
+    return monthlyGroups[0]?.meta.month ?? 1;
+  }, [selectedEvent, monthlyGroups]);
+
+  const currentMonthGroup = useMemo(
+    () => monthlyGroups.find((g) => g.meta.month === activeMonthNum) ?? monthlyGroups[0] ?? null,
+    [monthlyGroups, activeMonthNum]
   );
 
-  const monthEvents = useMemo(
-    () => activeMonthGroup.items.map((item) => item.event),
-    [activeMonthGroup]
+  const handleSelectMonth = (monthNum: number) => {
+    const group = monthlyGroups.find((g) => g.meta.month === monthNum);
+    if (!group || group.items.length === 0) return;
+    const firstPending = group.items.find((item) => !item.stats.completed);
+    setSelectedEventId((firstPending ?? group.items[0]).event.id);
+  };
+
+  const selectedEventIndex = useMemo(
+    () => sortedEvents.findIndex((e) => e.id === selectedEvent?.id),
+    [sortedEvents, selectedEvent?.id]
   );
 
-  const completedTotal = useMemo(
+  const completedCount = useMemo(
     () => countCompletedEvents(sortedEvents, attendance),
     [sortedEvents, attendance]
   );
 
   const nextPendingEventId = useMemo(
-    () => findNextPendingEventId(sortedEvents, attendance, effectiveSelectedEventId),
-    [sortedEvents, attendance, effectiveSelectedEventId]
+    () => findNextPendingEventId(sortedEvents, attendance, selectedEvent?.id),
+    [sortedEvents, attendance, selectedEvent?.id]
   );
 
-  const prevEventId = useMemo(
-    () => (selectedEvent ? stepMeetingEventId(sortedEvents, selectedEvent.id, -1) : null),
-    [sortedEvents, selectedEvent]
+  const record = selectedEvent ? attendance[selectedEvent.id] : undefined;
+  const structuredGuests = useMemo(() => record?.guests ?? [], [record?.guests]);
+  const confirmedGuestsCount = useMemo(() => countConfirmedGuests(record), [record]);
+  const pendingGuestsCount = useMemo(
+    () => structuredGuests.filter((g) => !isGuestConfirmedPresent(g)).length,
+    [structuredGuests]
+  );
+  const isCompleted = Boolean(record?.completed);
+
+  useEffect(() => {
+    setGuestRowCoupleId(null);
+    setRowGuestName('');
+    setRowGuestError('');
+    setShowUnlinkedGuestForm(false);
+    setUnlinkedGuestName('');
+    setUnlinkedGuestError('');
+  }, [selectedEvent?.id]);
+
+  // Pre-group guests by bringing couple ID for instant row lookup
+  const guestsByCoupleId = useMemo(() => {
+    const map = new Map<string, MeetingGuest[]>();
+    for (const g of structuredGuests) {
+      if (!g.broughtByCoupleId) continue;
+      const list = map.get(g.broughtByCoupleId) ?? [];
+      list.push(g);
+      map.set(g.broughtByCoupleId, list);
+    }
+    return map;
+  }, [structuredGuests]);
+
+  const activeCoupleIds = useMemo(() => new Set(activeCouples.map((c) => c.id)), [activeCouples]);
+
+  const couplesWithGuestsCount = useMemo(() => {
+    let count = 0;
+    for (const coupleId of guestsByCoupleId.keys()) {
+      if (activeCoupleIds.has(coupleId)) count++;
+    }
+    return count;
+  }, [guestsByCoupleId, activeCoupleIds]);
+
+  const unlinkedGuests = useMemo(
+    () => structuredGuests.filter((g) => !g.broughtByCoupleId),
+    [structuredGuests]
+  );
+  const unlinkedConfirmedCount = useMemo(
+    () => unlinkedGuests.filter(isGuestConfirmedPresent).length,
+    [unlinkedGuests]
   );
 
-  const nextEventId = useMemo(
-    () => (selectedEvent ? stepMeetingEventId(sortedEvents, selectedEvent.id, 1) : null),
-    [sortedEvents, selectedEvent]
-  );
+  const meetingCounts = useMemo(() => {
+    let present = 0;
+    let partial = 0;
+    let absent = 0;
+    let unmarked = 0;
+    for (const c of activeCouples) {
+      const st = getExplicitCouplePresenceStatus(record, c.id);
+      if (st === 'present') present++;
+      else if (st === 'partial') partial++;
+      else if (st === 'absent') absent++;
+      else unmarked++;
+    }
+    const filled = present + partial + absent;
+    const filledPct =
+      activeCouples.length > 0 ? Math.round((filled / activeCouples.length) * 100) : 0;
+    const presencePct =
+      activeCouples.length > 0 ? Math.round((present / activeCouples.length) * 100) : 0;
+    return {
+      present,
+      partial,
+      attending: present + partial,
+      absent,
+      unmarked,
+      filled,
+      filledPct,
+      presencePct,
+    };
+  }, [activeCouples, record]);
 
-  const punctualityRule = useMemo(
-    () => getPunctualityRule(loyaltyConfig),
-    [loyaltyConfig]
-  );
+  const filteredCouples = useMemo(() => {
+    const q = coupleQuery.trim().toLowerCase();
+    return activeCouples.filter((c, idx) => {
+      const st = getExplicitCouplePresenceStatus(record, c.id);
+      const coupleGuests = guestsByCoupleId.get(c.id) ?? [];
+      if (statusFilter === 'pending' && st !== null) return false;
+      if (statusFilter === 'present' && st !== 'present') return false;
+      if (statusFilter === 'absent' && st !== 'absent') return false;
+      if (statusFilter === 'partial' && st !== 'partial') return false;
+      if (statusFilter === 'guests' && coupleGuests.length === 0) return false;
+      if (!q) return true;
+      const { spouse1Code, spouse2Code } = getCoupleSpouseCodes(c);
+      const code = getDisplayRegistrationCode(spouse1Code || c.registrationCode, idx * 2 + 1);
+      const hay = [
+        code,
+        spouse2Code,
+        c.names,
+        c.spouse1?.name,
+        c.spouse2?.name,
+        ...coupleGuests.map((g) => g.name),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [activeCouples, record, statusFilter, coupleQuery, guestsByCoupleId]);
 
-  const activeBonusItems = useMemo(
-    () => loyaltyConfig.bonusItems.filter((item) => item.active),
-    [loyaltyConfig.bonusItems]
-  );
-
-  const currentRecord = useMemo(() => {
-    if (!selectedEvent) return null;
+  if (!isAdmin) {
     return (
-      attendance[selectedEvent.id] ?? {
-        eventId: selectedEvent.id,
+      <div className="mx-auto max-w-lg py-12 text-center">
+        <div className="rounded-[14px] border border-[#4a3a14] bg-black p-8">
+          <Lock className="mx-auto h-7 w-7 text-[#d9b24c]" aria-hidden="true" />
+          <h2 className="font-serif-display mt-3 text-2xl font-bold text-[#f5dc8e]">
+            Frequência restrita aos administradores
+          </h2>
+          <p className="mt-2 text-sm text-[#c8bfa8]">
+            Entre com a senha administrativa para registrar presenças, faltas e convidados de cada
+            encontro do grupo.
+          </p>
+          <button
+            type="button"
+            onClick={onRequestAdminLogin}
+            className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
+          >
+            <Lock className="h-4 w-4" aria-hidden="true" />
+            <span>Entrar como administrador</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!selectedEvent) {
+    return (
+      <div className="rounded-[14px] border border-[#4a3a14] bg-black p-8 text-center">
+        <p className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
+          Nenhum encontro programado
+        </p>
+        <p className="mt-2 text-sm text-[#c8bfa8]">
+          Cadastre encontros no calendário para registrar a frequência dos casais.
+        </p>
+      </div>
+    );
+  }
+
+  const handleMarkAllPresent = () => {
+    onUpdateEventAttendance(selectedEvent.id, {
+      presentCoupleIds: activeCouples.map((c) => c.id),
+      completed: true,
+    });
+  };
+
+  const handleClearMeeting = () => {
+    if (onClearMeetingAttendance) {
+      onClearMeetingAttendance(selectedEvent.id);
+    } else {
+      onUpdateEventAttendance(selectedEvent.id, {
         presentCoupleIds: [],
-        coupleStatuses: {},
-        partialNotes: {},
-        bonusAwards: {},
-        guests: [],
         visitorsCount: 0,
         completed: false,
-      }
-    );
-  }, [attendance, selectedEvent]);
+      });
+    }
+  };
 
-  const filteredCouples = useMemo(
-    () =>
-      filterCouplesForAttendance(activeCouples, currentRecord, statusFilter, coupleQuery),
-    [activeCouples, currentRecord, statusFilter, coupleQuery]
-  );
+  const handleToggleStatus = (
+    coupleId: string,
+    targetStatus: PresenceStatus,
+    currentStatus: PresenceStatus | null,
+    partialNote?: string
+  ) => {
+    if (currentStatus === targetStatus && onClearCouplePresence) {
+      onClearCouplePresence(selectedEvent.id, coupleId);
+      return;
+    }
+    onSetCouplePresence(selectedEvent.id, coupleId, targetStatus, partialNote);
+  };
 
-  const coupleNameById = useMemo(
-    () => new Map(couples.map((c) => [c.id, getCoupleFirstNames(c)])),
-    [couples]
-  );
+  const handleStepMeeting = (delta: -1 | 1) => {
+    const nextId = stepMeetingEventId(sortedEvents, selectedEvent.id, delta);
+    if (nextId) setSelectedEventId(nextId);
+  };
 
-  const bonusLabelById = useMemo(
-    () => new Map(loyaltyConfig.bonusItems.map((b) => [b.id, b])),
-    [loyaltyConfig.bonusItems]
-  );
-
-  const handleRowGuestSubmit = (e: FormEvent, coupleId: string) => {
+  const handleAddRowGuest = (e: FormEvent, coupleId: string) => {
     e.preventDefault();
-    if (!selectedEvent) return;
-    const trimmed = rowGuestName.trim();
-    if (trimmed.length < 2) {
+    const cleaned = rowGuestName.trim();
+    if (cleaned.length < 2) {
       setRowGuestError('Informe o nome do convidado.');
       return;
     }
     onAddMeetingGuest(selectedEvent.id, {
-      name: trimmed,
+      name: cleaned,
       broughtByCoupleId: coupleId,
       broughtByGroup: rowGuestGroup.trim() || groupName,
+      attended: false,
     });
     setRowGuestName('');
+    setRowGuestGroup(groupName);
     setRowGuestError('');
   };
 
-  const handleGuestSubmit = (e: FormEvent) => {
+  const handleAddUnlinkedGuest = (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedEvent) return;
-    const trimmedName = guestName.trim();
-    if (trimmedName.length < 2) {
-      setGuestError('Informe o nome do convidado.');
+    const cleaned = unlinkedGuestName.trim();
+    if (cleaned.length < 2) {
+      setUnlinkedGuestError('Informe o nome do convidado.');
       return;
     }
     onAddMeetingGuest(selectedEvent.id, {
-      name: trimmedName,
-      broughtByCoupleId: guestCoupleId || undefined,
-      broughtByGroup: guestGroup.trim() || groupName,
+      name: cleaned,
+      broughtByGroup: unlinkedGuestGroup.trim() || groupName,
+      attended: false,
     });
-    setGuestName('');
-    setGuestError('');
+    setUnlinkedGuestName('');
+    setUnlinkedGuestGroup(groupName);
+    setUnlinkedGuestError('');
+    setShowUnlinkedGuestForm(false);
   };
 
-  if (!isAdmin) {
-    return (
-      <section className="gp-card rounded-2xl border px-6 py-12 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#d9b24c]/50 bg-black text-[#d9b24c]">
-          <Lock className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <h2 className="font-serif-display mt-3 text-2xl font-bold text-[#f5dc8e]">
-          Presença restrita aos administradores
-        </h2>
-        <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[#c8bfa8]">
-          Entre com a senha administrativa para registrar presenças, gerenciar convidados e
-          acompanhar a frequência dos casais.
-        </p>
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-          <button
-            type="button"
-            onClick={onRequestAdminLogin}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#d9b24c] px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
-          >
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Entrar como administrador</span>
-          </button>
-          {onOpenCharts && (
-            <button
-              type="button"
-              onClick={onOpenCharts}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#4a3a14] bg-black px-4 py-2 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
-            >
-              <BarChart3 className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
-              <span>Ver Ranking</span>
-            </button>
-          )}
-        </div>
-      </section>
-    );
-  }
+  const guestsKpiSubtext =
+    confirmedGuestsCount > 0 && pendingGuestsCount > 0
+      ? `${pendingGuestsCount} aguardando confirmação`
+      : confirmedGuestsCount > 0
+        ? confirmedGuestsCount === 1
+          ? '1 convidado compareceu'
+          : `${confirmedGuestsCount} convidados compareceram`
+        : pendingGuestsCount > 0
+          ? `${pendingGuestsCount} ${pendingGuestsCount === 1 ? 'previsto · confirme presença' : 'previstos · confirme presença'}`
+          : 'Nenhum convidado confirmado';
 
-  if (!selectedEvent || !currentRecord) {
-    return null;
-  }
-
-  let presentOnlyCount = 0;
-  let partialCount = 0;
-  let absentCount = 0;
-  for (const couple of activeCouples) {
-    const st = getCouplePresenceStatus(currentRecord, couple.id);
-    if (st === 'present') presentOnlyCount++;
-    else if (st === 'partial') partialCount++;
-    else absentCount++;
-  }
-  const attendedTotal = presentOnlyCount + partialCount;
-  const attendancePct =
-    activeCouples.length > 0 ? Math.round((attendedTotal / activeCouples.length) * 100) : 0;
-  const guestsList = currentRecord.guests ?? [];
-
-  const handleSelectMonth = (monthNum: number) => {
-    const clamped = monthNum < 1 ? 12 : monthNum > 12 ? 1 : monthNum;
-    setViewedMonth(clamped);
-    setExpandedExtraCoupleId(null);
-    const group = monthlyGroups.find((g) => g.meta.month === clamped);
-    if (!group || group.items.length === 0) return;
-    if (group.items.some((item) => item.event.id === selectedEvent.id)) return;
-    const firstPending = group.items.find((item) => !item.stats.completed);
-    setSelectedEventId((firstPending ?? group.items[0]).event.id);
-  };
-
-  const handleSelectMeeting = (eventId: string) => {
-    setSelectedEventId(eventId);
-    setExpandedExtraCoupleId(null);
-    const target = sortedEvents.find((e) => e.id === eventId);
-    if (target) {
-      const m = parseIsoDate(target.date)?.month;
-      if (m) setViewedMonth(m);
-    }
-  };
-
-  const renderCategoryMarker = (category: EventCategory) => {
-    if (category === 'study') {
-      return (
-        <span
-          aria-hidden="true"
-          className="inline-block h-2 w-2 shrink-0 rounded-full bg-[#ff9a1f]"
-        />
-      );
-    }
-    if (category === 'fellowship') {
-      return (
-        <span
-          aria-hidden="true"
-          className="inline-block h-2 w-2 shrink-0 rounded-full border-2 border-[#ff9a1f]"
-        />
-      );
-    }
-    return (
-      <span
-        aria-hidden="true"
-        className="inline-block h-2 w-2 shrink-0 rounded-full border border-[#ff9a1f] bg-white"
-      />
-    );
-  };
-
-  const SUBVIEW_TABS: { id: PresenceSubView; label: string; icon: typeof ClipboardCheck }[] = [
-    { id: 'meeting', label: 'Lista do Encontro', icon: ClipboardCheck },
-    { id: 'matrix', label: 'Grade Mensal', icon: LayoutGrid },
-    { id: 'report', label: 'Frequência & Cuidado', icon: HeartHandshake },
+  const quickFilters: {
+    id: PresenceStatusFilter;
+    label: string;
+    count: number;
+    activeClass: string;
+  }[] = [
+    {
+      id: 'all',
+      label: 'Todos',
+      count: activeCouples.length,
+      activeClass: 'bg-[#d9b24c] text-black',
+    },
+    {
+      id: 'present',
+      label: 'Presentes',
+      count: meetingCounts.present,
+      activeClass: 'bg-[#1e7f46] text-white',
+    },
+    {
+      id: 'absent',
+      label: 'Faltosos',
+      count: meetingCounts.absent,
+      activeClass: 'bg-[#b84a14] text-white',
+    },
+    {
+      id: 'guests',
+      label: 'Com convidados',
+      count: couplesWithGuestsCount,
+      activeClass: 'bg-[#d9b24c] text-black',
+    },
+    {
+      id: 'partial',
+      label: 'Justificados',
+      count: meetingCounts.partial,
+      activeClass: 'bg-[#8f6f22] text-white',
+    },
+    {
+      id: 'pending',
+      label: 'Pendentes',
+      count: meetingCounts.unmarked,
+      activeClass: 'bg-[#2a210d] text-[#f5dc8e]',
+    },
   ];
-
-  const STATUS_FILTERS: { id: PresenceStatusFilter; label: string; count: number }[] = [
-    { id: 'all', label: 'Todos', count: activeCouples.length },
-    { id: 'present', label: 'Presentes', count: presentOnlyCount },
-    { id: 'partial', label: 'Just./Parc.', count: partialCount },
-    { id: 'absent', label: 'Faltas', count: absentCount },
-  ];
-
-  const hasCustomLocation =
-    selectedEvent.location &&
-    selectedEvent.location !== 'A definir pelo grupo' &&
-    !selectedEvent.location.endsWith('a combinar');
 
   return (
-    <div className="space-y-4" data-testid="attendance-quick-workspace">
-      {/* 1. Unified Command Bar: Mode Tabs + Clear Month & Meeting Date Selector */}
+    <div className="space-y-4" data-testid="attendance-quick-view">
+      {/* Top Executive Summary Dashboard — Strictly Zeroed Until Filled */}
+      <TabDashboardSummary
+        ariaLabel="Resumo de frequência do encontro selecionado"
+        testId="frequency-dashboard-summary"
+        headerLeft={
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+            <strong className="font-semibold text-[#f5dc8e]">{selectedEvent.title}</strong>
+            <span aria-hidden="true">·</span>
+            <span className="text-[#ffc069]">{formatShortDate(selectedEvent.date)}</span>
+            {selectedEvent.time && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{selectedEvent.time}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span>{CATEGORY_TEXT[selectedEvent.category]}</span>
+          </span>
+        }
+        headerRight={
+          <span className="text-[11px] text-[#a69d88] tabular-nums">
+            {completedCount}/{sortedEvents.length} encontros preenchidos no ano
+          </span>
+        }
+        items={[
+          {
+            id: 'present',
+            label: 'Presenças',
+            value: meetingCounts.present,
+            subtext:
+              meetingCounts.present > 0
+                ? `${meetingCounts.presencePct}% de ${activeCouples.length} casais ativos`
+                : 'Aguardando marcação',
+            tone: meetingCounts.present > 0 ? 'emerald' : 'neutral',
+            testId: 'freq-kpi-present',
+          },
+          {
+            id: 'absent',
+            label: 'Faltas',
+            value: meetingCounts.absent,
+            subtext:
+              meetingCounts.absent > 0
+                ? meetingCounts.absent === 1
+                  ? '1 falta marcada'
+                  : `${meetingCounts.absent} faltas marcadas`
+                : 'Nenhuma falta marcada',
+            tone: meetingCounts.absent > 0 ? 'amber' : 'neutral',
+            testId: 'freq-kpi-absent',
+          },
+          {
+            id: 'partial',
+            label: 'Justificados',
+            value: meetingCounts.partial,
+            subtext:
+              meetingCounts.partial > 0
+                ? 'Presença parcial ou justificada'
+                : 'Nenhuma justificativa',
+            tone: meetingCounts.partial > 0 ? 'gold' : 'neutral',
+            testId: 'freq-kpi-partial',
+          },
+          {
+            id: 'guests',
+            label: 'Convidados',
+            value: confirmedGuestsCount,
+            subtext: guestsKpiSubtext,
+            tone: confirmedGuestsCount > 0 ? 'gold' : 'neutral',
+            testId: 'freq-kpi-guests',
+          },
+        ]}
+        progress={{
+          label:
+            meetingCounts.filled === 0
+              ? `Chamada zerada · ${activeCouples.length} casais aguardando preenchimento`
+              : `Preenchimento da chamada · ${meetingCounts.unmarked} ${meetingCounts.unmarked === 1 ? 'casal pendente' : 'casais pendentes'}`,
+          valueText: `${meetingCounts.filled}/${activeCouples.length} (${meetingCounts.filledPct}%)`,
+          percent: meetingCounts.filledPct,
+          total: activeCouples.length,
+          segments: [
+            { value: meetingCounts.present, colorClass: 'bg-[#1e7f46]', label: 'Presenças' },
+            { value: meetingCounts.partial, colorClass: 'bg-[#d9b24c]', label: 'Justificados' },
+            { value: meetingCounts.absent, colorClass: 'bg-[#b84a14]', label: 'Faltas' },
+          ],
+        }}
+      />
+
+      {/* Compact Month & Meeting Date Selector */}
       <section
-        aria-label="Seleção de mês, data do encontro e modos de presença"
-        className="gp-card rounded-2xl border p-4 sm:p-5"
+        aria-label="Seleção de mês e data do encontro"
+        className="rounded-[14px] border border-[#4a3a14] bg-black p-4 sm:p-5"
       >
-        {/* Row 1: Sub-View Tabs + Quick Controls */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            role="tablist"
-            aria-label="Modos do módulo de Presença"
-            className="grid grid-cols-3 gap-1 rounded-xl border border-[#2f2510] bg-black p-1 sm:inline-flex sm:w-auto"
-          >
-            {SUBVIEW_TABS.map((tab) => {
-              const Icon = tab.icon;
-              const active = subView === tab.id;
-              return (
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+          {/* Month + Meeting Date Selectors */}
+          <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-12">
+            {/* Month Select */}
+            <div className="sm:col-span-4">
+              <label
+                htmlFor="freq-month-select"
+                className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]"
+              >
+                <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Mês ({calendarYear})</span>
+              </label>
+              <select
+                id="freq-month-select"
+                value={activeMonthNum}
+                onChange={(e) => handleSelectMonth(Number(e.target.value))}
+                className="h-10 w-full rounded-lg border border-[#4a3a14] bg-black px-3 text-sm font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
+              >
+                {monthlyGroups
+                  .filter((group) => group.items.length > 0)
+                  .map((group) => (
+                    <option key={group.meta.month} value={group.meta.month}>
+                      {group.meta.name} ({group.items.length})
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            {/* Meeting Date Select + Prev/Next Arrows */}
+            <div className="sm:col-span-8">
+              <label
+                htmlFor="freq-event-select"
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]"
+              >
+                Data do encontro
+              </label>
+              <div className="flex items-center gap-1.5">
                 <button
-                  key={tab.id}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setSubView(tab.id)}
-                  className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3.5 ${
-                    active
-                      ? 'bg-[#d9b24c] font-semibold text-black'
-                      : 'text-[#c8bfa8] hover:bg-[#0d0d0d] hover:text-[#f5efe0]'
-                  }`}
+                  onClick={() => handleStepMeeting(-1)}
+                  disabled={selectedEventIndex <= 0}
+                  aria-label="Encontro anterior"
+                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-[#3a2d10] bg-black text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-35"
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{tab.label}</span>
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
-              );
-            })}
+                <select
+                  id="freq-event-select"
+                  value={selectedEvent.id}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  className="h-10 min-w-0 flex-1 rounded-lg border border-[#4a3a14] bg-black px-3 text-sm font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
+                >
+                  {(currentMonthGroup?.items ?? []).map((item) => (
+                    <option key={item.event.id} value={item.event.id}>
+                      {formatMeetingSelectOption(
+                        item.event,
+                        item.stats,
+                        activeCouples.length,
+                        formatShortDate(item.event.date)
+                      )}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => handleStepMeeting(1)}
+                  disabled={selectedEventIndex >= sortedEvents.length - 1}
+                  aria-label="Próximo encontro"
+                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-[#3a2d10] bg-black text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-35"
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
           </div>
 
+          {/* Right-side Meeting Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="hidden text-xs text-[#a69d88] tabular-nums md:inline">
-              <strong className="text-[#72e0a1]">{completedTotal}</strong>/{sortedEvents.length}{' '}
-              realizados em {calendarYear}
-            </span>
-
             {nextPendingEventId && nextPendingEventId !== selectedEvent.id && (
               <button
                 type="button"
-                onClick={() => {
-                  handleSelectMeeting(nextPendingEventId);
-                  setSubView('meeting');
-                }}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#d9b24c]/45 bg-black px-3 py-1.5 text-xs font-medium text-[#f5dc8e] transition-colors hover:bg-[#d9b24c] hover:text-black"
+                onClick={() => setSelectedEventId(nextPendingEventId)}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
               >
                 <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Próximo pendente</span>
@@ -468,924 +643,670 @@ export function AttendanceQuickView({
 
             <button
               type="button"
-              aria-expanded={configOpen}
-              onClick={() => setConfigOpen((prev) => !prev)}
-              className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
-                configOpen
-                  ? 'border-[#d9b24c] bg-[#d9b24c] font-semibold text-black'
-                  : 'border-[#4a3a14] bg-black text-[#f5efe0] hover:border-[#d9b24c] hover:text-[#f5dc8e]'
+              onClick={() =>
+                onUpdateEventAttendance(selectedEvent.id, { completed: !isCompleted })
+              }
+              aria-pressed={isCompleted}
+              className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                isCompleted
+                  ? 'border-[#1e7f46] bg-[#081a0f] text-[#72e0a1] hover:border-[#72e0a1]'
+                  : 'border-[#d9b24c] bg-[#d9b24c] text-black hover:bg-[#f2d98c]'
               }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Pontuação</span>
+              <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isCompleted ? 'Encontro realizado' : 'Marcar realizado'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenEventWhatsApp(selectedEvent)}
+              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+              <span>Convite IA</span>
             </button>
           </div>
         </div>
 
-        {/* Row 2: Dedicated Month + Meeting Date Picker */}
-        <div
-          data-testid="presence-date-selector"
-          className="mt-3.5 grid grid-cols-1 gap-3 border-t border-[#241c0b] pt-3.5 md:grid-cols-12"
-        >
-          {/* Month Selector (4 cols) */}
-          <div className={subView === 'meeting' ? 'md:col-span-4' : 'md:col-span-6'}>
-            <label
-              htmlFor="presence-month-select"
-              className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-[#c8bfa8]"
-            >
-              <span>Mês ({calendarYear})</span>
-              <span className="text-[#a69d88]">{activeMonthGroup.meta.theme}</span>
-            </label>
-            <div className="flex items-center rounded-xl border border-[#3a2d10] bg-black p-0.5 focus-within:border-[#d9b24c]">
-              <button
-                type="button"
-                onClick={() => handleSelectMonth(viewedMonth - 1)}
-                aria-label="Mês anterior"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#c8bfa8] transition-colors hover:bg-[#0d0d0d] hover:text-[#f5dc8e]"
+        {/* Month Date Chips + Optional Location */}
+        {((currentMonthGroup && currentMonthGroup.items.length > 1) || selectedEvent.location) && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#261e0c] pt-3">
+            {currentMonthGroup && currentMonthGroup.items.length > 1 ? (
+              <div
+                role="group"
+                aria-label={`Datas de ${currentMonthGroup.meta.name}`}
+                className="flex flex-wrap items-center gap-1.5"
               >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <select
-                id="presence-month-select"
-                value={viewedMonth}
-                onChange={(e) => handleSelectMonth(Number(e.target.value))}
-                className="h-9 min-w-0 flex-1 bg-black px-2 text-xs font-semibold text-[#f5dc8e] tabular-nums focus:outline-none"
-              >
-                {monthlyGroups.map((group) => (
-                  <option
-                    key={group.meta.month}
-                    value={group.meta.month}
-                    className="bg-black text-[#f5efe0]"
-                  >
-                    {group.meta.name} ({group.completedCount}/{group.totalCount})
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => handleSelectMonth(viewedMonth + 1)}
-                aria-label="Próximo mês"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#c8bfa8] transition-colors hover:bg-[#0d0d0d] hover:text-[#f5dc8e]"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          {/* Meeting Date Selector (8 cols when in Lista do Encontro) */}
-          {subView === 'meeting' && (
-            <div className="md:col-span-8">
-              <label
-                htmlFor="presence-event-select"
-                className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-[#c8bfa8]"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <CalendarDays className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
-                  <span>Data do encontro</span>
-                </span>
-                <span className="text-[#a69d88] tabular-nums">
-                  {activeMonthGroup.items.length}{' '}
-                  {activeMonthGroup.items.length === 1 ? 'encontro' : 'encontros'} em{' '}
-                  {activeMonthGroup.meta.name}
-                </span>
-              </label>
-              <div className="flex items-center rounded-xl border border-[#3a2d10] bg-black p-0.5 focus-within:border-[#d9b24c]">
-                <button
-                  type="button"
-                  disabled={!prevEventId}
-                  onClick={() => prevEventId && handleSelectMeeting(prevEventId)}
-                  aria-label="Encontro anterior"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#c8bfa8] transition-colors hover:bg-[#0d0d0d] hover:text-[#f5dc8e] disabled:opacity-30"
-                >
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <select
-                  id="presence-event-select"
-                  data-testid="presence-event-select"
-                  value={selectedEvent.id}
-                  onChange={(e) => handleSelectMeeting(e.target.value)}
-                  className="h-9 min-w-0 flex-1 truncate bg-black px-2 text-xs font-semibold text-[#f5efe0] tabular-nums focus:outline-none"
-                >
-                  {activeMonthGroup.items.map(({ event, stats }) => (
-                    <option
-                      key={event.id}
-                      value={event.id}
-                      className="bg-black text-[#f5efe0]"
+                {currentMonthGroup.items.map((item) => {
+                  const evt = item.event;
+                  const active = evt.id === selectedEvent.id;
+                  const done = item.stats.completed;
+                  const dotClass =
+                    evt.category === 'study'
+                      ? active
+                        ? 'bg-black'
+                        : 'bg-[#ff9a1f]'
+                      : evt.category === 'fellowship'
+                        ? active
+                          ? 'border-[1.5px] border-black'
+                          : 'border-[1.5px] border-[#ff9a1f]'
+                        : active
+                          ? 'bg-black ring-1 ring-white/70'
+                          : 'bg-white ring-1 ring-[#ff9a1f]';
+                  return (
+                    <button
+                      key={evt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSelectedEventId(evt.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                        active
+                          ? 'border-[#d9b24c] bg-[#d9b24c] font-semibold text-black'
+                          : 'border-[#2f2510] bg-black text-[#cfc6b0] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                      }`}
                     >
-                      {formatMeetingSelectOption(
-                        event,
-                        stats,
-                        activeCouples.length,
-                        formatShortDate(event.date)
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block h-2 w-2 shrink-0 rounded-full ${dotClass}`}
+                      />
+                      <span>{formatShortDate(evt.date)}</span>
+                      <span className={active ? 'text-black/75' : 'text-[#8a816e]'}>·</span>
+                      <span className="max-w-[140px] truncate">
+                        {evt.label || CATEGORY_TEXT[evt.category]}
+                      </span>
+                      {done && (
+                        <Check
+                          className={`h-3 w-3 shrink-0 ${active ? 'text-black' : 'text-[#72e0a1]'}`}
+                          aria-label="Realizado"
+                        />
                       )}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={!nextEventId}
-                  onClick={() => nextEventId && handleSelectMeeting(nextEventId)}
-                  aria-label="Próximo encontro"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#c8bfa8] transition-colors hover:bg-[#0d0d0d] hover:text-[#f5dc8e] disabled:opacity-30"
-                >
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                </button>
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-          )}
-        </div>
+            ) : (
+              <span />
+            )}
 
-        {/* Quick 1-Tap Date Bar for Selected Month (Lista do Encontro) */}
-        {subView === 'meeting' && activeMonthGroup.items.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            {activeMonthGroup.items.map(({ event, stats }) => {
-              const isSelected = event.id === selectedEvent.id;
+            {selectedEvent.location && (
+              <span className="inline-flex items-center gap-1 text-xs text-[#a69d88]">
+                <MapPin className="h-3.5 w-3.5 text-[#8f6f22]" aria-hidden="true" />
+                <span>{selectedEvent.location}</span>
+              </span>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Main Unified Attendance & Guests Table */}
+      <section
+        aria-label="Lista de frequência dos casais"
+        className="overflow-hidden rounded-[14px] border border-[#4a3a14] bg-black"
+      >
+        {/* List Toolbar: Row 1 Quick Filters, Row 2 Search + Bulk Actions */}
+        <div className="space-y-3 border-b border-[#382b12] px-4 py-3.5 sm:px-5">
+          {/* Prominent Quick Filters Bar */}
+          <div
+            role="group"
+            aria-label="Filtros rápidos de frequência"
+            data-testid="frequency-quick-filters"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {quickFilters.map((tab) => {
+              const active = statusFilter === tab.id;
               return (
                 <button
-                  key={event.id}
+                  key={tab.id}
                   type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => handleSelectMeeting(event.id)}
-                  className={`inline-flex min-h-[34px] items-center gap-2 rounded-lg border px-2.5 py-1 text-xs transition-colors tabular-nums ${
-                    isSelected
-                      ? 'border-[#d9b24c] bg-[#0e0e0e] font-semibold text-[#f5dc8e]'
-                      : 'border-[#261e0c] bg-black text-[#c8bfa8] hover:border-[#6c531b] hover:text-[#f5efe0]'
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap tabular-nums transition-colors ${
+                    active
+                      ? `border-transparent ${tab.activeClass}`
+                      : 'border-[#3a2d10] bg-[#080808] text-[#cfc6b0] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
                   }`}
                 >
-                  {renderCategoryMarker(event.category)}
-                  <span className="font-semibold text-[#ffc069]">{formatShortDate(event.date)}</span>
-                  <span className="max-w-[160px] truncate">{event.label}</span>
-                  <span
-                    className={`inline-flex items-center gap-0.5 text-[11px] ${
-                      stats.completed ? 'text-[#72e0a1]' : 'text-[#a69d88]'
-                    }`}
-                  >
-                    {stats.completed && <Check className="h-3 w-3" aria-hidden="true" />}
-                    <span>
-                      {stats.attendedCount}/{activeCouples.length}
-                    </span>
-                  </span>
+                  <span>{tab.label}</span>
+                  <span className={active ? 'opacity-90' : 'text-[#a69d88]'}>({tab.count})</span>
                 </button>
               );
             })}
           </div>
-        )}
 
-        {/* Collapsible Scoring Panel */}
-        {configOpen && (
-          <PresenceScoringPanel
-            loyaltyConfig={loyaltyConfig}
-            onUpdateLoyaltyConfig={onUpdateLoyaltyConfig}
-            onAddLoyaltyRule={onAddLoyaltyRule}
-            onClose={() => setConfigOpen(false)}
-          />
-        )}
-      </section>
-
-      {/* ================================================================= */}
-      {/* VIEW 1: LISTA DO ENCONTRO (Full-Width Clean Roll Call)            */}
-      {/* ================================================================= */}
-      {subView === 'meeting' && (
-        <section
-          aria-label="Lista de presença do encontro"
-          data-testid="presence-rollcall-panel"
-          className="gp-card rounded-2xl border p-4 sm:p-5"
-        >
-          {/* Active Meeting Header + Metrics + Quick Actions */}
-          <div className="flex flex-col gap-3.5 border-b border-[#261e0c] pb-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#c8bfa8] tabular-nums">
-                <span className="font-semibold text-[#ffc069]">
-                  {formatShortDate(selectedEvent.date)}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-medium text-[#f5efe0]">{selectedEvent.label}</span>
-                {selectedEvent.time && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{selectedEvent.time}</span>
-                  </>
-                )}
-                {hasCustomLocation && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="h-3 w-3 text-[#d9b24c]" aria-hidden="true" />
-                      <span>{selectedEvent.location}</span>
-                    </span>
-                  </>
-                )}
-              </div>
-
-              <h2 className="font-serif-display mt-1 text-2xl font-bold leading-tight text-[#f5dc8e]">
-                {selectedEvent.title}
-              </h2>
-
-              {/* Slim visual attendance bar + clean unboxed summary figures */}
-              <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-                <div className="flex max-w-md flex-1 items-center gap-2.5">
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#1a1a1a]">
-                    <div
-                      className="h-full rounded-full bg-[#72e0a1] transition-all"
-                      style={{ width: `${attendancePct}%` }}
-                    />
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold text-[#72e0a1] tabular-nums">
-                    {attendancePct}%
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#c8bfa8] tabular-nums">
-                  <span>
-                    <strong className="text-[#72e0a1]">{presentOnlyCount}</strong> presentes
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    <strong className="text-[#ffc069]">{partialCount}</strong> just./parc.
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    <strong className="text-[#f5efe0]">{absentCount}</strong> faltas
-                  </span>
-                  {guestsList.length > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        <strong className="text-[#f5dc8e]">{guestsList.length}</strong>{' '}
-                        {guestsList.length === 1 ? 'convidado' : 'convidados'}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Meeting Actions */}
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                aria-pressed={currentRecord.completed}
-                onClick={() =>
-                  onUpdateEventAttendance(selectedEvent.id, {
-                    completed: !currentRecord.completed,
-                  })
-                }
-                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  currentRecord.completed
-                    ? 'border-[#1e7f46] bg-black text-[#72e0a1]'
-                    : 'border-[#3a2d10] bg-black text-[#c8bfa8] hover:border-[#d9b24c] hover:text-[#f5dc8e]'
-                }`}
-              >
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{currentRecord.completed ? 'Realizado' : 'Marcar realizado'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateEventAttendance(selectedEvent.id, {
-                    presentCoupleIds: activeCouples.map((c) => c.id),
-                    completed: true,
-                  })
-                }
-                className="inline-flex min-h-[36px] shrink-0 items-center whitespace-nowrap rounded-xl border border-[#4a3a14] bg-black px-3 py-1.5 text-xs font-medium text-[#f5dc8e] transition-colors hover:border-[#d9b24c] hover:bg-[#0d0d0d]"
-              >
-                Todos presentes
-              </button>
-
-              {attendedTotal > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateEventAttendance(selectedEvent.id, {
-                      presentCoupleIds: [],
-                      completed: false,
-                    })
-                  }
-                  aria-label="Limpar presenças deste encontro"
-                  title="Limpar presenças deste encontro"
-                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#2f2510] bg-black px-2.5 py-1.5 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#ff9a1f]/70 hover:text-[#ffc069]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Limpar</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                aria-expanded={guestsDrawerOpen}
-                onClick={() => {
-                  setGuestsDrawerOpen((prev) => !prev);
-                  setGuestError('');
-                }}
-                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors tabular-nums ${
-                  guestsDrawerOpen || guestsList.length > 0
-                    ? 'border-[#1e7f46]/70 bg-black text-[#72e0a1]'
-                    : 'border-[#3a2d10] bg-black text-[#c8bfa8] hover:border-[#d9b24c] hover:text-[#f5dc8e]'
-                }`}
-              >
-                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {guestsList.length > 0 ? `Convidados (${guestsList.length})` : '+ Convidado'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenEventWhatsApp(selectedEvent)}
-                aria-label="Gerar convite WhatsApp deste encontro"
-                title="Gerar convite WhatsApp"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#3a2d10] bg-black text-[#d9b24c] transition-colors hover:border-[#d9b24c] hover:bg-[#0d0d0d]"
-              >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          {/* Optional Compact Inline Guests Drawer (ONLY shown when user clicks "+ Convidado") */}
-          {guestsDrawerOpen && (
-            <div
-              data-testid="inline-guests-bar"
-              className="mt-3.5 rounded-xl border border-[#1e7f46]/45 bg-[#070707] p-3.5"
-            >
-              <div className="flex items-center justify-between gap-2 pb-2.5">
-                <p className="text-xs font-semibold text-[#72e0a1]">
-                  Convidados deste encontro ({guestsList.length})
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setGuestsDrawerOpen(false)}
-                  aria-label="Fechar painel de convidados"
-                  className="flex h-7 w-7 items-center justify-center rounded-md border border-[#3a2d10] text-[#c8bfa8] hover:border-[#d9b24c] hover:text-[#f5dc8e]"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-
-              <form
-                onSubmit={handleGuestSubmit}
-                className="grid grid-cols-1 gap-2 sm:grid-cols-12"
-              >
-                <div className="sm:col-span-4">
-                  <label htmlFor="guest-name-input" className="sr-only">
-                    Nome do convidado
-                  </label>
-                  <input
-                    id="guest-name-input"
-                    type="text"
-                    value={guestName}
-                    onChange={(e) => {
-                      setGuestName(e.target.value);
-                      if (guestError) setGuestError('');
-                    }}
-                    placeholder="Nome do convidado..."
-                    className="h-9 w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-3">
-                  <label htmlFor="guest-couple-select" className="sr-only">
-                    Casal que trouxe
-                  </label>
-                  <select
-                    id="guest-couple-select"
-                    value={guestCoupleId}
-                    onChange={(e) => setGuestCoupleId(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
-                  >
-                    <option value="">Sem casal vinculado</option>
-                    {activeCouples.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {getCoupleFirstNames(c)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="sm:col-span-3">
-                  <label htmlFor="guest-group-input" className="sr-only">
-                    Grupo que trouxe
-                  </label>
-                  <input
-                    id="guest-group-input"
-                    type="text"
-                    value={guestGroup}
-                    onChange={(e) => setGuestGroup(e.target.value)}
-                    placeholder="Grupo..."
-                    className="h-9 w-full rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    className="inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg bg-[#d9b24c] px-3 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Incluir</span>
-                  </button>
-                </div>
-              </form>
-
-              {guestError && (
-                <p role="alert" className="mt-1.5 text-[11px] text-[#ffc069]">
-                  {guestError}
-                </p>
-              )}
-
-              {guestsList.length > 0 && (
-                <ul
-                  className="mt-3 divide-y divide-[#1f1f1f] border-t border-[#1f1f1f] pt-1.5"
-                  data-testid="meeting-guests-list"
-                >
-                  {guestsList.map((guest) => {
-                    const coupleLabel = guest.broughtByCoupleId
-                      ? coupleNameById.get(guest.broughtByCoupleId)
-                      : undefined;
-                    return (
-                      <li
-                        key={guest.id}
-                        className="flex items-center justify-between gap-2 py-1.5 text-xs"
-                      >
-                        <span className="truncate text-[#f5efe0]">
-                          <strong>{guest.name}</strong>{' '}
-                          <span className="text-[#a69d88]">
-                            · {guest.broughtByGroup}
-                            {coupleLabel ? ` · trazido por ${coupleLabel}` : ''}
-                          </span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveMeetingGuest(selectedEvent.id, guest.id)}
-                          aria-label={`Remover convidado ${guest.name}`}
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#3a2d10] text-[#c8bfa8] hover:border-[#ffc069] hover:text-[#ffc069]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {/* Filter Strip: Status Filter Buttons + Live Couple Search */}
-          <div className="mt-3.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              role="group"
-              aria-label="Filtrar casais por status"
-              className="flex flex-wrap items-center gap-1"
-            >
-              {STATUS_FILTERS.map((opt) => {
-                const active = statusFilter === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setStatusFilter(opt.id)}
-                    className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors tabular-nums ${
-                      active
-                        ? 'border-[#d9b24c]/70 bg-[#111111] text-[#f5dc8e]'
-                        : 'border-transparent text-[#a69d88] hover:border-[#2c220d] hover:text-[#f5efe0]'
-                    }`}
-                  >
-                    {opt.label} ({opt.count})
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="relative w-full sm:w-64">
-              <label htmlFor="attendance-couple-filter" className="sr-only">
-                Buscar casal na lista de presença
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full sm:max-w-xs">
+              <label htmlFor="freq-couple-search" className="sr-only">
+                Buscar código, casal ou convidado
               </label>
               <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a69d88]"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a69d88]"
                 aria-hidden="true"
               />
               <input
-                id="attendance-couple-filter"
+                id="freq-couple-search"
                 type="search"
                 value={coupleQuery}
                 onChange={(e) => setCoupleQuery(e.target.value)}
-                placeholder="Buscar casal..."
-                className="h-9 w-full rounded-lg border border-[#2f2510] bg-black pl-8 pr-2.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                placeholder="Buscar código, casal ou convidado..."
+                className="h-8 w-full rounded-lg border border-[#3f3112] bg-black py-1 pl-8 pr-3 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
               />
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleMarkAllPresent}
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46]/70 bg-black px-3 text-xs font-medium text-[#72e0a1] transition-colors hover:border-[#72e0a1]"
+              >
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Todos presentes</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleClearMeeting}
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#ff9a1f] hover:text-[#ffc069]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Limpar chamada</span>
+              </button>
+            </div>
           </div>
+        </div>
 
-          {/* Full-Width High-Density Couple Roll Call */}
+        {/* Desktop Column Headers */}
+        {filteredCouples.length > 0 && (
           <div
-            className="mt-3 divide-y divide-[#1f180b]"
-            data-testid="attendance-loyalty-grid"
+            aria-hidden="true"
+            className="hidden grid-cols-12 items-center gap-3 border-b border-[#2c220d] bg-[#050505] px-5 py-2 text-[11px] font-medium text-[#a69d88] lg:grid"
           >
-            {filteredCouples.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#c8bfa8]">
-                Nenhum casal encontrado com este filtro.
-              </div>
-            ) : (
-              filteredCouples.map((couple) => {
-                const status = getCouplePresenceStatus(currentRecord, couple.id);
-                const pts = computeMeetingPointsForCouple(
-                  currentRecord,
-                  couple.id,
-                  loyaltyConfig
-                );
-                const awardedIds = currentRecord.bonusAwards?.[couple.id] ?? [];
-                const isPunctual = awardedIds.includes(punctualityRule.id);
-                const partialNote = currentRecord.partialNotes?.[couple.id] ?? '';
-                const coupleGuests = guestsList.filter(
-                  (g) => g.broughtByCoupleId === couple.id
-                );
-                const otherAwardedCount = awardedIds.filter(
-                  (id) => id !== punctualityRule.id
-                ).length;
-                const extraCount = coupleGuests.length + otherAwardedCount;
-                const isExtraOpen = expandedExtraCoupleId === couple.id;
-                const displayName = getCoupleFirstNames(couple);
-                const birthdaysShort = formatCoupleBirthdaysShort(couple);
-                const spousePair = getCoupleSpouseFirstNames(couple);
+            <div className="col-span-5">Cód. · Casal</div>
+            <div className="col-span-4">Presença / Falta</div>
+            <div className="col-span-3 text-right">Convidados</div>
+          </div>
+        )}
 
-                return (
-                  <div
-                    key={couple.id}
-                    data-couple-id={couple.id}
-                    className="py-3 transition-colors hover:bg-[#070707]/60"
-                  >
-                    <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
-                      {/* Left: Couple name & clean unboxed metadata */}
+        {/* Couples Attendance List */}
+        {filteredCouples.length === 0 ? (
+          <div className="px-6 py-12 text-center">
+            <p className="text-sm font-medium text-[#f5efe0]">
+              Nenhum casal encontrado para o filtro atual.
+            </p>
+            <p className="mt-1 text-xs text-[#a69d88]">
+              Limpe a busca ou alterne o filtro rápido acima para ver todos os casais ativos.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-[#251d0b]" data-testid="frequency-couple-list">
+            {filteredCouples.map((couple, idx) => {
+              const status = getExplicitCouplePresenceStatus(record, couple.id);
+              const isPresent = status === 'present';
+              const isPartial = status === 'partial';
+              const isAbsent = status === 'absent';
+              const isUnmarked = status === null;
+              const coupleGuests = guestsByCoupleId.get(couple.id) ?? [];
+              const confirmedCoupleGuests = coupleGuests.filter(isGuestConfirmedPresent).length;
+              const pendingCoupleGuests = coupleGuests.length - confirmedCoupleGuests;
+              const isGuestFormOpen = guestRowCoupleId === couple.id;
+              const { spouse1Code, spouse2Code } = getCoupleSpouseCodes(couple);
+              const displayCode = getDisplayRegistrationCode(
+                spouse1Code || couple.registrationCode,
+                idx * 2 + 1
+              );
+              const displayCode2 = spouse2Code || '';
+              const shortNames = getCoupleFirstNames(couple);
+              const spouseNames = getCoupleSpouseFirstNames(couple);
+              const indPresence = record?.individualPresence?.[couple.id];
+              const partialNote = record?.partialNotes?.[couple.id] ?? '';
+
+              return (
+                <li
+                  key={couple.id}
+                  data-testid={`freq-row-${displayCode}`}
+                  className={`transition-colors ${
+                    isPresent
+                      ? 'bg-[#040c07]/60 hover:bg-[#06120a]'
+                      : isPartial
+                        ? 'bg-[#0e0a03]/60 hover:bg-[#130e04]'
+                        : isAbsent
+                          ? 'bg-[#120703]/60 hover:bg-[#180a04]'
+                          : 'hover:bg-[#080808]'
+                  }`}
+                >
+                  <div className="grid grid-cols-1 items-center gap-3 px-4 py-3 sm:px-5 lg:grid-cols-12">
+                    {/* Col 1: Code + Couple Name */}
+                    <div className="flex min-w-0 items-center gap-3 lg:col-span-5">
+                      <span
+                        className={`flex min-h-[38px] min-w-[48px] shrink-0 flex-col items-center justify-center rounded-lg border px-2 py-1 font-mono text-[11px] font-bold leading-tight tracking-wider tabular-nums ${
+                          isPresent
+                            ? 'border-[#1e7f46] bg-black text-[#72e0a1]'
+                            : isPartial
+                              ? 'border-[#d9b24c] bg-black text-[#f5dc8e]'
+                              : isAbsent
+                                ? 'border-[#b84a14] bg-black text-[#ffc069]'
+                                : 'border-[#3a2d10] bg-[#0a0a0a] text-[#cfc6b0]'
+                        }`}
+                      >
+                        <span>{displayCode}</span>
+                        {displayCode2 && (
+                          <span className="text-[10px] opacity-80">{displayCode2}</span>
+                        )}
+                      </span>
+
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                          <span className="text-sm font-semibold text-[#f5efe0]">
-                            {displayName}
-                          </span>
-                          <span className="text-xs font-semibold text-[#d9b24c] tabular-nums">
-                            +{pts.totalPts} {pts.totalPts === 1 ? 'pt' : 'pts'}
-                          </span>
-                          {birthdaysShort && (
-                            <span className="text-[11px] text-[#a69d88] tabular-nums">
-                              {birthdaysShort}
+                        <p className="font-serif-display truncate text-lg font-bold leading-tight text-[#f5dc8e]">
+                          {couple.names}
+                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#a69d88] tabular-nums">
+                          {shortNames.toLowerCase() !== couple.names.trim().toLowerCase() && (
+                            <span>{shortNames}</span>
+                          )}
+                          {isUnmarked && <span className="text-[#8a816e]">Sem marcação</span>}
+                          {confirmedCoupleGuests > 0 && (
+                            <span className="font-medium text-[#72e0a1]">
+                              · {confirmedCoupleGuests}{' '}
+                              {confirmedCoupleGuests === 1
+                                ? 'convidado compareceu'
+                                : 'convidados compareceram'}
+                            </span>
+                          )}
+                          {pendingCoupleGuests > 0 && (
+                            <span className="text-[#ffc069]">
+                              · {pendingCoupleGuests}{' '}
+                              {pendingCoupleGuests === 1
+                                ? 'aguardando confirmação'
+                                : 'aguardando confirmação'}
                             </span>
                           )}
                         </div>
-
-                        {(coupleGuests.length > 0 ||
-                          awardedIds.length > 0 ||
-                          (status === 'partial' && partialNote)) && (
-                          <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-[#c8bfa8] tabular-nums">
-                            {coupleGuests.length > 0 && (
-                              <span className="text-[#72e0a1]">
-                                Conv.: {coupleGuests.map((g) => g.name).join(', ')}
-                              </span>
-                            )}
-                            {awardedIds.map((id) => {
-                              const b = bonusLabelById.get(id);
-                              if (!b) return null;
-                              return (
-                                <span key={id} className="text-[#f5dc8e]">
-                                  +{b.points} {b.label}
-                                </span>
-                              );
-                            })}
-                            {status === 'partial' && partialNote && (
-                              <span className="text-[#ffc069]">Obs.: {partialNote}</span>
-                            )}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Right: 3-Way Segmented Status + Quick Pontual + Extra + Pastoral Care */}
-                      <div className="flex flex-wrap items-center gap-1.5 md:shrink-0">
-                        <div
-                          role="group"
-                          aria-label={`Status de presença para ${displayName}`}
-                          className="inline-flex rounded-xl border border-[#2f2510] bg-black p-0.5"
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={status === 'present'}
-                            aria-label={`Presente — ${displayName}`}
-                            onClick={() =>
-                              onSetCouplePresence(selectedEvent.id, couple.id, 'present')
-                            }
-                            className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition-colors ${
-                              status === 'present'
-                                ? 'bg-[#1e7f46] font-semibold text-white'
-                                : 'text-[#c8bfa8] hover:bg-[#0d0d0d] hover:text-[#72e0a1]'
-                            }`}
-                          >
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Presente</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-pressed={status === 'partial'}
-                            aria-label={`Parcial — ${displayName}`}
-                            onClick={() =>
-                              onSetCouplePresence(
-                                selectedEvent.id,
-                                couple.id,
-                                'partial',
-                                partialNote
-                              )
-                            }
-                            className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition-colors ${
-                              status === 'partial'
-                                ? 'bg-[#d9b24c] font-semibold text-black'
-                                : 'text-[#c8bfa8] hover:bg-[#0d0d0d] hover:text-[#ffc069]'
-                            }`}
-                          >
-                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Just./Parc.</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            aria-pressed={status === 'absent'}
-                            aria-label={`Faltou — ${displayName}`}
-                            onClick={() =>
-                              onSetCouplePresence(selectedEvent.id, couple.id, 'absent')
-                            }
-                            className={`inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-lg px-3 py-1 text-xs font-medium transition-colors ${
-                              status === 'absent'
-                                ? 'bg-[#111111] font-semibold text-[#f5efe0]'
-                                : 'text-[#a69d88] hover:bg-[#0d0d0d] hover:text-[#f5efe0]'
-                            }`}
-                          >
-                            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Falta</span>
-                          </button>
-                        </div>
-
-                        {punctualityRule.active && (
-                          <button
-                            type="button"
-                            aria-pressed={isPunctual}
-                            aria-label={`Pontualidade (+${punctualityRule.points}) — ${displayName}`}
-                            onClick={() =>
-                              onToggleCoupleBonus(
-                                selectedEvent.id,
-                                couple.id,
-                                punctualityRule.id
-                              )
-                            }
-                            className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-medium transition-colors tabular-nums ${
-                              isPunctual
-                                ? 'border-[#d9b24c] bg-[#111111] font-semibold text-[#f5dc8e]'
-                                : 'border-[#2f2510] bg-black text-[#a69d88] hover:border-[#d9b24c]/60 hover:text-[#f5efe0]'
-                            }`}
-                          >
-                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Pontual</span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          aria-expanded={isExtraOpen}
-                          aria-label={`Extra e convidados para ${displayName}`}
-                          onClick={() => {
-                            setExpandedExtraCoupleId(isExtraOpen ? null : couple.id);
-                            setRowGuestName('');
-                            setRowGuestGroup(groupName);
-                            setRowGuestError('');
-                          }}
-                          className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-xs font-medium transition-colors ${
-                            isExtraOpen || extraCount > 0
-                              ? 'border-[#1e7f46]/70 bg-black text-[#72e0a1]'
-                              : 'border-[#3a2d10] bg-black text-[#c8bfa8] hover:border-[#d9b24c] hover:text-[#f5dc8e]'
-                          }`}
-                        >
-                          <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{extraCount > 0 ? `Extra (${extraCount})` : 'Extra'}</span>
-                        </button>
-
-                        {onOpenCoupleCare && (
-                          <button
-                            type="button"
-                            onClick={() => onOpenCoupleCare(couple.id)}
-                            aria-label={`Abrir acompanhamento pastoral de ${displayName}`}
-                            title="Acompanhamento pastoral"
-                            className="flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-xl border border-[#2c220d] bg-black text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
-                          >
-                            <HeartHandshake className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        )}
                       </div>
                     </div>
 
-                    {/* Inline Expansion: Individual Spouse Presence + Justification */}
-                    {status === 'partial' && (
-                      <div className="mt-2.5 flex flex-col gap-2 rounded-xl border border-[#d9b24c]/35 bg-[#070707] p-3 sm:flex-row sm:items-center sm:justify-between">
-                        {onSetIndividualSpousePresence && spousePair && (
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-[#f5efe0]">
-                            <span className="text-[#c8bfa8]">Presença individual:</span>
+                    {/* Col 2: Clear Presente / Falta / Justif. Controls */}
+                    <div className="flex flex-wrap items-center gap-1.5 lg:col-span-4">
+                      <div
+                        role="group"
+                        aria-label={`Frequência de ${couple.names}`}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isPresent}
+                          title={isPresent ? 'Clique novamente para desmarcar' : 'Marcar presença'}
+                          onClick={() => handleToggleStatus(couple.id, 'present', status)}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                            isPresent
+                              ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
+                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#72e0a1] hover:text-[#72e0a1]'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Presente</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-pressed={isAbsent}
+                          title={isAbsent ? 'Clique novamente para desmarcar' : 'Marcar falta'}
+                          onClick={() => handleToggleStatus(couple.id, 'absent', status)}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                            isAbsent
+                              ? 'border-[#b84a14] bg-[#2a1106] text-[#ffc069]'
+                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#ff9a1f] hover:text-[#ffc069]'
+                          }`}
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Falta</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-pressed={isPartial}
+                          title={
+                            isPartial
+                              ? 'Clique novamente para desmarcar'
+                              : 'Presença parcial ou falta justificada'
+                          }
+                          onClick={() =>
+                            handleToggleStatus(couple.id, 'partial', status, partialNote)
+                          }
+                          className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                            isPartial
+                              ? 'border-[#d9b24c] bg-[#1a1406] text-[#f5dc8e]'
+                              : 'border-[#2f2510] bg-black text-[#a69d88] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                          }`}
+                        >
+                          <Minus className="h-3 w-3" aria-hidden="true" />
+                          <span>Justif.</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Col 3: Guests Brought by This Couple */}
+                    <div className="flex flex-wrap items-center justify-start gap-2 lg:col-span-3 lg:justify-end">
+                      {coupleGuests.length > 0 && (
+                        <span
+                          className={`text-xs font-semibold tabular-nums ${
+                            confirmedCoupleGuests > 0 ? 'text-[#72e0a1]' : 'text-[#ffc069]'
+                          }`}
+                        >
+                          {confirmedCoupleGuests}/{coupleGuests.length} conf.
+                        </span>
+                      )}
+
+                      <button
+                        type="button"
+                        aria-expanded={isGuestFormOpen}
+                        aria-label={`Convidados trazidos por ${couple.names}`}
+                        onClick={() => {
+                          if (isGuestFormOpen) {
+                            setGuestRowCoupleId(null);
+                            setRowGuestError('');
+                          } else {
+                            setGuestRowCoupleId(couple.id);
+                            setRowGuestName('');
+                            setRowGuestGroup(groupName);
+                            setRowGuestError('');
+                          }
+                        }}
+                        className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors ${
+                          isGuestFormOpen || coupleGuests.length > 0
+                            ? 'border-[#d9b24c]/75 bg-[#120e05] text-[#f5dc8e] hover:border-[#d9b24c]'
+                            : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#d9b24c] hover:text-[#f5dc8e]'
+                        }`}
+                      >
+                        <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {isGuestFormOpen
+                            ? 'Fechar'
+                            : coupleGuests.length > 0
+                              ? 'Convidados'
+                              : '+ Convidado'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Inline Partial / Justified Details (only when Justif. is selected) */}
+                  {isPartial && (
+                    <div className="border-t border-[#261e0c] bg-[#070603] px-4 py-2.5 sm:px-5 lg:pl-[74px]">
+                      <div className="flex flex-wrap items-center gap-3">
+                        {onSetIndividualSpousePresence && spouseNames && (
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-[#cfc6b0]">
+                            <span className="text-[11px] font-medium text-[#a69d88]">
+                              Compareceu:
+                            </span>
                             <label className="inline-flex cursor-pointer items-center gap-1.5">
                               <input
                                 type="checkbox"
-                                checked={Boolean(
-                                  currentRecord.individualPresence?.[couple.id]?.spouse1
-                                )}
+                                checked={Boolean(indPresence?.spouse1)}
                                 onChange={(e) =>
                                   onSetIndividualSpousePresence(selectedEvent.id, couple.id, {
                                     spouse1: e.target.checked,
+                                    spouse2: Boolean(indPresence?.spouse2),
                                   })
                                 }
-                                className="h-4 w-4 accent-[#d9b24c]"
+                                className="h-3.5 w-3.5 accent-[#d9b24c]"
                               />
-                              <span>{spousePair[0]}</span>
+                              <span>{spouseNames[0]}</span>
                             </label>
                             <label className="inline-flex cursor-pointer items-center gap-1.5">
                               <input
                                 type="checkbox"
-                                checked={Boolean(
-                                  currentRecord.individualPresence?.[couple.id]?.spouse2
-                                )}
+                                checked={Boolean(indPresence?.spouse2)}
                                 onChange={(e) =>
                                   onSetIndividualSpousePresence(selectedEvent.id, couple.id, {
+                                    spouse1: Boolean(indPresence?.spouse1),
                                     spouse2: e.target.checked,
                                   })
                                 }
-                                className="h-4 w-4 accent-[#d9b24c]"
+                                className="h-3.5 w-3.5 accent-[#d9b24c]"
                               />
-                              <span>{spousePair[1]}</span>
+                              <span>{spouseNames[1]}</span>
                             </label>
                           </div>
                         )}
 
-                        <div className="flex-1 sm:max-w-sm">
-                          <label htmlFor={`partial-note-${couple.id}`} className="sr-only">
-                            Justificativa de presença parcial ou falta justificada para{' '}
-                            {displayName}
-                          </label>
-                          <input
-                            id={`partial-note-${couple.id}`}
-                            type="text"
-                            value={partialNote}
-                            onChange={(e) =>
-                              onSetCouplePresence(
-                                selectedEvent.id,
-                                couple.id,
-                                'partial',
-                                e.target.value
-                              )
-                            }
-                            placeholder="Justificativa (ex: 1 cônjuge presente, viagem)..."
-                            className="h-8 w-full rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
-                          />
-                        </div>
+                        <input
+                          type="text"
+                          aria-label={`Justificativa de ${couple.names}`}
+                          value={partialNote}
+                          onChange={(e) =>
+                            onSetCouplePresence(
+                              selectedEvent.id,
+                              couple.id,
+                              'partial',
+                              e.target.value
+                            )
+                          }
+                          placeholder="Motivo ou observação (ex.: viagem, trabalho, apenas um cônjuge)..."
+                          className="h-8 min-w-[220px] flex-1 rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                        />
                       </div>
-                    )}
+                    </div>
+                  )}
 
-                    {/* Inline Expansion: Extra Guest + Bonus Items */}
-                    {isExtraOpen && (
-                      <div className="mt-2.5 space-y-2.5 rounded-xl border border-[#4a3a14] bg-[#070707] p-3">
-                        <form
-                          onSubmit={(e) => handleRowGuestSubmit(e, couple.id)}
-                          className="space-y-1.5"
-                        >
-                          <p className="text-[11px] font-semibold text-[#72e0a1]">
-                            Convidado trazido por {displayName}
-                          </p>
-                          <div className="flex flex-col gap-1.5 sm:flex-row">
+                  {/* Inline Guest List (with explicit Compareceu confirmation) & Quick Add */}
+                  {(isGuestFormOpen || coupleGuests.length > 0) && (
+                    <div className="border-t border-[#241c0c] bg-[#050505] px-4 py-2.5 sm:px-5 lg:pl-[74px]">
+                      {coupleGuests.length > 0 && (
+                        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-[11px] font-medium text-[#d9b24c]">
+                            Convidados trazidos:
+                          </span>
+                          {coupleGuests.map((guest) => {
+                            const confirmed = isGuestConfirmedPresent(guest);
+                            return (
+                              <div
+                                key={guest.id}
+                                className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 ${
+                                  confirmed
+                                    ? 'border-[#1e7f46] bg-[#06140c] text-[#f5efe0]'
+                                    : 'border-[#3a2d10] bg-black text-[#cfc6b0]'
+                                }`}
+                              >
+                                <span className="font-medium">{guest.name}</span>
+                                {guest.broughtByGroup && guest.broughtByGroup !== groupName && (
+                                  <span className="text-[11px] text-[#a69d88]">
+                                    ({guest.broughtByGroup})
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-pressed={confirmed}
+                                  aria-label={
+                                    confirmed
+                                      ? `Desconfirmar comparecimento do convidado ${guest.name}`
+                                      : `Confirmar comparecimento do convidado ${guest.name}`
+                                  }
+                                  onClick={() =>
+                                    onToggleMeetingGuestAttended(selectedEvent.id, guest.id)
+                                  }
+                                  className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors ${
+                                    confirmed
+                                      ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
+                                      : 'border-[#d9b24c]/70 bg-[#141005] text-[#f5dc8e] hover:bg-[#d9b24c] hover:text-black'
+                                  }`}
+                                >
+                                  <UserCheck className="h-3 w-3" aria-hidden="true" />
+                                  <span>{confirmed ? 'Compareceu' : 'Confirmar'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Remover convidado ${guest.name}`}
+                                  onClick={() => onRemoveMeetingGuest(selectedEvent.id, guest.id)}
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] transition-colors hover:text-[#ffc069]"
+                                >
+                                  <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {isGuestFormOpen && (
+                        <div className="space-y-1.5">
+                          <form
+                            onSubmit={(e) => handleAddRowGuest(e, couple.id)}
+                            className="flex flex-wrap items-center gap-2"
+                          >
                             <input
                               type="text"
-                              aria-label={`Nome do convidado trazido por ${displayName}`}
+                              aria-label={`Nome do convidado trazido por ${couple.names}`}
                               value={rowGuestName}
                               onChange={(e) => {
                                 setRowGuestName(e.target.value);
                                 if (rowGuestError) setRowGuestError('');
                               }}
-                              placeholder="Nome do convidado..."
-                              className="h-8 flex-1 rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                              placeholder="Nome do convidado ou casal visitante..."
+                              className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
                             />
                             <input
                               type="text"
-                              aria-label={`Grupo que trouxe convidado para ${displayName}`}
+                              aria-label="Grupo do convidado"
                               value={rowGuestGroup}
                               onChange={(e) => setRowGuestGroup(e.target.value)}
-                              placeholder={groupName}
-                              className="h-8 rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none sm:w-44"
+                              placeholder="Grupo / origem"
+                              className="h-8 w-44 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
                             />
                             <button
                               type="submit"
-                              className="inline-flex h-8 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#d9b24c] px-3 text-xs font-semibold text-black hover:bg-[#f2d98c]"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#d9b24c] px-3 text-xs font-semibold text-black hover:bg-[#f2d98c]"
                             >
                               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Incluir</span>
+                              <span>Adicionar</span>
                             </button>
-                          </div>
+                          </form>
+                          <p className="text-[11px] text-[#8a816e]">
+                            O convidado só é contabilizado na presença e nos gráficos após clicar em{' '}
+                            <strong className="font-medium text-[#c8bfa8]">Confirmar</strong>.
+                          </p>
                           {rowGuestError && (
-                            <p role="alert" className="text-[11px] text-[#ffc069]">
+                            <p role="alert" className="text-xs text-[#ffc069]">
                               {rowGuestError}
                             </p>
                           )}
-                        </form>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
-                        {coupleGuests.length > 0 && (
-                          <ul className="divide-y divide-[#261e0c] border-t border-[#261e0c] pt-1">
-                            {coupleGuests.map((guest) => (
-                              <li
-                                key={guest.id}
-                                className="flex items-center justify-between gap-2 py-1 text-xs"
-                              >
-                                <span className="truncate text-[#f5efe0]">
-                                  {guest.name}{' '}
-                                  <span className="text-[#a69d88]">({guest.broughtByGroup})</span>
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoveMeetingGuest(selectedEvent.id, guest.id)}
-                                  aria-label={`Remover convidado ${guest.name}`}
-                                  className="text-[#c8bfa8] hover:text-[#ffc069]"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-
-                        {activeBonusItems.length > 0 && (
-                          <div className="border-t border-[#261e0c] pt-2">
-                            <p className="mb-1.5 text-[11px] font-medium text-[#d9b24c]">
-                              Bônus e Pontualidade:
-                            </p>
-                            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                              {activeBonusItems.map((item) => {
-                                const checked = awardedIds.includes(item.id);
-                                return (
-                                  <label
-                                    key={item.id}
-                                    className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-[#f5efe0]"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={checked}
-                                      onChange={() =>
-                                        onToggleCoupleBonus(selectedEvent.id, couple.id, item.id)
-                                      }
-                                      className="h-3.5 w-3.5 accent-[#d9b24c]"
-                                    />
-                                    <span>
-                                      {item.label}{' '}
-                                      <span className="text-[#ffc069] tabular-nums">
-                                        (+{item.points})
-                                      </span>
-                                    </span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
+        {/* Slim Footer for Unlinked Guests (visitors not tied to a specific couple) */}
+        <div className="border-t border-[#2c220d] bg-[#050505] px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#a69d88]">
+              <span>
+                Convidados avulsos:{' '}
+                <strong className="font-semibold text-[#f5efe0] tabular-nums">
+                  {unlinkedConfirmedCount}
+                </strong>
+                {unlinkedGuests.length > unlinkedConfirmedCount && (
+                  <span className="text-[#8a816e] tabular-nums">
+                    {' '}
+                    de {unlinkedGuests.length}
+                  </span>
+                )}
+              </span>
+              {unlinkedGuests.map((guest) => {
+                const confirmed = isGuestConfirmedPresent(guest);
+                return (
+                  <div
+                    key={guest.id}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 ${
+                      confirmed
+                        ? 'border-[#1e7f46] bg-[#06140c] text-[#f5efe0]'
+                        : 'border-[#3a2d10] bg-black text-[#cfc6b0]'
+                    }`}
+                  >
+                    <span>{guest.name}</span>
+                    <button
+                      type="button"
+                      aria-pressed={confirmed}
+                      aria-label={
+                        confirmed
+                          ? `Desconfirmar comparecimento do convidado avulso ${guest.name}`
+                          : `Confirmar comparecimento do convidado avulso ${guest.name}`
+                      }
+                      onClick={() => onToggleMeetingGuestAttended(selectedEvent.id, guest.id)}
+                      className={`inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-semibold transition-colors ${
+                        confirmed
+                          ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
+                          : 'border-[#d9b24c]/70 bg-[#141005] text-[#f5dc8e] hover:bg-[#d9b24c] hover:text-black'
+                      }`}
+                    >
+                      <span>{confirmed ? 'Compareceu' : 'Confirmar'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remover convidado avulso ${guest.name}`}
+                      onClick={() => onRemoveMeetingGuest(selectedEvent.id, guest.id)}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] hover:text-[#ffc069]"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    </button>
                   </div>
                 );
-              })
-            )}
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowUnlinkedGuestForm((prev) => !prev);
+                setUnlinkedGuestError('');
+              }}
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{showUnlinkedGuestForm ? 'Cancelar' : 'Convidado avulso'}</span>
+            </button>
           </div>
-        </section>
-      )}
 
-      {/* ================================================================= */}
-      {/* VIEW 2: GRADE MENSAL (1-Tap Couples × Month Meetings Matrix)      */}
-      {/* ================================================================= */}
-      {subView === 'matrix' && (
-        <MonthlyPresenceMatrix
-          monthName={activeMonthGroup.meta.name}
-          monthTheme={activeMonthGroup.meta.theme}
-          couples={activeCouples}
-          monthEvents={monthEvents}
-          attendance={attendance}
-          loyaltyConfig={loyaltyConfig}
-          onSetCouplePresence={onSetCouplePresence}
-          onSelectEventDetail={(eventId) => {
-            handleSelectMeeting(eventId);
-            setSubView('meeting');
-          }}
-        />
-      )}
-
-      {/* ================================================================= */}
-      {/* VIEW 3: FREQUÊNCIA & CUIDADO (Period Report & Pastoral Outreach)  */}
-      {/* ================================================================= */}
-      {subView === 'report' && (
-        <PresenceFrequencyReport
-          calendarYear={calendarYear}
-          activeMonthShort={activeMonthGroup.meta.shortName}
-          viewedMonth={viewedMonth}
-          reportPeriod={reportPeriod}
-          onChangeReportPeriod={setReportPeriod}
-          couples={couples}
-          events={events}
-          attendance={attendance}
-          loyaltyLeaderboard={loyaltyLeaderboard}
-          onOpenCoupleCare={onOpenCoupleCare}
-          onOpenCharts={onOpenCharts}
-        />
-      )}
+          {showUnlinkedGuestForm && (
+            <form
+              onSubmit={handleAddUnlinkedGuest}
+              className="mt-2.5 flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                aria-label="Nome do convidado avulso"
+                value={unlinkedGuestName}
+                onChange={(e) => {
+                  setUnlinkedGuestName(e.target.value);
+                  if (unlinkedGuestError) setUnlinkedGuestError('');
+                }}
+                placeholder="Nome do visitante..."
+                className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+              />
+              <input
+                type="text"
+                aria-label="Grupo ou origem do convidado avulso"
+                value={unlinkedGuestGroup}
+                onChange={(e) => setUnlinkedGuestGroup(e.target.value)}
+                placeholder="Grupo / origem"
+                className="h-8 w-44 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#d9b24c] px-3 text-xs font-semibold text-black hover:bg-[#f2d98c]"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Registrar</span>
+              </button>
+              {unlinkedGuestError && (
+                <p role="alert" className="w-full text-xs text-[#ffc069]">
+                  {unlinkedGuestError}
+                </p>
+              )}
+            </form>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

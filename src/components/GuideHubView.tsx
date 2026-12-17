@@ -1,18 +1,17 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   BookOpen,
   Cake,
   CalendarDays,
   CalendarPlus,
   Check,
-  CheckCircle2,
   Clock,
   Compass,
   Edit3,
   HeartHandshake,
   MapPin,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -38,9 +37,12 @@ import {
   LoyaltyConfig,
   MeetingFrequency,
   ReadingProgressState,
+  StudyCadence,
 } from '../types/calendar';
 import { RankingDashboardPanel } from './AnalyticsView';
+import { ConfirmRestoreModal } from './ConfirmRestoreModal';
 import { formatShortDate, pad2 } from '../utils/calendarMath';
+import { DEFAULT_LOYALTY_CONFIG } from '../utils/loyaltyMath';
 import { formatFirstNamesDisplay, getCoupleFirstNames } from '../utils/nameFormat';
 import {
   ACTION_CATEGORY_LABELS,
@@ -51,11 +53,14 @@ import {
   generateMeetingDates,
   getCurrentLeaders,
 } from '../utils/pastoralMath';
+import { getStudyCadenceBadgeLabel } from '../utils/studyScheduleMath';
 
 export type GuideHubTab = 'painel' | 'ranking' | 'reunioes' | 'acoes' | 'lideranca';
 
 interface GuideHubViewProps {
   calendarYear: number;
+  studyCadence?: StudyCadence;
+  studyWeekday?: number;
   couples: GroupCouple[];
   events: CalendarEvent[];
   birthdays: BirthdayMember[];
@@ -71,14 +76,14 @@ interface GuideHubViewProps {
   onClearInitialTab?: () => void;
   onSelectEvent: (event: CalendarEvent) => void;
   onAddGeneratedEvents: (events: CalendarEvent[]) => void;
-  onOpenCoupleCare: (coupleId: string) => void;
   onOpenMembers: () => void;
   onOpenBirthdays: () => void;
-  onOpenAttendance: () => void;
+  onOpenAttendance: (eventId?: string) => void;
   onSaveAction: (action: Omit<GroupAction, 'id'>, editingId: string | null) => void;
   onUpdateActionStatus: (actionId: string, status: ActionStatus) => void;
   onDeleteAction: (actionId: string) => void;
   onUpdateLeadership: (next: LeadershipConfig) => void;
+  onUpdateLoyaltyConfig: (next: LoyaltyConfig) => void;
 }
 
 const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
@@ -95,6 +100,8 @@ const ACTION_STATUS_CLASSES: Record<ActionStatus, string> = {
 
 export function GuideHubView({
   calendarYear,
+  studyCadence = 'biweekly',
+  studyWeekday = 5,
   couples,
   events,
   birthdays,
@@ -110,7 +117,6 @@ export function GuideHubView({
   onClearInitialTab,
   onSelectEvent,
   onAddGeneratedEvents,
-  onOpenCoupleCare,
   onOpenMembers,
   onOpenBirthdays,
   onOpenAttendance,
@@ -118,8 +124,14 @@ export function GuideHubView({
   onUpdateActionStatus,
   onDeleteAction,
   onUpdateLeadership,
+  onUpdateLoyaltyConfig,
 }: GuideHubViewProps) {
   const [activeTab, setActiveTab] = useState<GuideHubTab>(initialTab ?? 'painel');
+  const [confirmRestoreWeights, setConfirmRestoreWeights] = useState(false);
+
+  const countPresence = loyaltyConfig.countPresence !== false;
+  const countPartial = loyaltyConfig.countPartial !== false;
+  const countGuests = loyaltyConfig.countGuests !== false;
 
   useEffect(() => {
     if (initialTab) {
@@ -145,7 +157,7 @@ export function GuideHubView({
   const currentLeaders = useMemo(() => getCurrentLeaders(leadership), [leadership]);
 
   // --- Meeting Planner state (Section 4) ---
-  const [frequency, setFrequency] = useState<MeetingFrequency>('biweekly');
+  const [frequency, setFrequency] = useState<MeetingFrequency>(studyCadence);
   const [customIntervalDays, setCustomIntervalDays] = useState(15);
   const [startDate, setStartDate] = useState(`${calendarYear}-02-05`);
   const [meetingCount, setMeetingCount] = useState(4);
@@ -171,6 +183,10 @@ export function GuideHubView({
     setStartDate(`${calendarYear}-02-05`);
     setActionDate(`${calendarYear}-02-15`);
   }, [calendarYear]);
+
+  useEffect(() => {
+    setFrequency(studyCadence);
+  }, [studyCadence]);
 
   const previewDates = useMemo(
     () =>
@@ -500,7 +516,7 @@ export function GuideHubView({
 
   const TABS: { id: GuideHubTab; label: string; icon: typeof Compass }[] = [
     { id: 'painel', label: 'Painel Geral', icon: Compass },
-    { id: 'ranking', label: 'Ranking', icon: Trophy },
+    { id: 'ranking', label: 'Pontuação e Ranking', icon: Trophy },
     { id: 'reunioes', label: 'Planejar Reuniões', icon: CalendarPlus },
     { id: 'acoes', label: 'Ações do Grupo', icon: HeartHandshake },
     { id: 'lideranca', label: 'Liderança', icon: ShieldCheck },
@@ -536,19 +552,198 @@ export function GuideHubView({
       </nav>
 
       {/* ================================================================ */}
-      {/* TAB: RANKING (Gráficos, Frequência e Fidelidade dos Casais)       */}
+      {/* TAB: PONTUAÇÃO E RANKING (Critérios, Gráficos e Ranking)          */}
       {/* ================================================================ */}
       {activeTab === 'ranking' && (
-        <div data-testid="guide-ranking-panel">
+        <div className="space-y-6" data-testid="guide-ranking-panel">
+          <section
+            aria-labelledby="guide-scoring-weights-title"
+            data-testid="guide-scoring-weights"
+            className="gp-card rounded-2xl border p-5 sm:p-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#261e0c] pb-4">
+              <div>
+                <div className="flex items-center gap-2 text-[#d9b24c]">
+                  <Trophy className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-medium tracking-wide">Regras de Pontuação</span>
+                </div>
+                <h2
+                  id="guide-scoring-weights-title"
+                  className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e]"
+                >
+                  Critérios de Pontuação
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
+                  Defina quantos pontos cada critério vale no ranking e nos gráficos abaixo.
+                  Convidados pontuam apenas quando confirmados como comparecidos na aba Frequência.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setConfirmRestoreWeights(true)}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 py-1.5 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Restaurar padrão</span>
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {/* Presença do casal */}
+              <div className="rounded-xl border border-[#2f2510] bg-black/80 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="guide-weight-presence-toggle"
+                    className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#f5efe0]"
+                  >
+                    <input
+                      id="guide-weight-presence-toggle"
+                      type="checkbox"
+                      checked={countPresence}
+                      onChange={(e) =>
+                        onUpdateLoyaltyConfig({
+                          ...loyaltyConfig,
+                          countPresence: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 accent-[#d9b24c]"
+                    />
+                    <span>Presença do casal</span>
+                  </label>
+                  <span className="text-[11px] text-[#a69d88]">Encontro completo</span>
+                </div>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <label htmlFor="guide-weight-presence" className="sr-only">
+                    Pontos por presença do casal
+                  </label>
+                  <input
+                    id="guide-weight-presence"
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={!countPresence}
+                    value={loyaltyConfig.presencePoints}
+                    onChange={(e) =>
+                      onUpdateLoyaltyConfig({
+                        ...loyaltyConfig,
+                        presencePoints: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="min-h-[38px] w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none disabled:opacity-40"
+                  />
+                  <span className="shrink-0 text-xs text-[#c8bfa8]">pts</span>
+                </div>
+              </div>
+
+              {/* Presença parcial */}
+              <div className="rounded-xl border border-[#2f2510] bg-black/80 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="guide-weight-partial-toggle"
+                    className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#f5efe0]"
+                  >
+                    <input
+                      id="guide-weight-partial-toggle"
+                      type="checkbox"
+                      checked={countPartial}
+                      onChange={(e) =>
+                        onUpdateLoyaltyConfig({
+                          ...loyaltyConfig,
+                          countPartial: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 accent-[#d9b24c]"
+                    />
+                    <span>Presença parcial</span>
+                  </label>
+                  <span className="text-[11px] text-[#a69d88]">Falta justificada</span>
+                </div>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <label htmlFor="guide-weight-partial" className="sr-only">
+                    Pontos por presença parcial
+                  </label>
+                  <input
+                    id="guide-weight-partial"
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={!countPartial}
+                    value={loyaltyConfig.partialPresencePoints}
+                    onChange={(e) =>
+                      onUpdateLoyaltyConfig({
+                        ...loyaltyConfig,
+                        partialPresencePoints: Math.max(
+                          0,
+                          Math.min(100, Number(e.target.value) || 0)
+                        ),
+                      })
+                    }
+                    className="min-h-[38px] w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none disabled:opacity-40"
+                  />
+                  <span className="shrink-0 text-xs text-[#c8bfa8]">pts</span>
+                </div>
+              </div>
+
+              {/* Convidado confirmado */}
+              <div className="rounded-xl border border-[#2f2510] bg-black/80 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="guide-weight-guests-toggle"
+                    className="flex cursor-pointer items-center gap-2 text-sm font-medium text-[#f5efe0]"
+                  >
+                    <input
+                      id="guide-weight-guests-toggle"
+                      type="checkbox"
+                      checked={countGuests}
+                      onChange={(e) =>
+                        onUpdateLoyaltyConfig({
+                          ...loyaltyConfig,
+                          countGuests: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 accent-[#d9b24c]"
+                    />
+                    <span>Convidado confirmado</span>
+                  </label>
+                  <span className="text-[11px] text-[#a69d88]">Por comparecido</span>
+                </div>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <label htmlFor="guide-weight-guests" className="sr-only">
+                    Pontos por convidado confirmado
+                  </label>
+                  <input
+                    id="guide-weight-guests"
+                    type="number"
+                    min={0}
+                    max={100}
+                    disabled={!countGuests}
+                    value={loyaltyConfig.guestPoints}
+                    onChange={(e) =>
+                      onUpdateLoyaltyConfig({
+                        ...loyaltyConfig,
+                        guestPoints: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="min-h-[38px] w-full rounded-lg border border-[#3a2d10] bg-black px-3 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none disabled:opacity-40"
+                  />
+                  <span className="shrink-0 text-xs text-[#c8bfa8]">pts</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <RankingDashboardPanel
             calendarYear={calendarYear}
+            studyCadence={studyCadence}
+            studyWeekday={studyWeekday}
             couples={couples}
             events={events}
             attendance={attendance}
             readingProgress={readingProgress}
             loyaltyConfig={loyaltyConfig}
             isAdmin={true}
-            onOpenAttendanceForEvent={() => onOpenAttendance()}
+            onOpenAttendanceForEvent={(eventId) => onOpenAttendance(eventId)}
             embedded={true}
           />
         </div>
@@ -559,10 +754,10 @@ export function GuideHubView({
       {/* ================================================================ */}
       {activeTab === 'painel' && (
         <div className="space-y-5" data-testid="guide-dashboard-panel">
-          {/* 8-metric Overview Strip (2 rows of 3/4) */}
+          {/* 5-metric Overview Strip */}
           <section
             aria-label="Indicadores do Painel do Guia"
-            className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+            className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
           >
             <button
               type="button"
@@ -570,7 +765,7 @@ export function GuideHubView({
               className="gp-card rounded-xl border p-3.5 text-left transition-colors hover:border-[#d9b24c]"
             >
               <p className="text-[11px] font-medium text-[#c8bfa8]">Casais cadastrados</p>
-              <p className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e] tabular-nums">
+              <p className="font-sans mt-1 text-2xl font-semibold tracking-tight text-[#f5dc8e] tabular-nums">
                 {summary.couplesCount}
               </p>
               <p className="mt-0.5 text-[11px] text-[#a69d88] tabular-nums">
@@ -584,7 +779,7 @@ export function GuideHubView({
               className="gp-card rounded-xl border p-3.5 text-left transition-colors hover:border-[#d9b24c]"
             >
               <p className="text-[11px] font-medium text-[#c8bfa8]">Membros e familiares</p>
-              <p className="font-serif-display mt-1 text-2xl font-bold text-[#f5efe0] tabular-nums">
+              <p className="font-sans mt-1 text-2xl font-semibold tracking-tight text-[#f5efe0] tabular-nums">
                 {summary.totalPeopleCount}
               </p>
               <p className="mt-0.5 text-[11px] text-[#a69d88] tabular-nums">
@@ -594,11 +789,11 @@ export function GuideHubView({
 
             <button
               type="button"
-              onClick={onOpenAttendance}
+              onClick={() => onOpenAttendance()}
               className="gp-card rounded-xl border p-3.5 text-left transition-colors hover:border-[#d9b24c]"
             >
               <p className="text-[11px] font-medium text-[#c8bfa8]">Presenças e faltas</p>
-              <p className="font-serif-display mt-1 text-2xl font-bold text-[#72e0a1] tabular-nums">
+              <p className="font-sans mt-1 text-2xl font-semibold tracking-tight text-[#72e0a1] tabular-nums">
                 {summary.totalPresences}
                 <span className="text-base font-normal text-[#a69d88]">
                   {' '}
@@ -616,23 +811,11 @@ export function GuideHubView({
               className="gp-card rounded-xl border p-3.5 text-left transition-colors hover:border-[#d9b24c]"
             >
               <p className="text-[11px] font-medium text-[#c8bfa8]">Eventos programados</p>
-              <p className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e] tabular-nums">
+              <p className="font-sans mt-1 text-2xl font-semibold tracking-tight text-[#f5dc8e] tabular-nums">
                 {summary.scheduledEventsCount}
               </p>
-              <p className="mt-0.5 text-[11px] text-[#a69d88]">Calendário {calendarYear}</p>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenMembers}
-              className="gp-card rounded-xl border p-3.5 text-left transition-colors hover:border-[#ffc069]"
-            >
-              <p className="text-[11px] font-medium text-[#c8bfa8]">Acompanhamentos</p>
-              <p className="font-serif-display mt-1 text-2xl font-bold text-[#ffc069] tabular-nums">
-                {summary.pendingCareCount + summary.outreachAlerts.length}
-              </p>
-              <p className="mt-0.5 text-[11px] text-[#a69d88] tabular-nums">
-                {summary.pendingCareCount} pend. · {summary.outreachAlerts.length} atenção
+              <p className="mt-0.5 text-[11px] text-[#a69d88]">
+                {getStudyCadenceBadgeLabel(studyCadence, studyWeekday)} · {calendarYear}
               </p>
             </button>
 
@@ -642,7 +825,7 @@ export function GuideHubView({
               className="gp-card rounded-xl border p-3.5 text-left transition-colors hover:border-[#d9b24c]"
             >
               <p className="text-[11px] font-medium text-[#c8bfa8]">Ações do grupo</p>
-              <p className="font-serif-display mt-1 text-2xl font-bold text-[#f5efe0] tabular-nums">
+              <p className="font-sans mt-1 text-2xl font-semibold tracking-tight text-[#f5efe0] tabular-nums">
                 {summary.actionsPlannedCount + summary.actionsPendingCount}
                 <span className="text-base font-normal text-[#72e0a1]">
                   {' '}
@@ -711,203 +894,104 @@ export function GuideHubView({
 
           {/* 2-Column Operational Dashboard */}
           <div className="grid gap-5 lg:grid-cols-12">
-            {/* Left 6 cols: Pastoral Outreach & Pending Follow-ups */}
+            {/* Left 6 cols: Upcoming Meetings */}
             <section
-              aria-label="Visitas, atenção pastoral e acompanhamentos pendentes"
+              aria-label="Próximas reuniões do grupo"
               className="gp-card rounded-xl border p-5 lg:col-span-6"
             >
               <div className="flex items-center justify-between gap-2 border-b border-[#2b220d] pb-3">
                 <h2 className="font-serif-display flex items-center gap-2 text-xl font-bold text-[#f5dc8e]">
-                  <HeartHandshake className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
-                  <span>Cuidado Pastoral & Aproximação</span>
+                  <CalendarDays className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
+                  <span>Próximas Reuniões</span>
                 </h2>
                 <button
                   type="button"
-                  onClick={onOpenMembers}
+                  onClick={() => setActiveTab('reunioes')}
                   className="text-xs font-medium text-[#d9b24c] hover:text-[#f5dc8e]"
                 >
-                  Ver casais
+                  Planejar
                 </button>
               </div>
 
-              {summary.outreachAlerts.length === 0 && summary.pendingCareItems.length === 0 ? (
-                <div className="py-8 text-center">
-                  <CheckCircle2 className="mx-auto h-6 w-6 text-[#72e0a1]" aria-hidden="true" />
-                  <p className="mt-2 text-sm text-[#f5efe0]">
-                    Nenhum acompanhamento pendente no momento.
-                  </p>
-                  <p className="mt-1 text-xs text-[#c8bfa8]">
-                    Registre visitas ou contatos diretamente na ficha de cada casal em Membros.
-                  </p>
-                </div>
-              ) : (
-                <div className="mt-3 space-y-3">
-                  {summary.outreachAlerts.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#ffc069]">
-                        Casais para aproximação
+              <ul className="mt-3 divide-y divide-[#241c0c]">
+                {summary.upcomingMeetings.map((evt) => (
+                  <li
+                    key={evt.id}
+                    className="flex items-center justify-between gap-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[#f5efe0]">{evt.title}</p>
+                      <p className="mt-0.5 text-xs text-[#c8bfa8] tabular-nums">
+                        <span className="font-semibold text-[#ffc069]">
+                          {formatShortDate(evt.date)}
+                        </span>{' '}
+                        · {evt.time || '20:00'}
+                        {evt.host ? ` · Anfitrião: ${evt.host}` : ''}
+                        {evt.minister ? ` · Min.: ${evt.minister}` : ''}
                       </p>
-                      {summary.outreachAlerts.map((alert) => (
-                        <div
-                          key={alert.coupleId}
-                          className="flex items-center justify-between gap-3 rounded-lg border border-[#ff9a1f]/35 bg-black px-3 py-2.5"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-[#f5efe0]">
-                              {alert.shortName}
-                            </p>
-                            <p className="inline-flex items-center gap-1 text-xs text-[#ffc069]">
-                              <AlertCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              <span>{alert.outreachReason}</span>
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onOpenCoupleCare(alert.coupleId)}
-                            className="shrink-0 whitespace-nowrap rounded-lg border border-[#d9b24c]/60 bg-black px-2.5 py-1.5 text-xs font-medium text-[#f5dc8e] hover:bg-[#d9b24c] hover:text-black"
-                          >
-                            Acompanhar
-                          </button>
-                        </div>
-                      ))}
                     </div>
-                  )}
-
-                  {summary.pendingCareItems.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]">
-                        Visitas e contatos pendentes
-                      </p>
-                      {summary.pendingCareItems.map((item) => (
-                        <div
-                          key={item.record.id}
-                          className="flex items-start justify-between gap-3 rounded-lg border border-[#3a2d10] bg-black/70 px-3 py-2.5"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-[#f5efe0]">
-                              {item.coupleShortName}{' '}
-                              <span className="text-xs font-normal text-[#c8bfa8] tabular-nums">
-                                · {formatShortDate(item.record.date)}
-                              </span>
-                            </p>
-                            <p className="mt-0.5 text-xs text-[#c8bfa8]">
-                              {item.record.plannedAction}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onOpenCoupleCare(item.coupleId)}
-                            className="shrink-0 rounded-md border border-[#4a3a14] px-2.5 py-1 text-xs text-[#f5dc8e] hover:border-[#d9b24c]"
-                          >
-                            Abrir
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+                    <button
+                      type="button"
+                      onClick={() => onSelectEvent(evt)}
+                      className="shrink-0 rounded-lg border border-[#4a3a14] bg-black px-2.5 py-1 text-xs font-medium text-[#f5dc8e] hover:border-[#d9b24c]"
+                    >
+                      Detalhes
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </section>
 
-            {/* Right 6 cols: Upcoming Meetings + Selected Birthdays */}
-            <div className="space-y-5 lg:col-span-6">
-              <section
-                aria-label="Próximas reuniões do grupo"
-                className="gp-card rounded-xl border p-5"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-[#2b220d] pb-3">
-                  <h2 className="font-serif-display flex items-center gap-2 text-xl font-bold text-[#f5dc8e]">
-                    <CalendarDays className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
-                    <span>Próximas Reuniões</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('reunioes')}
-                    className="text-xs font-medium text-[#d9b24c] hover:text-[#f5dc8e]"
-                  >
-                    Planejar
-                  </button>
-                </div>
+            {/* Right 6 cols: Upcoming Birthdays */}
+            <section
+              aria-label="Próximos aniversariantes selecionados"
+              className="gp-card rounded-xl border p-5 lg:col-span-6"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-[#2b220d] pb-3">
+                <h2 className="font-serif-display flex items-center gap-2 text-xl font-bold text-[#f5dc8e]">
+                  <Cake className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
+                  <span>Próximos Aniversariantes</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={onOpenBirthdays}
+                  className="text-xs font-medium text-[#d9b24c] hover:text-[#f5dc8e]"
+                >
+                  Ver todos
+                </button>
+              </div>
 
-                <ul className="mt-3 divide-y divide-[#241c0c]">
-                  {summary.upcomingMeetings.map((evt) => (
+              {summary.upcomingBirthdays.length === 0 ? (
+                <p className="py-5 text-center text-xs text-[#c8bfa8]">
+                  Nenhum aniversariante selecionado para exibição no calendário.
+                </p>
+              ) : (
+                <ul className="mt-2.5 divide-y divide-[#241c0c]">
+                  {summary.upcomingBirthdays.map((item) => (
                     <li
-                      key={evt.id}
-                      className="flex items-center justify-between gap-3 py-2.5"
+                      key={item.id}
+                      className="flex items-center justify-between gap-2 py-2 text-xs tabular-nums"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-[#f5efe0]">{evt.title}</p>
-                        <p className="mt-0.5 text-xs text-[#c8bfa8] tabular-nums">
-                          <span className="font-semibold text-[#ffc069]">
-                            {formatShortDate(evt.date)}
-                          </span>{' '}
-                          · {evt.time || '20:00'}
-                          {evt.host ? ` · Anfitrião: ${evt.host}` : ''}
-                          {evt.minister ? ` · Min.: ${evt.minister}` : ''}
-                        </p>
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <span className="font-semibold text-[#ffc069]">
+                          {pad2(item.day)}/{pad2(item.month)}
+                        </span>
+                        <span className="truncate text-sm font-medium text-[#f5efe0]">
+                          {formatFirstNamesDisplay(item.name)}
+                        </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onSelectEvent(evt)}
-                        className="shrink-0 rounded-lg border border-[#4a3a14] bg-black px-2.5 py-1 text-xs font-medium text-[#f5dc8e] hover:border-[#d9b24c]"
-                      >
-                        Detalhes
-                      </button>
+                      <span className="shrink-0 text-[#c8bfa8]">
+                        {item.daysUntil === 0
+                          ? 'Hoje'
+                          : item.daysUntil === 1
+                            ? 'Amanhã'
+                            : `em ${item.daysUntil}d`}
+                      </span>
                     </li>
                   ))}
                 </ul>
-              </section>
-
-              <section
-                aria-label="Próximos aniversariantes selecionados"
-                className="gp-card rounded-xl border p-5"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-[#2b220d] pb-3">
-                  <h2 className="font-serif-display flex items-center gap-2 text-xl font-bold text-[#f5dc8e]">
-                    <Cake className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
-                    <span>Próximos Aniversariantes</span>
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={onOpenBirthdays}
-                    className="text-xs font-medium text-[#d9b24c] hover:text-[#f5dc8e]"
-                  >
-                    Ver todos
-                  </button>
-                </div>
-
-                {summary.upcomingBirthdays.length === 0 ? (
-                  <p className="py-5 text-center text-xs text-[#c8bfa8]">
-                    Nenhum aniversariante selecionado para exibição no calendário.
-                  </p>
-                ) : (
-                  <ul className="mt-2.5 divide-y divide-[#241c0c]">
-                    {summary.upcomingBirthdays.map((item) => (
-                      <li
-                        key={item.id}
-                        className="flex items-center justify-between gap-2 py-2 text-xs tabular-nums"
-                      >
-                        <div className="flex min-w-0 items-baseline gap-2">
-                          <span className="font-semibold text-[#ffc069]">
-                            {pad2(item.day)}/{pad2(item.month)}
-                          </span>
-                          <span className="truncate text-sm font-medium text-[#f5efe0]">
-                            {formatFirstNamesDisplay(item.name)}
-                          </span>
-                        </div>
-                        <span className="shrink-0 text-[#c8bfa8]">
-                          {item.daysUntil === 0
-                            ? 'Hoje'
-                            : item.daysUntil === 1
-                              ? 'Amanhã'
-                              : `em ${item.daysUntil}d`}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            </div>
+              )}
+            </section>
           </div>
         </div>
       )}
@@ -984,16 +1068,16 @@ export function GuideHubView({
 
                 <div>
                   <label htmlFor="plan-count" className="mb-1 block text-xs text-[#f5efe0]">
-                    Quantidade
+                    Quantidade (até 52)
                   </label>
                   <input
                     id="plan-count"
                     type="number"
                     min={1}
-                    max={12}
+                    max={52}
                     value={meetingCount}
                     onChange={(e) =>
-                      setMeetingCount(Math.max(1, Math.min(12, Number(e.target.value) || 1)))
+                      setMeetingCount(Math.max(1, Math.min(52, Number(e.target.value) || 1)))
                     }
                     className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] tabular-nums focus:border-[#d9b24c] focus:outline-none"
                   />
@@ -1642,13 +1726,13 @@ export function GuideHubView({
                 {
                   role: 'guia' as LeadershipRole,
                   title: 'Guia do Grupo',
-                  subtitle: 'Responsável principal pela condução, cuidado e organização',
+                  subtitle: 'Responsável principal pela condução e organização do grupo',
                   person: currentLeaders.guia,
                 },
                 {
                   role: 'aprendiz' as LeadershipRole,
                   title: 'Aprendiz do Guia',
-                  subtitle: 'Em preparação e apoio no planejamento e acompanhamento',
+                  subtitle: 'Em preparação e apoio no planejamento e condução das reuniões',
                   person: currentLeaders.aprendiz,
                 },
               ] as const
@@ -1922,7 +2006,7 @@ export function GuideHubView({
                     rows={2}
                     value={leaderNotes}
                     onChange={(e) => setLeaderNotes(e.target.value)}
-                    placeholder="Atividades conduzidas, preparo pastoral, substituições..."
+                    placeholder="Atividades conduzidas, preparo para liderança, substituições..."
                     className="w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
                   />
                 </div>
@@ -1971,19 +2055,14 @@ export function GuideHubView({
                       desc: 'Ajudar na agenda, temas, anfitriões e escala de ministração.',
                     },
                     {
-                      key: 'canAccessCare' as const,
-                      label: 'Acessar acompanhamento pastoral dos casais',
-                      desc: 'Visualizar e registrar visitas, contatos e necessidades de acolhimento.',
-                    },
-                    {
                       key: 'canPlanActions' as const,
                       label: 'Planejar ações de fortalecimento do grupo',
                       desc: 'Organizar comunhões, orações e atividades com as famílias.',
                     },
                     {
                       key: 'canTakeAttendance' as const,
-                      label: 'Realizar chamada e controle de presença',
-                      desc: 'Registrar frequência dos casais e convidados nas reuniões.',
+                      label: 'Registrar frequência e convidados',
+                      desc: 'Registrar presenças, faltas e convidados nas reuniões.',
                     },
                   ] as const
                 ).map((perm) => (
@@ -2012,7 +2091,7 @@ export function GuideHubView({
                   Responsabilidades nas Reuniões
                 </h3>
                 <p className="mt-1 text-xs text-[#c8bfa8]">
-                  Alinhamento entre Guia e Aprendiz para condução das reuniões e cuidado do grupo.
+                  Alinhamento entre Guia e Aprendiz para condução e organização das reuniões.
                 </p>
                 <label htmlFor="leadership-resp-note" className="sr-only">
                   Responsabilidades nas reuniões
@@ -2083,6 +2162,22 @@ export function GuideHubView({
           </div>
         </div>
       )}
+
+      <ConfirmRestoreModal
+        open={confirmRestoreWeights}
+        title="Deseja restaurar a pontuação padrão?"
+        description="Os critérios de pontuação (Presença do casal, Presença parcial e Convidado confirmado) voltarão aos valores originais do sistema."
+        warningText="As alterações personalizadas de pontos serão substituídas pelos padrões."
+        confirmLabel="Sim, restaurar padrão"
+        onConfirm={() => {
+          onUpdateLoyaltyConfig({
+            ...DEFAULT_LOYALTY_CONFIG,
+            bonusItems: DEFAULT_LOYALTY_CONFIG.bonusItems.map((b) => ({ ...b })),
+          });
+          setConfirmRestoreWeights(false);
+        }}
+        onCancel={() => setConfirmRestoreWeights(false)}
+      />
     </div>
   );
 }

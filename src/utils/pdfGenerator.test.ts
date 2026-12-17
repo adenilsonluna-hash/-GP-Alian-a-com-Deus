@@ -11,6 +11,7 @@ import {
   sanitizePdfText,
 } from './pdfGenerator';
 import { DEFAULT_APP_SETTINGS } from './storage';
+import { syncEventsWithStudySchedule } from './studyScheduleMath';
 
 test('buildCalendarPdfDocument generates a valid 2-page PDF in dark theme with custom settings', () => {
   const doc = buildCalendarPdfDocument({
@@ -29,6 +30,29 @@ test('buildCalendarPdfDocument generates a valid 2-page PDF in dark theme with c
   assert.ok(output.byteLength > 2000, 'PDF buffer should contain full calendar content');
   const header = new TextDecoder('latin1').decode(new Uint8Array(output).slice(0, 7));
   assert.equal(header, '%PDF-1.');
+});
+
+test('buildCalendarPdfDocument handles dense weekly schedule (49 studies) cleanly in 2 A4 pages', () => {
+  const weeklyEvents = syncEventsWithStudySchedule(DEFAULT_EVENTS_2027, {
+    year: 2027,
+    studyCadence: 'weekly',
+    studyWeekday: 5,
+  });
+  const doc = buildCalendarPdfDocument({
+    theme: 'light',
+    events: weeklyEvents,
+    birthdays: [{ id: 'b1', name: 'Carlos e Ana', day: 12, month: 2 }],
+    logoDataUrl: null,
+    settings: {
+      ...DEFAULT_APP_SETTINGS,
+      studyCadence: 'weekly',
+      studyWeekday: 5,
+    },
+  });
+
+  assert.equal(doc.getNumberOfPages(), 2);
+  const output = doc.output('arraybuffer');
+  assert.ok(output.byteLength > 2500, 'Weekly PDF buffer should contain all weekly events');
 });
 
 test('buildCalendarPdfDocument generates 1-page PDFs for monthly and quarterly periods', () => {

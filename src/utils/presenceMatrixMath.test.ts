@@ -56,7 +56,9 @@ const sampleAttendance: AttendanceMap = {
     presentCoupleIds: ['c1', 'c2'],
     coupleStatuses: { c1: 'present', c2: 'partial' },
     partialNotes: { c2: 'Somente Carlos presente' },
-    guests: [{ id: 'g1', name: 'Pedro', broughtByCoupleId: 'c1', broughtByGroup: 'GP Aliança' }],
+    guests: [
+      { id: 'g1', name: 'Pedro', broughtByCoupleId: 'c1', broughtByGroup: 'GP Aliança', attended: true },
+    ],
     visitorsCount: 1,
     completed: true,
   },
@@ -93,6 +95,24 @@ test('presenceMatrixMath filters couples by search query and meeting status', ()
   );
   assert.equal(searchShort.length, 1);
   assert.equal(searchShort[0].id, 'c1');
+
+  const withGuests = filterCouplesForAttendance(
+    sampleCouples,
+    sampleAttendance.e1,
+    'guests',
+    ''
+  );
+  assert.equal(withGuests.length, 1);
+  assert.equal(withGuests[0].id, 'c1');
+
+  const onlyAbsent = filterCouplesForAttendance(
+    sampleCouples,
+    sampleAttendance.e2,
+    'absent',
+    ''
+  );
+  assert.equal(onlyAbsent.length, 1);
+  assert.equal(onlyAbsent[0].id, 'c2');
 });
 
 test('presenceMatrixMath builds accurate monthly presence matrix rows with rates and points', () => {

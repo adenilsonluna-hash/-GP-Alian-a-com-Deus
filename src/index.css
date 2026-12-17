@@ -41,6 +41,8 @@
 
   h1, h2, h3, .font-serif-display {
     font-family: var(--font-display);
+    font-variant-numeric: lining-nums;
+    font-feature-settings: "lnum" 1;
   }
 
   button:not(:disabled),
@@ -135,7 +137,8 @@
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "lnum" 1, "tnum" 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

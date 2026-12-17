@@ -6,10 +6,15 @@ import {
   AttendanceRecord,
   PresenceStatus,
 } from '../types/calendar';
-import { computeMeetingPointsForCouple, getCouplePresenceStatus } from './loyaltyMath';
+import {
+  computeMeetingPointsForCouple,
+  getCouplePresenceStatus,
+  getExplicitCouplePresenceStatus,
+  isGuestConfirmedPresent,
+} from './loyaltyMath';
 import { getCoupleFirstNames } from './nameFormat';
 
-export type PresenceStatusFilter = 'all' | PresenceStatus;
+export type PresenceStatusFilter = 'all' | 'pending' | PresenceStatus | 'guests';
 
 export interface MonthlyMatrixCell {
   eventId: string;
@@ -53,14 +58,21 @@ export function filterCouplesForAttendance(
 ): GroupCouple[] {
   const q = query.trim().toLowerCase();
   return couples.filter((couple) => {
+    const coupleGuests = (record?.guests ?? []).filter(
+      (g) => g.broughtByCoupleId === couple.id
+    );
     if (q) {
+      const codeMatch = (couple.registrationCode ?? '').toLowerCase().includes(q);
       const fullMatch = couple.names.toLowerCase().includes(q);
       const shortMatch = getCoupleFirstNames(couple).toLowerCase().includes(q);
-      if (!fullMatch && !shortMatch) return false;
+      const guestMatch = coupleGuests.some((g) => g.name.toLowerCase().includes(q));
+      if (!codeMatch && !fullMatch && !shortMatch && !guestMatch) return false;
     }
-    if (statusFilter !== 'all' && record) {
-      const st = getCouplePresenceStatus(record, couple.id);
-      if (st !== statusFilter) return false;
+    if (statusFilter !== 'all') {
+      const explicitStatus = getExplicitCouplePresenceStatus(record ?? undefined, couple.id);
+      if (statusFilter === 'pending') return explicitStatus === null;
+      if (statusFilter === 'guests') return coupleGuests.length > 0;
+      return explicitStatus === statusFilter;
     }
     return true;
   });
@@ -94,7 +106,7 @@ export function buildMonthlyPresenceMatrix(
       const pts = computeMeetingPointsForCouple(rec, couple.id, loyaltyConfig);
       monthPoints += pts.totalPts;
       const guestCount = (rec?.guests ?? []).filter(
-        (g) => g.broughtByCoupleId === couple.id
+        (g) => g.broughtByCoupleId === couple.id && isGuestConfirmedPresent(g)
       ).length;
       const hasPartialNote = Boolean(rec?.partialNotes?.[couple.id]?.trim());
 

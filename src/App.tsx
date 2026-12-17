@@ -29,7 +29,6 @@ import {
   BirthdayMember,
   CalendarEvent,
   CalendarFilterState,
-  CoupleCareProfile,
   GroupAction,
   GroupCouple,
   IndividualSpousePresence,
@@ -39,6 +38,7 @@ import {
   PresenceStatus,
   PrintDocType,
   ReadingProgressState,
+  StudyCadence,
   ViewMode,
 } from './types/calendar';
 import {
@@ -57,18 +57,33 @@ import {
   toIsoDate,
 } from './utils/calendarMath';
 import {
+  buildDefaultFooterNoticeForYear,
   clampCalendarYear,
   remapEventsToYear,
   updateSettingsForYear,
 } from './utils/calendarYearMath';
 import {
-  addLoyaltyBonusRule,
+  buildDynamicCalendarDescription,
+  getWeekdayFullLabel,
+  isStandardCalendarDescription,
+  normalizeStudyCadence,
+  normalizeStudyWeekday,
+  syncEventsWithStudySchedule,
+} from './utils/studyScheduleMath';
+import {
   addMeetingGuest,
-  computeLoyaltyLeaderboard,
+  clearCouplePresenceStatus,
+  clearEventAttendance,
   removeMeetingGuest,
   setCouplePresenceStatus,
-  toggleCoupleBonusItem,
+  toggleMeetingGuestAttended,
 } from './utils/loyaltyMath';
+import {
+  formatCoupleCodesSummary,
+  getNextSpouseRegistrationCodes,
+  sanitizeNumericCodeInput,
+  sortCouplesByRegistrationCode,
+} from './utils/memberCode';
 import {
   setIndividualSpousePresence,
   syncBirthdaysFromCouples,
@@ -135,7 +150,6 @@ export default function App() {
   const [adminSecurity, setAdminSecurity] = useState<AdminSecurityConfig>(() => loadAdminSecurity());
   const [leadership, setLeadership] = useState<LeadershipConfig>(() => loadLeadership());
   const [groupActions, setGroupActions] = useState<GroupAction[]>(() => loadGroupActions());
-  const [careTargetCoupleId, setCareTargetCoupleId] = useState<string | null>(null);
 
   const [isAdmin, setIsAdmin] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -154,6 +168,7 @@ export default function App() {
   const [guideInitialTab, setGuideInitialTab] = useState<GuideHubTab | null>(null);
   const [selectedPrintDoc, setSelectedPrintDoc] = useState<PrintDocType>('calendar');
   const [whatsappTargetEventId, setWhatsappTargetEventId] = useState<string | null>(null);
+  const [attendanceTargetEventId, setAttendanceTargetEventId] = useState<string | null>(null);
   const [filter, setFilter] = useState<CalendarFilterState>({
     search: '',
     category: 'all',
@@ -269,11 +284,6 @@ export default function App() {
     [events, selectedEventId]
   );
 
-  const loyaltyRanking = useMemo(
-    () => computeLoyaltyLeaderboard(couples, events, attendance, loyaltyConfig, 'all'),
-    [couples, events, attendance, loyaltyConfig]
-  );
-
   const shareUrl = useMemo(() => {
     if (typeof window === 'undefined') return '?modo=calendario';
     return buildPublicShareCalendarUrl(window.location.origin, window.location.pathname);
@@ -302,7 +312,12 @@ export default function App() {
   };
 
   const handleResetDefaults = () => {
-    const fresh = resetEventsToDefault(activeYear, settings.birthdayCadence);
+    const fresh = resetEventsToDefault(
+      activeYear,
+      settings.birthdayCadence,
+      settings.studyCadence,
+      settings.studyWeekday
+    );
     setEvents(fresh);
     setSelectedEventId(null);
     showNotice(`Calendário restaurado para a programação original de ${activeYear}.`);
@@ -317,11 +332,65 @@ export default function App() {
     const targetYear = clampCalendarYear(nextYear);
     if (targetYear === activeYear) return;
     const nextSettings = updateSettingsForYear(settings, targetYear);
-    const nextEvents = remapEventsToYear(events, activeYear, targetYear);
+    const remapped = remapEventsToYear(events, activeYear, targetYear);
+    const synced = syncEventsWithStudySchedule(remapped, {
+      year: targetYear,
+      studyCadence: nextSettings.studyCadence,
+      studyWeekday: nextSettings.studyWeekday,
+      defaultStudyTime: nextSettings.defaultStudyTime,
+      defaultLocation: nextSettings.defaultLocation,
+    });
     setSettings(nextSettings);
-    setEvents(nextEvents);
+    setEvents(synced);
     setSelectedEventId(null);
     showNotice(`Calendário atualizado automaticamente para ${targetYear}.`);
+  };
+
+  const handleChangeStudySchedule = (
+    nextCadence: StudyCadence,
+    nextWeekday: number
+  ) => {
+    const safeCadence = normalizeStudyCadence(nextCadence);
+    const safeWeekday = normalizeStudyWeekday(nextWeekday);
+    if (
+      safeCadence === settings.studyCadence &&
+      safeWeekday === settings.studyWeekday
+    ) {
+      return;
+    }
+
+    const syncedEvents = syncEventsWithStudySchedule(events, {
+      year: activeYear,
+      studyCadence: safeCadence,
+      studyWeekday: safeWeekday,
+      defaultStudyTime: settings.defaultStudyTime,
+      defaultLocation: settings.defaultLocation,
+    });
+
+    const isDefaultNotice =
+      !settings.footerNotice.trim() ||
+      /Sexta-feira Santa/i.test(settings.footerNotice) ||
+      /véspera de Natal/i.test(settings.footerNotice) ||
+      /Natal \(24–25\/12\)/i.test(settings.footerNotice);
+
+    const nextSettings: AppSettings = {
+      ...settings,
+      studyCadence: safeCadence,
+      studyWeekday: safeWeekday,
+      description: isStandardCalendarDescription(settings.description)
+        ? buildDynamicCalendarDescription(safeCadence, safeWeekday, settings.birthdayCadence)
+        : settings.description,
+      footerNotice: isDefaultNotice
+        ? buildDefaultFooterNoticeForYear(activeYear, safeWeekday)
+        : settings.footerNotice,
+    };
+
+    const nextStudyCount = syncedEvents.filter((e) => e.category === 'study').length;
+    setSettings(nextSettings);
+    setEvents(syncedEvents);
+    showNotice(
+      `Estudos atualizados para ${safeCadence === 'weekly' ? 'semanal' : 'quinzenal'} (${getWeekdayFullLabel(safeWeekday)}): ${nextStudyCount} encontros em ${activeYear}.`
+    );
   };
 
   const handleResetSettings = () => {
@@ -369,7 +438,7 @@ export default function App() {
     setEvents(parsed.events);
     setBirthdays(parsed.birthdays);
     setReadingProgress(parsed.readingProgress);
-    if (parsed.couples) setCouples(parsed.couples);
+    if (parsed.couples) setCouples(sortCouplesByRegistrationCode(parsed.couples));
     if (parsed.attendance) setAttendance(parsed.attendance);
     if (parsed.loyaltyConfig) setLoyaltyConfig(parsed.loyaltyConfig);
     if (parsed.leadership) setLeadership(parsed.leadership);
@@ -379,7 +448,13 @@ export default function App() {
   };
 
   const handleChangeBirthdayCadence = (cadence: BirthdayCadence) => {
-    setSettings((prev) => ({ ...prev, birthdayCadence: cadence }));
+    setSettings((prev) => ({
+      ...prev,
+      birthdayCadence: cadence,
+      description: isStandardCalendarDescription(prev.description)
+        ? buildDynamicCalendarDescription(prev.studyCadence, prev.studyWeekday, cadence)
+        : prev.description,
+    }));
     showNotice(`Aniversariantes reorganizados: ${getBirthdayCadenceLabel(cadence)}.`);
   };
 
@@ -453,13 +528,22 @@ export default function App() {
     setAttendance((prev) => setCouplePresenceStatus(prev, eventId, coupleId, status, partialNote));
   };
 
-  const handleToggleCoupleBonus = (eventId: string, coupleId: string, bonusItemId: string) => {
-    setAttendance((prev) => toggleCoupleBonusItem(prev, eventId, coupleId, bonusItemId));
+  const handleClearCouplePresence = (eventId: string, coupleId: string) => {
+    setAttendance((prev) => clearCouplePresenceStatus(prev, eventId, coupleId));
+  };
+
+  const handleClearMeetingAttendance = (eventId: string) => {
+    setAttendance((prev) => clearEventAttendance(prev, eventId));
+    showNotice('Chamada do encontro zerada.');
   };
 
   const handleAddMeetingGuest = (eventId: string, guest: Omit<MeetingGuest, 'id'>) => {
     setAttendance((prev) => addMeetingGuest(prev, eventId, guest));
-    showNotice(`Convidado ${guest.name} registrado na reunião.`);
+    showNotice(`Convidado ${guest.name} adicionado. Confirme o comparecimento quando chegar.`);
+  };
+
+  const handleToggleMeetingGuestAttended = (eventId: string, guestId: string) => {
+    setAttendance((prev) => toggleMeetingGuestAttended(prev, eventId, guestId));
   };
 
   const handleRemoveMeetingGuest = (eventId: string, guestId: string) => {
@@ -477,15 +561,6 @@ export default function App() {
     setLoyaltyConfig(next);
   };
 
-  const handleAddLoyaltyRule = (input: {
-    label: string;
-    points: number;
-    description?: string;
-  }) => {
-    setLoyaltyConfig((prev) => addLoyaltyBonusRule(prev, input));
-    showNotice(`Item de pontuação "${input.label}" adicionado (+${input.points} pts).`);
-  };
-
   const handleSetIndividualSpousePresence = (
     eventId: string,
     coupleId: string,
@@ -495,29 +570,68 @@ export default function App() {
   };
 
   const handleSaveCouple = (coupleData: Omit<GroupCouple, 'id'>, editingId: string | null) => {
+    const existingCouple = editingId ? couples.find((c) => c.id === editingId) : undefined;
+    const [fallbackS1, fallbackS2] = getNextSpouseRegistrationCodes(couples);
+
+    const resolvedS1Code =
+      sanitizeNumericCodeInput(
+        coupleData.spouse1?.registrationCode ?? coupleData.registrationCode ?? ''
+      ) ||
+      sanitizeNumericCodeInput(
+        existingCouple?.spouse1?.registrationCode ?? existingCouple?.registrationCode ?? ''
+      ) ||
+      fallbackS1;
+
+    const resolvedS2Code = coupleData.spouse2?.name?.trim()
+      ? sanitizeNumericCodeInput(coupleData.spouse2.registrationCode ?? '') ||
+        sanitizeNumericCodeInput(existingCouple?.spouse2?.registrationCode ?? '') ||
+        fallbackS2
+      : '';
+
+    const normalizedCoupleData: Omit<GroupCouple, 'id'> = {
+      ...coupleData,
+      registrationCode: resolvedS1Code,
+      ...(coupleData.spouse1
+        ? {
+            spouse1: {
+              ...coupleData.spouse1,
+              registrationCode: resolvedS1Code,
+            },
+          }
+        : {}),
+      ...(coupleData.spouse2?.name?.trim()
+        ? {
+            spouse2: {
+              ...coupleData.spouse2,
+              registrationCode: resolvedS2Code,
+            },
+          }
+        : {}),
+    };
+
+    const codesLabel = formatCoupleCodesSummary(normalizedCoupleData);
+
     if (editingId) {
-      const updatedCouple: GroupCouple = { ...coupleData, id: editingId };
-      const nextCouples = couples.map((c) => (c.id === editingId ? updatedCouple : c));
+      const updatedCouple: GroupCouple = {
+        ...normalizedCoupleData,
+        id: editingId,
+      };
+      const nextCouples = sortCouplesByRegistrationCode(
+        couples.map((c) => (c.id === editingId ? updatedCouple : c))
+      );
       setCouples(nextCouples);
       setBirthdays((prev) => syncBirthdaysFromCouples(prev, nextCouples));
-      showNotice(`Cadastro de ${coupleData.names} atualizado e sincronizado.`);
+      showNotice(`Cadastro #${codesLabel} (${coupleData.names}) atualizado e sincronizado.`);
     } else {
       const created: GroupCouple = {
-        ...coupleData,
+        ...normalizedCoupleData,
         id: `cpl-${Date.now()}`,
       };
-      const nextCouples = [...couples, created];
+      const nextCouples = sortCouplesByRegistrationCode([...couples, created]);
       setCouples(nextCouples);
       setBirthdays((prev) => syncBirthdaysFromCouples(prev, nextCouples));
-      showNotice(`Casal ${coupleData.names} cadastrado no grupo.`);
+      showNotice(`Casal #${codesLabel} (${coupleData.names}) cadastrado no grupo.`);
     }
-  };
-
-  const handleUpdateCoupleCare = (coupleId: string, careProfile: CoupleCareProfile) => {
-    setCouples((prev) =>
-      prev.map((c) => (c.id === coupleId ? { ...c, careProfile } : c))
-    );
-    showNotice('Acompanhamento pastoral salvo.');
   };
 
   const handleToggleCoupleActive = (coupleId: string) => {
@@ -531,17 +645,6 @@ export default function App() {
     setCouples(nextCouples);
     setBirthdays((prev) => syncBirthdaysFromCouples(prev, nextCouples));
     showNotice('Casal removido do cadastro.');
-  };
-
-  const handleOpenCoupleCare = (coupleId: string) => {
-    if (!isAdmin) {
-      setCareTargetCoupleId(coupleId);
-      handleRequestAdminLogin('members');
-      return;
-    }
-    setCareTargetCoupleId(coupleId);
-    setActiveView('members');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSaveAction = (actionData: Omit<GroupAction, 'id'>, editingId: string | null) => {
@@ -581,6 +684,13 @@ export default function App() {
     }
     setWhatsappTargetEventId(evt.id);
     setActiveView('whatsapp');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenAttendanceForEvent = (evt: CalendarEvent) => {
+    setAttendanceTargetEventId(evt.id);
+    setPresenceTab('chamada');
+    setActiveView('analytics');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -631,16 +741,6 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleOpenGuideRanking = () => {
-    setGuideInitialTab('ranking');
-    if (!isAdmin) {
-      handleRequestAdminLogin('guide');
-      return;
-    }
-    setActiveView('guide');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   const handleNavigateSidebar = (target: SidebarNavTarget) => {
     if (target.view === 'analytics') {
       setPresenceTab('chamada');
@@ -661,23 +761,23 @@ export default function App() {
     },
     guide: {
       title: `Painel do Guia · ${settings.groupName}`,
-      subtitle: 'Visão geral pastoral, ranking, planejamento de reuniões, ações de comunhão e liderança',
+      subtitle: 'Visão geral do grupo, ranking, planejamento de reuniões, ações de comunhão e liderança',
     },
     analytics: {
-      title: `Presença · ${settings.groupName}`,
-      subtitle: `${couples.filter((c) => c.active).length} casais ativos · Lista rápida, grade mensal, convidados e frequência`,
+      title: `Frequência · ${settings.groupName}`,
+      subtitle: `${couples.filter((c) => c.active).length} casais ativos · Presenças, faltas e convidados por encontro`,
     },
     members: {
       title: `Membros · ${settings.groupName}`,
-      subtitle: `${couples.filter((c) => c.active).length} ${couples.filter((c) => c.active).length === 1 ? 'casal ativo' : 'casais ativos'} · Cadastro único, familiares, aniversários e cuidado pastoral`,
+      subtitle: `${couples.filter((c) => c.active).length} ${couples.filter((c) => c.active).length === 1 ? 'casal ativo' : 'casais ativos'} · Código individual, familiares e aniversários`,
     },
     whatsapp: {
       title: `Convites e Cards WhatsApp · Gemini`,
       subtitle: 'Geração automática de mensagens e cards visuais para estudos e confraternizações',
     },
     reading: {
-      title: 'Plano de Leitura Cronológica · 365 Dias',
-      subtitle: `${readingProgress.completedDays.length} de 365 dias concluídos · Ordem histórica dos eventos`,
+      title: 'Leitura 365 dias',
+      subtitle: `${readingProgress.completedDays.length} de 365 dias concluídos · Ordem cronológica da Bíblia`,
     },
     birthdays: {
       title: `Aniversariantes · ${settings.groupName}`,
@@ -689,7 +789,7 @@ export default function App() {
     },
     print: {
       title: 'Central de Impressão e PDF',
-      subtitle: 'Calendário, Plano de Leitura 365 dias e Agenda · Anual, Mensal ou Trimestral',
+      subtitle: 'Calendário, Leitura 365 dias e Agenda · Anual, Mensal ou Trimestral',
     },
     settings: {
       title: 'Configurações',
@@ -719,6 +819,8 @@ export default function App() {
           studyCount={counts.study}
           fellowshipCount={counts.fellowship}
           birthdayCount={counts.birthday}
+          isAdmin={isAdmin}
+          onChangeStudySchedule={handleChangeStudySchedule}
           onSelectEvent={(evt) => setSelectedEventId(evt.id)}
         />
       ) : (
@@ -828,6 +930,8 @@ export default function App() {
           (isAdmin ? (
             <GuideHubView
               calendarYear={activeYear}
+              studyCadence={settings.studyCadence}
+              studyWeekday={settings.studyWeekday}
               couples={couples}
               events={events}
               birthdays={birthdays}
@@ -843,16 +947,17 @@ export default function App() {
               onClearInitialTab={() => setGuideInitialTab(null)}
               onSelectEvent={(evt) => setSelectedEventId(evt.id)}
               onAddGeneratedEvents={handleCreateEvents}
-              onOpenCoupleCare={handleOpenCoupleCare}
               onOpenMembers={() => handleChangeView('members')}
               onOpenBirthdays={() => handleChangeView('birthdays')}
-              onOpenAttendance={() =>
-                handleNavigateSidebar({ view: 'analytics', presenceTab: 'chamada' })
-              }
+              onOpenAttendance={(eventId?: string) => {
+                if (eventId) setAttendanceTargetEventId(eventId);
+                handleNavigateSidebar({ view: 'analytics', presenceTab: 'chamada' });
+              }}
               onSaveAction={handleSaveAction}
               onUpdateActionStatus={handleUpdateActionStatus}
               onDeleteAction={handleDeleteAction}
               onUpdateLeadership={handleUpdateLeadership}
+              onUpdateLoyaltyConfig={handleUpdateLoyaltyConfig}
             />
           ) : (
             <div className="mx-auto max-w-lg px-4 py-16 text-center">
@@ -862,8 +967,8 @@ export default function App() {
                   Painel reservado ao Guia e Liderança
                 </h2>
                 <p className="mt-2 text-sm text-[#c8bfa8]">
-                  Entre com a senha administrativa para acompanhar os casais, ver o ranking,
-                  planejar reuniões e gerenciar a liderança do grupo.
+                  Entre com a senha administrativa para ver o ranking, planejar reuniões e
+                  gerenciar a liderança do grupo.
                 </p>
                 <button
                   type="button"
@@ -881,6 +986,8 @@ export default function App() {
           <AnalyticsView
             mode="chamada"
             calendarYear={activeYear}
+            studyCadence={settings.studyCadence}
+            studyWeekday={settings.studyWeekday}
             groupName={settings.groupName}
             couples={couples}
             events={events}
@@ -888,19 +995,19 @@ export default function App() {
             readingProgress={readingProgress}
             loyaltyConfig={loyaltyConfig}
             isAdmin={isAdmin}
+            initialEventId={attendanceTargetEventId}
+            onClearInitialEventId={() => setAttendanceTargetEventId(null)}
             onSwitchMode={setPresenceTab}
-            onOpenRanking={handleOpenGuideRanking}
             onRequestAdminLogin={() => handleRequestAdminLogin('analytics')}
             onSetCouplePresence={handleSetCouplePresence}
+            onClearCouplePresence={handleClearCouplePresence}
+            onClearMeetingAttendance={handleClearMeetingAttendance}
             onSetIndividualSpousePresence={handleSetIndividualSpousePresence}
-            onToggleCoupleBonus={handleToggleCoupleBonus}
             onAddMeetingGuest={handleAddMeetingGuest}
+            onToggleMeetingGuestAttended={handleToggleMeetingGuestAttended}
             onRemoveMeetingGuest={handleRemoveMeetingGuest}
             onUpdateEventAttendance={handleUpdateEventAttendance}
-            onUpdateLoyaltyConfig={handleUpdateLoyaltyConfig}
-            onAddLoyaltyRule={handleAddLoyaltyRule}
             onOpenEventWhatsApp={handleOpenEventWhatsApp}
-            onOpenCoupleCare={handleOpenCoupleCare}
           />
         )}
 
@@ -910,13 +1017,7 @@ export default function App() {
               couples={couples}
               events={events}
               attendance={attendance}
-              leadership={leadership}
-              loyaltyRanking={loyaltyRanking}
-              canAccessCare={true}
-              initialCareCoupleId={careTargetCoupleId}
-              onClearInitialCareCouple={() => setCareTargetCoupleId(null)}
               onSaveCouple={handleSaveCouple}
-              onUpdateCoupleCare={handleUpdateCoupleCare}
               onToggleCoupleActive={handleToggleCoupleActive}
               onRemoveCouple={handleRemoveCouple}
             />
@@ -928,8 +1029,8 @@ export default function App() {
                   Acesso restrito a administradores
                 </h2>
                 <p className="mt-2 text-sm text-[#c8bfa8]">
-                  O cadastro completo de membros com endereços, telefones e acompanhamento pastoral
-                  é protegido.
+                  O cadastro completo de membros com códigos individuais, endereços e telefones é
+                  protegido.
                 </p>
                 <button
                   type="button"
@@ -1021,13 +1122,11 @@ export default function App() {
               key={settingsVersion}
               settings={settings}
               adminSecurity={adminSecurity}
-              loyaltyConfig={loyaltyConfig}
               shareUrl={shareUrl}
               onUpdateSettings={handleUpdateSettings}
               onChangeCalendarYear={handleChangeCalendarYear}
+              onChangeStudySchedule={handleChangeStudySchedule}
               onUpdateAdminSecurity={handleUpdateAdminSecurity}
-              onUpdateLoyaltyConfig={handleUpdateLoyaltyConfig}
-              onAddLoyaltyRule={handleAddLoyaltyRule}
               onCopyShareLink={handleCopyShareLink}
               onResetSettings={handleResetSettings}
               onResetEvents={handleResetDefaults}
@@ -1068,10 +1167,6 @@ export default function App() {
             {settings.churchNotice}
           </span>
         </p>
-        <p className="my-1.5 tabular-nums">
-          {counts.study} estudos · {counts.fellowship + counts.birthday} confraternizações ·{' '}
-          {counts.birthday} festas de aniversariantes
-        </p>
         <p className="my-1.5">{settings.footerNotice}</p>
       </footer>
       </div>
@@ -1087,6 +1182,7 @@ export default function App() {
         onDeleteEvent={handleDeleteEvent}
         onExportEventIcs={handleExportEventIcs}
         onOpenWhatsAppStudio={isAdmin ? handleOpenEventWhatsApp : undefined}
+        onOpenAttendance={isAdmin ? handleOpenAttendanceForEvent : undefined}
       />
 
       {isAdmin && (

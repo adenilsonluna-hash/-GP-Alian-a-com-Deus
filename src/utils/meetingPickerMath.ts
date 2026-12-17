@@ -1,13 +1,15 @@
 import { MONTHS_2027 } from '../data/calendar2027';
 import { AttendanceMap, CalendarEvent, GroupCouple, MonthMeta } from '../types/calendar';
 import { parseIsoDate } from './calendarMath';
-import { getCouplePresenceStatus } from './loyaltyMath';
+import { countConfirmedGuests, getExplicitCouplePresenceStatus } from './loyaltyMath';
 
 export interface MeetingQuickStats {
   presentCount: number;
   partialCount: number;
   attendedCount: number;
   absentCount: number;
+  unmarkedCount: number;
+  filledCount: number;
   guestCount: number;
   completed: boolean;
 }
@@ -34,21 +36,25 @@ export function getMeetingQuickStats(
   let presentCount = 0;
   let partialCount = 0;
   let absentCount = 0;
+  let unmarkedCount = 0;
 
   for (const couple of activeCouples) {
-    const status = getCouplePresenceStatus(record, couple.id);
+    const status = getExplicitCouplePresenceStatus(record, couple.id);
     if (status === 'present') presentCount++;
     else if (status === 'partial') partialCount++;
-    else absentCount++;
+    else if (status === 'absent') absentCount++;
+    else unmarkedCount++;
   }
 
-  const guestCount = record?.guests?.length ?? record?.visitorsCount ?? 0;
+  const guestCount = countConfirmedGuests(record);
 
   return {
     presentCount,
     partialCount,
     attendedCount: presentCount + partialCount,
     absentCount,
+    unmarkedCount,
+    filledCount: presentCount + partialCount + absentCount,
     guestCount,
     completed: Boolean(record?.completed),
   };

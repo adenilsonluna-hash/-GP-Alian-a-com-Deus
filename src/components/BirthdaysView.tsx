@@ -32,6 +32,7 @@ import {
   pad2,
 } from '../utils/calendarMath';
 import { formatBirthdayNoteShort, formatFirstNamesDisplay } from '../utils/nameFormat';
+import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface BirthdaysViewProps {
   calendarYear: number;
@@ -56,7 +57,7 @@ const CADENCE_OPTIONS: {
   { value: 3, label: 'A cada 3 meses' },
 ];
 
-type VisibilityFilter = 'all' | 'filled' | 'empty';
+type VisibilityFilter = 'all' | 'current' | 'filled' | 'empty';
 type KindFilter = 'all' | BirthdayKind;
 
 export function BirthdaysView({
@@ -77,6 +78,7 @@ export function BirthdaysView({
   const [visibility, setVisibility] = useState<VisibilityFilter>('all');
   const [copiedGroupId, setCopiedGroupId] = useState<string | null>(null);
   const [copiedMemberId, setCopiedMemberId] = useState<string | null>(null);
+  const currentMonthNum = new Date().getMonth() + 1;
 
   const filteredByKindBirthdays = useMemo(() => {
     if (kindFilter === 'all') return birthdays;
@@ -141,11 +143,12 @@ export function BirthdaysView({
           const headerMatches = normalizeText(`${group.title} ${group.monthsLabel}`).includes(query);
           if (!headerMatches && group.members.length === 0) return false;
         }
+        if (visibility === 'current' && !group.months.includes(currentMonthNum)) return false;
         if (visibility === 'filled' && group.members.length === 0) return false;
         if (visibility === 'empty' && group.members.length > 0) return false;
         return true;
       });
-  }, [groups, search, visibility]);
+  }, [groups, search, visibility, currentMonthNum]);
 
   const handleCopyGroupWhatsApp = async (group: BirthdayCelebrationGroup) => {
     const text = formatBirthdayGroupWhatsApp(group, groupName, calendarYear);
@@ -179,46 +182,68 @@ export function BirthdaysView({
 
   return (
     <div className="mx-auto max-w-[1200px] space-y-6 px-4 pb-14 pt-2 sm:px-6">
-      {/* 1. 4-Card Editorial Summary KPI Strip */}
-      <section
-        aria-label="Resumo dos aniversariantes do grupo"
-        data-testid="birthdays-kpi-strip"
-        className="grid grid-cols-2 divide-y divide-[#2f2510] rounded-2xl border border-[#4a3a14] bg-black sm:divide-y-0 lg:grid-cols-4 lg:divide-x"
-      >
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-[#c8bfa8]">Datas no calendário</p>
-          <p className="font-serif-display mt-1 text-3xl font-bold text-[#f5dc8e] tabular-nums">
-            {stats.total}
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#a69d88]">Sincronizadas via Membros</p>
-        </div>
-
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-[#c8bfa8]">Aniversários de vida</p>
-          <p className="font-serif-display mt-1 text-3xl font-bold text-[#ffc069] tabular-nums">
-            {stats.lifeCount}
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#a69d88]">Esposos, esposas e familiares</p>
-        </div>
-
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-[#c8bfa8]">Casamentos</p>
-          <p className="font-serif-display mt-1 text-3xl font-bold text-[#f5efe0] tabular-nums">
-            {stats.weddingCount}
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#a69d88]">Datas de aliança marcadas</p>
-        </div>
-
-        <div className="p-4 sm:p-5">
-          <p className="text-xs font-medium text-[#c8bfa8]">Cobertura anual</p>
-          <p className="font-serif-display mt-1 text-3xl font-bold text-[#72e0a1] tabular-nums">
-            {stats.activeMonths}/12
-          </p>
-          <p className="mt-0.5 text-[11px] text-[#a69d88] tabular-nums">
-            {allGroupsCount} {allGroupsCount === 1 ? 'festa' : 'festas'} em {calendarYear}
-          </p>
-        </div>
-      </section>
+      {/* 1. Unified Top Dashboard Summary */}
+      <TabDashboardSummary
+        ariaLabel="Resumo dos aniversariantes do grupo"
+        testId="birthdays-dashboard-summary"
+        headerLeft={
+          <span className="tabular-nums">
+            <strong className="font-semibold text-[#f5dc8e]">Resumo de Aniversariantes</strong>
+            <span aria-hidden="true"> · </span>
+            <span>Sincronizado via Membros</span>
+          </span>
+        }
+        headerRight={
+          upcomingBirthdays[0] ? (
+            <span className="text-xs text-[#c8bfa8] tabular-nums">
+              Próximo:{' '}
+              <strong className="font-semibold text-[#ffc069]">
+                {formatFirstNamesDisplay(upcomingBirthdays[0].name)} ({pad2(upcomingBirthdays[0].day)}/
+                {pad2(upcomingBirthdays[0].month)})
+              </strong>
+            </span>
+          ) : undefined
+        }
+        items={[
+          {
+            id: 'total-dates',
+            label: 'Datas no calendário',
+            value: stats.total,
+            subtext: 'Sincronizadas via Membros',
+            tone: 'gold',
+            testId: 'birthdays-metric-total',
+          },
+          {
+            id: 'life-birthdays',
+            label: 'Aniversários de vida',
+            value: stats.lifeCount,
+            subtext: 'Esposos, esposas e familiares',
+            tone: 'amber',
+            testId: 'birthdays-metric-life',
+          },
+          {
+            id: 'weddings',
+            label: 'Casamentos',
+            value: stats.weddingCount,
+            subtext: 'Datas de aliança marcadas',
+            tone: 'neutral',
+            testId: 'birthdays-metric-weddings',
+          },
+          {
+            id: 'coverage',
+            label: 'Cobertura anual',
+            value: `${stats.activeMonths}/12`,
+            subtext: `${allGroupsCount} ${allGroupsCount === 1 ? 'festa' : 'festas'} em ${calendarYear}`,
+            tone: 'emerald',
+            testId: 'birthdays-metric-coverage',
+          },
+        ]}
+        progress={{
+          label: 'Meses do ano com aniversariantes cadastrados',
+          valueText: `${stats.activeMonths} de 12 meses (${Math.round((stats.activeMonths / 12) * 100)}%)`,
+          percent: Math.round((stats.activeMonths / 12) * 100),
+        }}
+      />
 
       {/* 2. Upcoming Birthdays Spotlight Cards (with 1-click WhatsApp congrats) */}
       {upcomingBirthdays.length > 0 ? (
@@ -318,40 +343,7 @@ export function BirthdaysView({
             })}
           </div>
         </section>
-      ) : (
-        <section
-          aria-label="Sincronização com o cadastro de Membros"
-          data-testid="birthdays-empty-source-callout"
-          className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#8f6f22]/70 bg-black p-5 sm:flex-row sm:items-center"
-        >
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#4a3a14] bg-black text-[#d9b24c]">
-              <Cake className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="font-serif-display text-xl font-bold text-[#f5dc8e]">
-                Datas sincronizadas diretamente de Membros
-              </h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#c8bfa8]">
-                Nenhuma data de nascimento ou casamento marcada para o calendário ainda. Cadastre as
-                datas nas fichas dos casais em <strong className="text-[#f5efe0]">Membros</strong> e
-                elas aparecerão aqui automaticamente.
-              </p>
-            </div>
-          </div>
-          {isAdmin && onOpenMembers && (
-            <button
-              type="button"
-              onClick={onOpenMembers}
-              className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#d9b24c] px-4 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
-            >
-              <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Abrir cadastro de Membros</span>
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </section>
-      )}
+      ) : null}
 
       {/* 3. Celebration Frequency & Centralized Membros Source Bar */}
       <section
@@ -364,9 +356,9 @@ export function BirthdaysView({
               Organização das celebrações
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-              Todas as datas exibidas nesta aba vêm automaticamente do{' '}
-              <strong className="text-[#f5efe0]">cadastro único de Membros</strong>, respeitando a
-              opção individual de exibir ou ocultar cada aniversário no calendário.
+              {upcomingBirthdays.length === 0
+                ? 'Nenhuma data marcada ainda. Cadastre nascimentos e casamentos em Membros para preenchimento automático.'
+                : 'Datas atualizadas automaticamente a partir do cadastro único de Membros.'}
             </p>
           </div>
 
@@ -497,6 +489,7 @@ export function BirthdaysView({
             {(
               [
                 { value: 'all', label: 'Todos os períodos' },
+                { value: 'current', label: cadence === 1 ? 'Mês atual' : 'Período atual' },
                 { value: 'filled', label: 'Com datas' },
                 { value: 'empty', label: 'Sem datas' },
               ] as { value: VisibilityFilter; label: string }[]
@@ -548,22 +541,32 @@ export function BirthdaysView({
             const isCopied = copiedGroupId === group.id;
             const hasMembers = group.members.length > 0;
             const isSyncedEvent = group.celebrationEvent?.category === 'birthday';
+            const isCurrentCycle = group.months.includes(currentMonthNum);
 
             return (
               <article
                 key={group.id}
                 className={`flex flex-col rounded-2xl border bg-black p-5 transition-colors ${
-                  hasMembers || isSyncedEvent
-                    ? 'card-quarterly border-[#8f6f22]'
-                    : 'border-[#4a3a14]'
+                  isCurrentCycle
+                    ? 'card-quarterly border-[#d9b24c]'
+                    : hasMembers || isSyncedEvent
+                      ? 'card-quarterly border-[#8f6f22]'
+                      : 'border-[#4a3a14]'
                 }`}
               >
                 {/* Card Header */}
                 <div className="flex items-start justify-between gap-3 border-b border-[#4a3a14] pb-3">
                   <div className="min-w-0">
-                    <h3 className="font-serif-display text-2xl font-bold leading-none text-[#d9b24c]">
-                      {group.title}
-                    </h3>
+                    <div className="flex items-baseline gap-2">
+                      <h3 className="font-serif-display text-2xl font-bold leading-none text-[#d9b24c]">
+                        {group.title}
+                      </h3>
+                      {isCurrentCycle && (
+                        <span className="text-[11px] font-semibold text-[#72e0a1]">
+                          {cadence === 1 ? 'Mês atual' : 'Período atual'}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-1 text-xs text-[#c8bfa8]">
                       {group.monthsLabel}
                       <span className="mx-1.5" aria-hidden="true">
@@ -653,22 +656,9 @@ export function BirthdaysView({
                   </ul>
                 )}
 
-                {/* Card Footer Actions */}
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#4a3a14]/70 pt-3">
-                  {isAdmin && onOpenMembers ? (
-                    <button
-                      type="button"
-                      onClick={onOpenMembers}
-                      className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-[#c8bfa8] transition-colors hover:bg-[#0d0d0d] hover:text-[#f5dc8e]"
-                    >
-                      <Users className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" aria-hidden="true" />
-                      <span>Editar em Membros</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-[#a69d88]">Sincronizado via Membros</span>
-                  )}
-
-                  {hasMembers && (
+                {/* Card Footer Actions (shown only when group has members to copy) */}
+                {hasMembers && (
+                  <div className="mt-3 flex items-center justify-end border-t border-[#4a3a14]/70 pt-3">
                     <button
                       type="button"
                       onClick={() => handleCopyGroupWhatsApp(group)}
@@ -687,8 +677,8 @@ export function BirthdaysView({
                         </>
                       )}
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </article>
             );
           })}

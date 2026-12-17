@@ -1,4 +1,4 @@
-import { buildDefaultAttendance2027, DEFAULT_COUPLES_2027 } from '../data/analyticsSeed2027';
+import { DEFAULT_COUPLES_2027 } from '../data/analyticsSeed2027';
 import { DEFAULT_EVENTS_2027, MONTHS_2027 } from '../data/calendar2027';
 import {
   AdminSecurityConfig,
@@ -11,18 +11,27 @@ import {
   LeadershipConfig,
   LoyaltyConfig,
   ReadingProgressState,
+  StudyCadence,
 } from '../types/calendar';
 import { createDefaultAdminSecurity } from './adminAuth';
 import { buildDefaultEventsForYear, clampCalendarYear } from './calendarYearMath';
 import { DEFAULT_LOYALTY_CONFIG, ensurePunctualityBonusItem } from './loyaltyMath';
+import { ensureCoupleRegistrationCodes, sortCouplesByRegistrationCode } from './memberCode';
 import { DEFAULT_GROUP_ACTIONS_2027, DEFAULT_LEADERSHIP_CONFIG } from './pastoralMath';
+import {
+  buildDynamicCalendarDescription,
+  normalizeStudyCadence,
+  normalizeStudyWeekday,
+  syncEventsWithStudySchedule,
+} from './studyScheduleMath';
 
 const EVENTS_STORAGE_KEY = 'gp_alianca_2027_events_v1';
 const BIRTHDAYS_STORAGE_KEY = 'gp_alianca_2027_birthdays_v1';
 const SETTINGS_STORAGE_KEY = 'gp_alianca_2027_settings_v1';
 const READING_STORAGE_KEY = 'gp_alianca_2027_reading_v1';
 const COUPLES_STORAGE_KEY = 'gp_alianca_2027_couples_v1';
-const ATTENDANCE_STORAGE_KEY = 'gp_alianca_2027_attendance_v1';
+const LEGACY_ATTENDANCE_STORAGE_KEY = 'gp_alianca_2027_attendance_v1';
+const ATTENDANCE_STORAGE_KEY = 'gp_alianca_2027_attendance_v2';
 const LOYALTY_STORAGE_KEY = 'gp_alianca_2027_loyalty_v1';
 const ADMIN_SECURITY_STORAGE_KEY = 'gp_alianca_2027_admin_sec_v1';
 const LEADERSHIP_STORAGE_KEY = 'gp_alianca_2027_leadership_v1';
@@ -36,8 +45,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   calendarYear: 2027,
   groupName: 'GP Aliança com Deus',
   calendarTitle: 'Calendário 2027',
-  description:
-    'Estudos para casais em sextas quinzenais, uma confraternização por mês e a festa dos aniversariantes a cada trimestre.',
+  description: buildDynamicCalendarDescription('biweekly', 5, 1),
   logoUrl: '/logo-gp.jpg',
   churchNotice: 'todas as quartas-feiras e todos os domingos.',
   footerNotice:
@@ -46,6 +54,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultLocation: '',
   readingStartDate: '2027-01-01',
   birthdayCadence: 1,
+  studyCadence: 'biweekly',
+  studyWeekday: 5,
   monthThemes: { ...DEFAULT_MONTH_THEMES },
 };
 
@@ -85,8 +95,24 @@ export function saveEvents(events: CalendarEvent[]): void {
   }
 }
 
-export function resetEventsToDefault(year: number = 2027, birthdayCadence: 1 | 2 | 3 = 3): CalendarEvent[] {
-  const fresh = year === 2027 && birthdayCadence === 3 ? cloneDefaultEvents() : buildDefaultEventsForYear(year, birthdayCadence);
+export function resetEventsToDefault(
+  year: number = 2027,
+  birthdayCadence: 1 | 2 | 3 = 1,
+  studyCadence: StudyCadence = 'biweekly',
+  studyWeekday: number = 5
+): CalendarEvent[] {
+  const base =
+    year === 2027 && birthdayCadence === 3
+      ? cloneDefaultEvents()
+      : buildDefaultEventsForYear(year, birthdayCadence);
+  const fresh =
+    studyCadence === 'biweekly' && studyWeekday === 5
+      ? base
+      : syncEventsWithStudySchedule(base, {
+          year,
+          studyCadence,
+          studyWeekday,
+        });
   saveEvents(fresh);
   return fresh;
 }
@@ -118,7 +144,9 @@ export function saveBirthdays(members: BirthdayMember[]): void {
 }
 
 export function cloneDefaultCouples(): GroupCouple[] {
-  return DEFAULT_COUPLES_2027.map((c) => ({ ...c }));
+  return sortCouplesByRegistrationCode(
+    ensureCoupleRegistrationCodes(DEFAULT_COUPLES_2027.map((c) => ({ ...c })))
+  );
 }
 
 export function loadCouples(): GroupCouple[] {
@@ -129,7 +157,7 @@ export function loadCouples(): GroupCouple[] {
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return cloneDefaultCouples();
     }
-    return parsed as GroupCouple[];
+    return sortCouplesByRegistrationCode(ensureCoupleRegistrationCodes(parsed as GroupCouple[]));
   } catch {
     return cloneDefaultCouples();
   }
@@ -143,17 +171,50 @@ export function saveCouples(couples: GroupCouple[]): void {
   }
 }
 
+function isLegacyDemoSeededAttendance(map: AttendanceMap): boolean {
+  const records = Object.values(map);
+  if (records.length === 0) return false;
+  // Detect legacy auto-seed from buildDefaultAttendance2027 (seed-guest-* IDs or 30+ pre-completed records without explicit coupleStatuses)
+  const hasSeedGuest = records.some((rec) =>
+    (rec.guests ?? []).some((g) => typeof g.id === 'string' && g.id.startsWith('seed-guest-'))
+  );
+  if (hasSeedGuest) return true;
+  const legacyImplicitCount = records.filter(
+    (rec) =>
+      rec.completed &&
+      rec.presentCoupleIds.length > 0 &&
+      (!rec.coupleStatuses || Object.keys(rec.coupleStatuses).length === 0)
+  ).length;
+  return legacyImplicitCount >= 24;
+}
+
 export function loadAttendance(): AttendanceMap {
   try {
-    const raw = window.localStorage.getItem(ATTENDANCE_STORAGE_KEY);
-    if (!raw) return buildDefaultAttendance2027();
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') {
-      return buildDefaultAttendance2027();
+    const rawV2 = window.localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as AttendanceMap;
+      }
+      return {};
     }
-    return parsed as AttendanceMap;
+
+    // One-time check on legacy v1 storage: keep genuine manual records, drop auto-seeded demo data
+    const rawLegacy = window.localStorage.getItem(LEGACY_ATTENDANCE_STORAGE_KEY);
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy);
+      if (
+        parsedLegacy &&
+        typeof parsedLegacy === 'object' &&
+        !isLegacyDemoSeededAttendance(parsedLegacy as AttendanceMap)
+      ) {
+        return parsedLegacy as AttendanceMap;
+      }
+    }
+
+    return {};
   } catch {
-    return buildDefaultAttendance2027();
+    return {};
   }
 }
 
@@ -197,6 +258,8 @@ export function loadSettings(): AppSettings {
       ...parsed,
       calendarYear: normalizeCalendarYear(parsed.calendarYear, parsed.calendarTitle),
       birthdayCadence: normalizeBirthdayCadence(parsed.birthdayCadence),
+      studyCadence: normalizeStudyCadence(parsed.studyCadence),
+      studyWeekday: normalizeStudyWeekday(parsed.studyWeekday),
       monthThemes: {
         ...DEFAULT_MONTH_THEMES,
         ...(parsed.monthThemes ?? {}),
@@ -421,6 +484,8 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
         parsed.settings?.calendarTitle
       ),
       birthdayCadence: normalizeBirthdayCadence(parsed.settings?.birthdayCadence),
+      studyCadence: normalizeStudyCadence(parsed.settings?.studyCadence),
+      studyWeekday: normalizeStudyWeekday(parsed.settings?.studyWeekday),
       monthThemes: {
         ...DEFAULT_MONTH_THEMES,
         ...(parsed.settings?.monthThemes ?? {}),
@@ -436,7 +501,9 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
       parsed.readingProgress?.notes && typeof parsed.readingProgress.notes === 'object'
         ? parsed.readingProgress.notes
         : {};
-    const couples = Array.isArray(parsed.couples) ? (parsed.couples as GroupCouple[]) : undefined;
+    const couples = Array.isArray(parsed.couples)
+      ? sortCouplesByRegistrationCode(ensureCoupleRegistrationCodes(parsed.couples as GroupCouple[]))
+      : undefined;
     const attendance =
       parsed.attendance && typeof parsed.attendance === 'object'
         ? (parsed.attendance as AttendanceMap)

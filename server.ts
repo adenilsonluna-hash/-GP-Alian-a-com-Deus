@@ -246,7 +246,7 @@ async function generateWithRetry(ai: GoogleGenAI, prompt: string) {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '128kb' }));
 
   app.post('/api/whatsapp/generate', async (req: Request, res: Response) => {
     const validated = validateGeneratePayload(req.body);
@@ -305,6 +305,233 @@ async function startServer() {
       }
       res.status(502).json({
         error: 'Não foi possível gerar o conteúdo com o Gemini no momento. Tente novamente.',
+      });
+    }
+  });
+
+  // --- Roleta da Verdade: AI Question Generation (Gemini Interactions API) ---
+  const ALLOWED_ROLETA_VERSIONS = new Set(['ARA', 'ARC', 'NVI', 'NAA', 'NVT', 'ACF']);
+  const ALLOWED_ROLETA_DIFFS = new Set(['mista', 'facil', 'intermediaria', 'dificil']);
+  const ALLOWED_ROLETA_MODES = new Set(['leitura365', 'conhecimento_geral']);
+
+  app.post('/api/roleta/generate-questions', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Corpo da requisição inválido.' });
+      return;
+    }
+
+    const promptText = sanitizeString(body.prompt, 700);
+    if (promptText.length < 6) {
+      res.status(400).json({ error: 'Descreva o tema ou objetivo das perguntas (mínimo de 6 caracteres).' });
+      return;
+    }
+
+    const rawCount = Number(body.count ?? 6);
+    const count = Number.isFinite(rawCount) ? Math.max(1, Math.min(30, Math.round(rawCount))) : 6;
+    const mainMode = sanitizeString(body.mainMode, 32) || 'conhecimento_geral';
+    if (!ALLOWED_ROLETA_MODES.has(mainMode)) {
+      res.status(400).json({ error: 'Modo de jogo inválido.' });
+      return;
+    }
+
+    const bibleVersion = sanitizeString(body.bibleVersion, 12).toUpperCase() || 'ARA';
+    if (!ALLOWED_ROLETA_VERSIONS.has(bibleVersion)) {
+      res.status(400).json({ error: 'Versão bíblica inválida.' });
+      return;
+    }
+
+    const difficulty = sanitizeString(body.difficulty, 24) || 'mista';
+    if (!ALLOWED_ROLETA_DIFFS.has(difficulty)) {
+      res.status(400).json({ error: 'Nível de dificuldade inválido.' });
+      return;
+    }
+
+    const categoryId = sanitizeString(body.categoryId, 64);
+    const modalityId = sanitizeString(body.modalityId, 64) || 'roleta_tradicional';
+    const readingScopeLabel = sanitizeString(body.readingScopeLabel, 140);
+    const allowedChapters = Array.isArray(body.allowedChapters)
+      ? body.allowedChapters
+          .filter((item): item is string => typeof item === 'string')
+          .map((s) => s.trim().slice(0, 60))
+          .filter(Boolean)
+          .slice(0, 120)
+      : [];
+
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error:
+          'A chave do Gemini não está configurada no servidor. Verifique GEMINI_API_KEY em Settings > Secrets.',
+      });
+      return;
+    }
+
+    const systemInstruction = [
+      'Você é um especialista bíblico cristão evangélico, educador pastoral para grupos de casais (GP Aliança com Deus).',
+      `Versão bíblica de referência prioritária: ${bibleVersion} (Almeida Revista e Atualizada quando ARA).`,
+      'REGRAS INVIOLÁVEIS DE FIDELIDADE BÍBLICA:',
+      '1. NUNCA invente capítulos, versículos ou citações literais.',
+      '2. Cada pergunta deve citar livro (em português oficial), capítulo real existente e versículo(s) quando aplicável.',
+      '3. Evite temas doutrinários polêmicos ou extrabíblicos; priorize clareza, edificação de casais, família e fidelidade ao texto sagrado.',
+      '4. Forneça sempre 4 alternativas claras (ou 2 para Verdadeiro/Falso) onde a resposta correta coincide exatamente com uma das alternativas.',
+      '5. Forneça de 2 a 3 pistas progressivas (da mais sutil para a mais direta) e uma explicação bíblica concisa.',
+      '6. Use português brasileiro natural, elegante e pronto para leitura em voz alta na reunião presencial.',
+    ].join('\n');
+
+    const scopeBlock =
+      mainMode === 'leitura365' && allowedChapters.length > 0
+        ? `\nRESTRIÇÃO ESTRITA DE LEITURA BÍBLICA 365 DIAS (${readingScopeLabel || 'Período selecionado'}):\nUse EXCLUSIVAMENTE capítulos contidos nesta lista: ${allowedChapters.join(', ')}.\nNão utilize nenhum capítulo fora dessa lista.`
+        : '';
+
+    const userInput = [
+      `Solicitação do líder: ${promptText}`,
+      `Quantidade exata de perguntas: ${count}`,
+      `Modo: ${mainMode === 'leitura365' ? 'Leitura Bíblica 365 Dias' : 'Conhecimento Bíblico Geral'}`,
+      categoryId ? `Categoria sugerida (id): ${categoryId}` : 'Escolha o id de categoria mais adequado entre: casamento_biblico, familia_crista, relacionamento_conjugal, comunicacao_casal, educacao_filhos, fidelidade_amor_respeito, perdao_reconciliacao, vida_crista_pratica, conhecimento_biblico_geral, antigo_testamento, novo_testamento, personagens_biblicos, mulheres_biblia, historias_biblicas, ensinamentos_jesus, parabolas, milagres, oracao_fe, igreja_comunhao, curiosidades_biblicas.',
+      `Modalidade principal (id): ${modalityId}`,
+      `Dificuldade desejada: ${difficulty === 'mista' ? 'variada entre facil, intermediaria e dificil' : difficulty}`,
+      `Versão bíblica: ${bibleVersion}`,
+      scopeBlock,
+      'Retorne exclusivamente JSON seguindo o schema informado.',
+    ].join('\n');
+
+    const responseFormat = {
+      type: 'object',
+      properties: {
+        questions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              prompt: { type: 'string' },
+              answer: { type: 'string' },
+              alternatives: { type: 'array', items: { type: 'string' } },
+              hints: { type: 'array', items: { type: 'string' } },
+              bookName: { type: 'string' },
+              chapter: { type: 'integer' },
+              verseStart: { type: 'integer' },
+              verseEnd: { type: 'integer' },
+              explanation: { type: 'string' },
+              categoryId: { type: 'string' },
+              modalityId: { type: 'string' },
+              difficulty: { type: 'string', enum: ['facil', 'intermediaria', 'dificil'] },
+            },
+            required: [
+              'prompt',
+              'answer',
+              'alternatives',
+              'hints',
+              'bookName',
+              'chapter',
+              'explanation',
+              'categoryId',
+              'modalityId',
+              'difficulty',
+            ],
+          },
+        },
+      },
+      required: ['questions'],
+    };
+
+    try {
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction: systemInstruction,
+        input: userInput,
+        response_format: responseFormat,
+      });
+
+      const interactionOutputs = (
+        (interaction as unknown as { outputs?: Array<{ type?: string; text?: string }> }).outputs ?? []
+      );
+      const textOutput = interactionOutputs.find(
+        (out): out is { type: 'text'; text: string } => out.type === 'text' && typeof out.text === 'string'
+      );
+      const rawText = (textOutput?.text ?? '').trim();
+
+      if (!rawText) {
+        res.status(502).json({
+          error: 'O modelo Gemini não retornou perguntas. Tente refinar o pedido e gerar novamente.',
+        });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText) as { questions?: unknown[] };
+      const rawQuestions = Array.isArray(parsed.questions) ? parsed.questions : [];
+      if (rawQuestions.length === 0) {
+        res.status(502).json({
+          error: 'Nenhuma pergunta estruturada foi retornada pelo Gemini. Tente novamente.',
+        });
+        return;
+      }
+
+      const sanitized = rawQuestions.slice(0, 30).map((item) => {
+        const q = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+        const alts = Array.isArray(q.alternatives)
+          ? q.alternatives
+              .filter((a): a is string => typeof a === 'string')
+              .map((a) => a.trim().slice(0, 180))
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+        const hints = Array.isArray(q.hints)
+          ? q.hints
+              .filter((h): h is string => typeof h === 'string')
+              .map((h) => h.trim().slice(0, 220))
+              .filter(Boolean)
+              .slice(0, 3)
+          : [];
+        const diffRaw = sanitizeString(q.difficulty, 24);
+        const diffSafe =
+          diffRaw === 'facil' || diffRaw === 'intermediaria' || diffRaw === 'dificil'
+            ? diffRaw
+            : difficulty === 'mista'
+            ? 'intermediaria'
+            : difficulty;
+
+        return {
+          prompt: sanitizeString(q.prompt, 420),
+          answer: sanitizeString(q.answer, 220),
+          alternatives: alts,
+          hints,
+          bookName: sanitizeString(q.bookName, 60),
+          chapter: Number.isInteger(Number(q.chapter)) ? Number(q.chapter) : 1,
+          verseStart: Number.isInteger(Number(q.verseStart)) && Number(q.verseStart) > 0 ? Number(q.verseStart) : undefined,
+          verseEnd: Number.isInteger(Number(q.verseEnd)) && Number(q.verseEnd) > 0 ? Number(q.verseEnd) : undefined,
+          explanation: sanitizeString(q.explanation, 500),
+          categoryId: categoryId || sanitizeString(q.categoryId, 64) || 'conhecimento_biblico_geral',
+          modalityId: sanitizeString(q.modalityId, 64) || modalityId,
+          difficulty: diffSafe,
+          bibleVersion,
+        };
+      });
+
+      res.json({
+        questions: sanitized,
+        model: 'gemini-helium',
+        bibleVersion,
+      });
+    } catch (err) {
+      const status = extractErrorStatus(err);
+      if (status === 400 || status === 403) {
+        res.status(status).json({
+          error:
+            'Não foi possível autenticar com a API do Gemini. Confira sua chave em Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error:
+            'Limite de solicitações do Gemini atingido temporariamente. Aguarde alguns instantes e tente novamente.',
+        });
+        return;
+      }
+      res.status(502).json({
+        error: 'Erro ao gerar perguntas com a IA no momento. Tente novamente em instantes.',
       });
     }
   });

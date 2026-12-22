@@ -538,6 +538,200 @@
         }
       },
       "required": ["ownerId", "songId", "title", "artist", "moment", "keySignature", "bibleReference", "lyrics", "createdAt", "updatedAt"]
+    },
+    "BibleQaPreferences": {
+      "title": "BibleQaPreferences",
+      "description": "Private reading preferences and progress summary for 1001 Perguntas e Respostas da Bíblia.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "fontSize": {
+          "type": "number",
+          "minimum": 14,
+          "maximum": 28,
+          "description": "Reader font size in pixels."
+        },
+        "lastQuestionNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1001,
+          "description": "Last question number opened by the user."
+        },
+        "readCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1001,
+          "description": "Total count of unique questions read."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preferences were created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "fontSize", "lastQuestionNumber", "readCount", "createdAt", "updatedAt"]
+    },
+    "BibleQaFavorite": {
+      "title": "BibleQaFavorite",
+      "description": "Favorited question from 1001 Perguntas e Respostas da Bíblia.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "qaKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 6,
+          "pattern": "^q_[1-9][0-9]{0,3}$",
+          "description": "Canonical question key (q_<number>)."
+        },
+        "questionNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1001,
+          "description": "Original book question number."
+        },
+        "questionSnapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280,
+          "description": "Short snapshot of the question text."
+        },
+        "sectionId": {
+          "type": "string",
+          "enum": ["conhecimentos-gerais", "salvacao-igreja-missoes", "conhece-sua-biblia"],
+          "maxLength": 32,
+          "description": "Book section identifier."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when favorited."
+        }
+      },
+      "required": ["ownerId", "qaKey", "questionNumber", "questionSnapshot", "sectionId", "createdAt"]
+    },
+    "BibleQaHighlight": {
+      "title": "BibleQaHighlight",
+      "description": "Color-coded highlight for a question in 1001 Perguntas e Respostas da Bíblia.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "qaKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 6,
+          "pattern": "^q_[1-9][0-9]{0,3}$",
+          "description": "Canonical question key (q_<number>)."
+        },
+        "questionNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1001,
+          "description": "Original book question number."
+        },
+        "color": {
+          "type": "string",
+          "enum": ["gold", "emerald", "sky", "rose", "violet"],
+          "maxLength": 16,
+          "description": "Highlight swatch color."
+        },
+        "questionSnapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280,
+          "description": "Short snapshot of the question text."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when highlight was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "qaKey", "questionNumber", "color", "questionSnapshot", "createdAt", "updatedAt"]
+    },
+    "BibleQaNote": {
+      "title": "BibleQaNote",
+      "description": "Personal study note and custom topic tag for a question in 1001 Perguntas e Respostas da Bíblia.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "qaKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 6,
+          "pattern": "^q_[1-9][0-9]{0,3}$",
+          "description": "Canonical question key (q_<number>)."
+        },
+        "questionNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1001,
+          "description": "Original book question number."
+        },
+        "questionSnapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280,
+          "description": "Short snapshot of the question text."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Personal study note text."
+        },
+        "themeTag": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Optional custom study theme or meeting tag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when note was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["ownerId", "qaKey", "questionNumber", "questionSnapshot", "content", "themeTag", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -580,6 +774,22 @@
     "/users/{userId}/songbookCustomSongs/{songId}": {
       "schema": { "$ref": "#/entities/SongbookCustomSong" },
       "description": "Custom corinhos and worship songs created by the user."
+    },
+    "/users/{userId}/bibleQaPreferences/{prefId}": {
+      "schema": { "$ref": "#/entities/BibleQaPreferences" },
+      "description": "User reading font size, last opened question, and read count for 1001 Perguntas e Respostas da Bíblia."
+    },
+    "/users/{userId}/bibleQaFavorites/{qaKey}": {
+      "schema": { "$ref": "#/entities/BibleQaFavorite" },
+      "description": "User favorited questions from 1001 Perguntas e Respostas da Bíblia."
+    },
+    "/users/{userId}/bibleQaHighlights/{qaKey}": {
+      "schema": { "$ref": "#/entities/BibleQaHighlight" },
+      "description": "User color-coded highlights for 1001 Perguntas e Respostas da Bíblia."
+    },
+    "/users/{userId}/bibleQaNotes/{qaKey}": {
+      "schema": { "$ref": "#/entities/BibleQaNote" },
+      "description": "User personal study notes and custom theme tags for 1001 Perguntas e Respostas da Bíblia."
     }
   }
 }

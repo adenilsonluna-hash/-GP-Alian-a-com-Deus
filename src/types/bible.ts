@@ -118,3 +118,11 @@ export interface BibleApiStatus {
   copyright: string;
   message?: string;
 }
+
+export interface BibleNavigationTarget {
+  bookId: string;
+  bookName?: string;
+  chapter: number;
+  verse?: number;
+}
+

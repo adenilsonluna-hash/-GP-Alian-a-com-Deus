@@ -105,31 +105,33 @@ export function buildDynamicCalendarDescription(
   const plural = WEEKDAY_PLURAL_LOWER[safeWeekday];
   const studyPhrase =
     studyCadence === 'weekly'
-      ? `Estudos semanais para casais todas as ${plural}`
-      : `Estudos para casais em ${plural} quinzenais`;
+      ? `Reuniões semanais de casais todas as ${plural}`
+      : `Reuniões de casais em ${plural} quinzenais`;
 
   // Correct masculine article for domingo/sábado ("todos os domingos/sábados")
   const normalizedStudyPhrase =
     studyCadence === 'weekly' && (safeWeekday === 0 || safeWeekday === 6)
-      ? `Estudos semanais para casais todos os ${plural}`
+      ? `Reuniões semanais de casais todos os ${plural}`
       : studyPhrase;
 
   const birthdayPhrase =
     birthdayCadence === 1
       ? 'a celebração mensal dos aniversariantes'
       : birthdayCadence === 2
-        ? 'a festa bimestral dos aniversariantes'
-        : 'a festa dos aniversariantes a cada trimestre';
+        ? 'a celebração bimestral dos aniversariantes'
+        : 'a celebração trimestral dos aniversariantes';
 
-  return `${normalizedStudyPhrase}, uma confraternização por mês e ${birthdayPhrase}.`;
+  return `${normalizedStudyPhrase}, ${birthdayPhrase} e cultos na igreja.`;
 }
 
 export function isStandardCalendarDescription(description: string): boolean {
   const trimmed = (description || '').trim();
   if (!trimmed) return true;
   return (
-    /^Estudos (semanais )?para casais (em |todas as |todos os )/i.test(trimmed) &&
-    /uma confraternização por mês/i.test(trimmed)
+    (/^Estudos (semanais )?para casais (em |todas as |todos os )/i.test(trimmed) &&
+      /uma confraternização por mês/i.test(trimmed)) ||
+    (/^Reuniões (semanais )?de casais (em |todas as |todos os )/i.test(trimmed) &&
+      /cultos na igreja\.?$/i.test(trimmed))
   );
 }
 

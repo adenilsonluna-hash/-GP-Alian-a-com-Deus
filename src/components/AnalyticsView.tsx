@@ -240,6 +240,12 @@ function PointsTooltip({
             <strong className="text-[#ffc069]">+{row.bonusPoints} pts</strong>
           </p>
         )}
+        {(row.roletaPoints ?? 0) > 0 && (
+          <p className="flex justify-between gap-4">
+            <span>Roleta da Verdade:</span>
+            <strong className="text-[#d9b24c]">+{row.roletaPoints} pts</strong>
+          </p>
+        )}
         <p className="flex justify-between gap-4 border-t border-[#4a3a14]/70 pt-1">
           <span>Total de pontos:</span>
           <strong className="text-[#f5efe0]">{row.totalPoints} pts</strong>

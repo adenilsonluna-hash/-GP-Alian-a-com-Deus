@@ -156,6 +156,7 @@ export interface CoupleLoyaltySummary {
   presencePoints: number;
   guestPoints: number;
   bonusPoints: number;
+  roletaPoints?: number;
   totalPoints: number;
 }
 
@@ -524,9 +525,9 @@ export function computeMeetingPointsForCouple(
   record: AttendanceRecord | undefined,
   coupleId: string,
   config: LoyaltyConfig
-): { presencePts: number; guestPts: number; bonusPts: number; totalPts: number } {
+): { presencePts: number; guestPts: number; bonusPts: number; roletaPts: number; totalPts: number } {
   if (!record) {
-    return { presencePts: 0, guestPts: 0, bonusPts: 0, totalPts: 0 };
+    return { presencePts: 0, guestPts: 0, bonusPts: 0, roletaPts: 0, totalPts: 0 };
   }
 
   const countPresence = config.countPresence !== false;
@@ -559,11 +560,21 @@ export function computeMeetingPointsForCouple(
     bonusPts += bonusMap.get(id) ?? 0;
   }
 
+  let roletaPts = 0;
+  if (record.roletaLedger) {
+    for (const entry of Object.values(record.roletaLedger)) {
+      if (entry && entry.coupleId === coupleId && Number.isFinite(entry.points)) {
+        roletaPts += entry.points;
+      }
+    }
+  }
+
   return {
     presencePts,
     guestPts,
     bonusPts,
-    totalPts: presencePts + guestPts + bonusPts,
+    roletaPts,
+    totalPts: presencePts + guestPts + bonusPts + roletaPts,
   };
 }
 
@@ -585,10 +596,12 @@ export function computeLoyaltyLeaderboard(
       let presencePoints = 0;
       let guestPoints = 0;
       let bonusPoints = 0;
+      let roletaPoints = 0;
 
       for (const evt of scopedEvents) {
         const rec = attendance[evt.id];
-        if (!rec || (!rec.completed && countConfirmedGuests(rec) === 0)) continue;
+        const hasRoletaEntries = Boolean(rec?.roletaLedger && Object.keys(rec.roletaLedger).length > 0);
+        if (!rec || (!rec.completed && countConfirmedGuests(rec) === 0 && !hasRoletaEntries)) continue;
 
         const status = getCouplePresenceStatus(rec, couple.id);
         if (status === 'present') presentCount++;
@@ -603,6 +616,7 @@ export function computeLoyaltyLeaderboard(
         presencePoints += pts.presencePts;
         guestPoints += pts.guestPts;
         bonusPoints += pts.bonusPts;
+        roletaPoints += pts.roletaPts;
       }
 
       const firstNames = getCoupleFirstNames(couple);
@@ -621,7 +635,8 @@ export function computeLoyaltyLeaderboard(
         presencePoints,
         guestPoints,
         bonusPoints,
-        totalPoints: presencePoints + guestPoints + bonusPoints,
+        roletaPoints,
+        totalPoints: presencePoints + guestPoints + bonusPoints + roletaPoints,
       };
     })
     .sort(

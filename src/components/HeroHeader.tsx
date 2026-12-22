@@ -1,36 +1,48 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, Calendar, RotateCcw } from 'lucide-react';
-import { AppSettings, CalendarEvent, FilterCategory, StudyCadence } from '../types/calendar';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Calendar, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import {
+  AppSettings,
+  CalendarCategoryConfig,
+  CalendarEvent,
+  FilterCategory,
+  StudyCadence,
+} from '../types/calendar';
+import {
+  getActiveLegendCategories,
+  hexToRgba,
+  normalizeCalendarCategories,
+} from '../utils/calendarCategories';
 import { formatShortDate } from '../utils/calendarMath';
 import {
   getStudyCadenceShortLabel,
   getWeekdayShortLower,
 } from '../utils/studyScheduleMath';
+import { CategoryDayBadge, CategoryIcon } from './CategoryIcon';
 import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface HeroHeaderProps {
   settings: AppSettings;
   nextEvent: CalendarEvent | null;
-  studyCount: number;
-  fellowshipCount: number;
-  birthdayCount: number;
+  events: CalendarEvent[];
+  birthdaysCount?: number;
   activeCategory?: FilterCategory;
   onSelectCategory?: (category: FilterCategory) => void;
   isAdmin?: boolean;
   onChangeStudySchedule?: (cadence: StudyCadence, weekday: number) => void;
+  onOpenLegendConfig?: () => void;
   onSelectEvent: (event: CalendarEvent) => void;
 }
 
 export function HeroHeader({
   settings,
   nextEvent,
-  studyCount,
-  fellowshipCount,
-  birthdayCount,
+  events,
+  birthdaysCount = 0,
   activeCategory = 'all',
   onSelectCategory,
   isAdmin = false,
   onChangeStudySchedule,
+  onOpenLegendConfig,
   onSelectEvent,
 }: HeroHeaderProps) {
   const [logoFailed, setLogoFailed] = useState(false);
@@ -42,70 +54,93 @@ export function HeroHeader({
   const studyCadence = settings.studyCadence ?? 'biweekly';
   const studyWeekday = settings.studyWeekday ?? 5;
   const weekdayLabel = getWeekdayShortLower(studyWeekday);
+
+  const allCategories = useMemo(
+    () => normalizeCalendarCategories(settings.calendarCategories),
+    [settings.calendarCategories]
+  );
+
+  const activeLegendCategories = useMemo(
+    () => getActiveLegendCategories(allCategories),
+    [allCategories]
+  );
+
+  const counts = useMemo(() => {
+    let study = 0;
+    let birthday = 0;
+    let custom = 0;
+    for (const evt of events) {
+      if (evt.category === 'study') study++;
+      else if (evt.category === 'birthday') birthday++;
+      else if (evt.category === 'fellowship') study++;
+      else custom++;
+    }
+    return {
+      total: events.length,
+      study,
+      birthday,
+      custom,
+    };
+  }, [events]);
+
+  const studyCat = allCategories.find((c) => c.id === 'study');
+  const birthdayCat = allCategories.find((c) => c.id === 'birthday');
+
   const birthdaySubtext =
-    birthdayCount === 4
+    counts.birthday === 4
       ? 'Celebração trimestral'
-      : birthdayCount === 6
+      : counts.birthday === 6
         ? 'A cada 2 meses'
-        : birthdayCount >= 12
+        : counts.birthday >= 12
           ? 'Celebração mensal'
-          : birthdayCount > 0
-            ? `${birthdayCount} ${birthdayCount === 1 ? 'festa no ano' : 'festas no ano'}`
+          : counts.birthday > 0
+            ? `${counts.birthday} ${counts.birthday === 1 ? 'celebração no ano' : 'celebrações no ano'}`
             : settings.birthdayCadence === 1
               ? 'Celebração mensal'
               : settings.birthdayCadence === 2
                 ? 'A cada 2 meses'
                 : 'Celebração trimestral';
 
-  const legendItems: Array<{
-    category: Exclude<FilterCategory, 'all'>;
-    sampleDay: string;
-    badgeClass: string;
-    title: string;
-    subtitle: string;
-  }> = [
-    {
-      category: 'study',
-      sampleDay: '12',
-      badgeClass: 'bg-[#ff9a1f] text-black font-bold',
-      title: studyCadence === 'weekly' ? 'Estudo semanal' : 'Estudo de casais',
-      subtitle:
-        studyCadence === 'weekly'
-          ? `Toda ${weekdayLabel}`
-          : `${weekdayLabel.charAt(0).toUpperCase() + weekdayLabel.slice(1)} quinzenal`,
-    },
-    {
-      category: 'fellowship',
-      sampleDay: '16',
-      badgeClass: 'border-2 border-[#ff9a1f] bg-black text-[#ffd18a] font-bold',
-      title: 'Confraternização',
-      subtitle: 'Sábados de comunhão',
-    },
-    {
-      category: 'birthday',
-      sampleDay: '20',
-      badgeClass: 'bg-white text-black font-bold ring-[2.5px] ring-inset ring-[#ff9a1f]',
-      title: 'Aniversariantes',
-      subtitle: birthdaySubtext,
-    },
-    {
-      category: 'church',
-      sampleDay: '07',
-      badgeClass: 'bg-[#1e7f46] text-white font-bold',
-      title: 'Culto na igreja',
-      subtitle: 'Quartas e domingos',
-    },
-  ];
-
-  const handleToggleLegendCategory = (category: Exclude<FilterCategory, 'all'>) => {
-    if (!onSelectCategory) return;
-    onSelectCategory(activeCategory === category ? 'all' : category);
+  const getLegendSubtitle = (cat: CalendarCategoryConfig): string => {
+    if (cat.id === 'study') {
+      if (cat.subtitle && cat.subtitle !== 'Encontros do grupo') return cat.subtitle;
+      return studyCadence === 'weekly'
+        ? `Toda ${weekdayLabel}`
+        : `${weekdayLabel.charAt(0).toUpperCase() + weekdayLabel.slice(1)} quinzenal`;
+    }
+    if (cat.id === 'birthday') {
+      if (cat.subtitle && cat.subtitle !== 'Celebrações e datas') return cat.subtitle;
+      return birthdaySubtext;
+    }
+    if (cat.id === 'church') {
+      return cat.subtitle || 'Quartas e domingos';
+    }
+    const catCount = events.filter((e) => e.category === cat.id).length;
+    if (cat.subtitle) return cat.subtitle;
+    return `${catCount} ${catCount === 1 ? 'evento no ano' : 'eventos no ano'}`;
   };
+
+  const getSampleDay = (cat: CalendarCategoryConfig, index: number): string => {
+    if (cat.id === 'study') return '15';
+    if (cat.id === 'birthday') return '20';
+    if (cat.id === 'church') return '07';
+    return String(10 + ((index * 3) % 18)).padStart(2, '0');
+  };
+
+  const handleToggleLegendCategory = (categoryId: string) => {
+    if (!onSelectCategory) return;
+    onSelectCategory(activeCategory === categoryId ? 'all' : (categoryId as FilterCategory));
+  };
+
+  const legendGridCols =
+    activeLegendCategories.length <= 3
+      ? 'grid-cols-1 sm:grid-cols-3'
+      : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
 
   return (
     <section className="hero-glow px-4 pb-4 pt-5 sm:px-6 sm:pt-6">
       <div className="mx-auto max-w-[1200px]">
-        {/* Clean Editorial Header: Logo + Wide Left-Aligned Title, Description & Enhanced Legend */}
+        {/* Editorial Header: Logo + Title, Description & Dynamic Customizable Legend */}
         <div className="gp-card rounded-2xl border p-5 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
             <div className="shrink-0">
@@ -132,16 +167,16 @@ export function HeroHeader({
 
             <div className="min-w-0 flex-1 text-left">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#d9b24c]">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#8a6212] dark:text-[#d9b24c]">
                   {settings.groupName}
                 </p>
 
                 {isAdmin && onChangeStudySchedule && (
                   <div
                     role="group"
-                    aria-label="Ritmo dos estudos no calendário"
+                    aria-label="Ritmo das reuniões no calendário"
                     data-testid="calendar-study-cadence-toggle"
-                    className="no-print inline-flex items-center rounded-lg border border-[#3a2d10] bg-black p-0.5 text-[11px]"
+                    className="no-print inline-flex items-center rounded-lg border border-[#d6c39a] bg-[#faf6ee] p-0.5 text-[11px] dark:border-[#3a2d10] dark:bg-black"
                   >
                     <button
                       type="button"
@@ -150,7 +185,7 @@ export function HeroHeader({
                       className={`min-h-[28px] whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
                         studyCadence === 'biweekly'
                           ? 'bg-[#d9b24c] font-semibold text-black'
-                          : 'text-[#c8bfa8] hover:text-[#f5dc8e]'
+                          : 'text-[#5a5143] hover:text-[#1c1812] dark:text-[#c8bfa8] dark:hover:text-[#f5dc8e]'
                       }`}
                     >
                       Quinzenal
@@ -162,7 +197,7 @@ export function HeroHeader({
                       className={`min-h-[28px] whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition-colors ${
                         studyCadence === 'weekly'
                           ? 'bg-[#d9b24c] font-semibold text-black'
-                          : 'text-[#c8bfa8] hover:text-[#f5dc8e]'
+                          : 'text-[#5a5143] hover:text-[#1c1812] dark:text-[#c8bfa8] dark:hover:text-[#f5dc8e]'
                       }`}
                     >
                       Semanal
@@ -171,36 +206,36 @@ export function HeroHeader({
                 )}
               </div>
 
-              <h1 className="font-serif-display mt-1 text-3xl font-semibold leading-[1.06] tracking-[0.015em] text-[#f5dc8e] sm:text-[2.75rem]">
+              <h1 className="font-serif-display mt-1 text-3xl font-semibold leading-[1.06] tracking-[0.015em] text-[#7a540e] sm:text-[2.75rem] dark:text-[#f5dc8e]">
                 {settings.calendarTitle}
               </h1>
 
-              <p className="mt-2 max-w-none text-left text-sm leading-relaxed text-[#c8bfa8] sm:text-[15px]">
+              <p className="mt-2 max-w-none text-left text-sm leading-relaxed text-[#5a5143] sm:text-[15px] dark:text-[#c8bfa8]">
                 {settings.description}
               </p>
             </div>
           </div>
 
-          {/* Upgraded Visual & Interactive Calendar Legend + Next Event Shortcut */}
-          <div className="mt-5 border-t border-[#261e0c] pt-4">
+          {/* Modernized Visual & Interactive Customizable Legend */}
+          <div className="mt-5 border-t border-[#e5d9bc] pt-4 dark:border-[#261e0c]">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#d9b24c]">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8a6212] dark:text-[#d9b24c]">
                   Legenda do calendário
                 </span>
                 {onSelectCategory && (
-                  <span className="no-print text-xs text-[#a69d88]">
+                  <span className="no-print text-xs text-[#6d6250] dark:text-[#a69d88]">
                     <span className="hidden sm:inline" aria-hidden="true">
                       ·{' '}
                     </span>
-                    Clique em uma marcação para filtrar
+                    Clique em uma categoria para filtrar
                   </span>
                 )}
                 {onSelectCategory && activeCategory !== 'all' && (
                   <button
                     type="button"
                     onClick={() => onSelectCategory('all')}
-                    className="no-print inline-flex items-center gap-1 rounded-md border border-[#4a3a14] bg-black px-2 py-0.5 text-[11px] font-medium text-[#f5dc8e] transition-colors hover:border-[#d9b24c]"
+                    className="no-print inline-flex items-center gap-1 rounded-md border border-[#d6c39a] bg-[#faf6ee] px-2 py-0.5 text-[11px] font-medium text-[#7a540e] transition-colors hover:border-[#8a6212] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden="true" />
                     <span>Mostrar todos</span>
@@ -208,53 +243,74 @@ export function HeroHeader({
                 )}
               </div>
 
-              {nextEvent && (
-                <button
-                  type="button"
-                  onClick={() => onSelectEvent(nextEvent)}
-                  className="no-print group inline-flex min-h-[34px] max-w-full shrink-0 items-center gap-2 rounded-lg border border-[#3a2d10] bg-black px-3 py-1.5 text-left text-xs text-[#f5dc8e] transition-colors hover:border-[#d9b24c] hover:bg-[#0d0d0d] hover:text-white"
-                >
-                  <Calendar className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" aria-hidden="true" />
-                  <span className="truncate">
-                    <span className="text-[#a69d88]">Próximo: </span>
-                    <strong className="font-semibold text-[#ffc069] tabular-nums">
-                      {formatShortDate(nextEvent.date)}
-                    </strong>
-                    <span aria-hidden="true"> · </span>
-                    <span className="text-[#f5efe0]">{nextEvent.title}</span>
-                  </span>
-                  <ArrowRight
-                    className="h-3.5 w-3.5 shrink-0 text-[#d9b24c] transition-transform group-hover:translate-x-0.5"
-                    aria-hidden="true"
-                  />
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin && onOpenLegendConfig && (
+                  <button
+                    type="button"
+                    onClick={onOpenLegendConfig}
+                    data-testid="open-legend-config-btn"
+                    className="no-print inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#d6c39a] bg-[#faf6ee] px-3 py-1.5 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#8a6212] hover:bg-[#f5ecd9] dark:border-[#4a3a14] dark:bg-[#0d0d0d] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Personalizar legenda</span>
+                  </button>
+                )}
+
+                {nextEvent && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectEvent(nextEvent)}
+                    className="no-print group inline-flex min-h-[34px] max-w-full shrink-0 items-center gap-2 rounded-lg border border-[#d6c39a] bg-[#faf6ee] px-3 py-1.5 text-left text-xs text-[#7a540e] transition-colors hover:border-[#8a6212] dark:border-[#3a2d10] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c] dark:hover:bg-[#0d0d0d]"
+                  >
+                    <Calendar
+                      className="h-3.5 w-3.5 shrink-0 text-[#8a6212] dark:text-[#d9b24c]"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">
+                      <span className="text-[#6d6250] dark:text-[#a69d88]">Próximo: </span>
+                      <strong className="font-semibold text-[#b45309] tabular-nums dark:text-[#ffc069]">
+                        {formatShortDate(nextEvent.date)}
+                      </strong>
+                      <span aria-hidden="true"> · </span>
+                      <span className="text-[#1c1812] dark:text-[#f5efe0]">{nextEvent.title}</span>
+                    </span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 shrink-0 text-[#8a6212] transition-transform group-hover:translate-x-0.5 dark:text-[#d9b24c]"
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div
               role={onSelectCategory ? 'group' : undefined}
-              aria-label="Legenda de marcações do calendário"
+              aria-label="Legenda de categorias do calendário"
               data-testid="calendar-legend"
-              className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
+              className={`grid gap-2.5 ${legendGridCols}`}
             >
-              {legendItems.map((item) => {
-                const isSelected = activeCategory === item.category;
+              {activeLegendCategories.map((cat, idx) => {
+                const isSelected = activeCategory === cat.id;
                 const isDimmed = activeCategory !== 'all' && !isSelected;
+                const sampleDay = getSampleDay(cat, idx);
+                const subtitle = getLegendSubtitle(cat);
 
                 const content = (
                   <>
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] leading-none tabular-nums ${item.badgeClass}`}
-                    >
-                      {item.sampleDay}
-                    </span>
+                    <CategoryDayBadge category={cat} label={sampleDay} size="md" />
                     <span className="min-w-0 flex-1 text-left">
-                      <span className="block truncate text-[13.5px] font-semibold leading-tight text-[#f5efe0]">
-                        {item.title}
+                      <span className="flex items-center gap-1.5">
+                        <CategoryIcon
+                          icon={cat.icon}
+                          className="h-3.5 w-3.5 shrink-0"
+                          style={{ color: cat.color }}
+                        />
+                        <span className="truncate text-[13.5px] font-semibold leading-tight text-[#1c1812] dark:text-[#f5efe0]">
+                          {cat.name}
+                        </span>
                       </span>
-                      <span className="mt-0.5 block truncate text-[11.5px] leading-tight text-[#b5ac96]">
-                        {item.subtitle}
+                      <span className="mt-0.5 block truncate text-[11.5px] leading-tight text-[#6d6250] dark:text-[#b5ac96]">
+                        {subtitle}
                       </span>
                     </span>
                   </>
@@ -263,8 +319,9 @@ export function HeroHeader({
                 if (!onSelectCategory) {
                   return (
                     <div
-                      key={item.category}
-                      className="flex items-center gap-3 rounded-xl border border-[#2b220f] bg-[#060606] px-3 py-2.5"
+                      key={cat.id}
+                      data-testid={`calendar-legend-${cat.id}`}
+                      className="flex items-center gap-3 rounded-xl border border-[#dfd2b5] bg-[#faf6ee] px-3 py-2.5 dark:border-[#2b220f] dark:bg-[#060606]"
                     >
                       {content}
                     </div>
@@ -273,17 +330,25 @@ export function HeroHeader({
 
                 return (
                   <button
-                    key={item.category}
+                    key={cat.id}
                     type="button"
-                    data-testid={`calendar-legend-${item.category}`}
+                    data-testid={`calendar-legend-${cat.id}`}
                     aria-pressed={isSelected}
-                    onClick={() => handleToggleLegendCategory(item.category)}
+                    onClick={() => handleToggleLegendCategory(cat.id)}
+                    style={
+                      isSelected
+                        ? {
+                            borderColor: cat.color,
+                            backgroundColor: hexToRgba(cat.color, 0.12),
+                          }
+                        : undefined
+                    }
                     className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-all ${
                       isSelected
-                        ? 'border-[#d9b24c] bg-[#100c04] shadow-[inset_0_1px_0_rgba(245,220,142,0.16)]'
+                        ? 'shadow-sm'
                         : isDimmed
-                          ? 'border-[#221b0c] bg-[#040404] opacity-60 hover:border-[#6e561c] hover:opacity-100'
-                          : 'border-[#2b220f] bg-[#060606] hover:border-[#8f6f22] hover:bg-[#0b0904]'
+                          ? 'border-[#e6dcc6] bg-[#faf6ee]/70 opacity-60 hover:opacity-100 dark:border-[#221b0c] dark:bg-[#040404]'
+                          : 'border-[#dfd2b5] bg-[#faf6ee] hover:border-[#b38a35] dark:border-[#2b220f] dark:bg-[#060606] dark:hover:border-[#8f6f22] dark:hover:bg-[#0b0904]'
                     }`}
                   >
                     {content}
@@ -303,34 +368,41 @@ export function HeroHeader({
               {
                 id: 'cal-total',
                 label: 'Encontros no ano',
-                value: studyCount + fellowshipCount + birthdayCount,
+                value: counts.total,
                 subtext: `Programação ${settings.calendarYear ?? 2027}`,
                 tone: 'gold',
                 testId: 'calendar-metric-total',
               },
               {
                 id: 'cal-studies',
-                label: 'Estudos de casais',
-                value: studyCount,
+                label: studyCat?.name ?? 'Reunião de Casais',
+                value: counts.study,
                 subtext: getStudyCadenceShortLabel(studyCadence, studyWeekday),
                 tone: 'amber',
                 testId: 'calendar-metric-studies',
               },
               {
-                id: 'cal-fellowships',
-                label: 'Confraternizações',
-                value: fellowshipCount + birthdayCount,
-                subtext: 'Sábados de comunhão',
-                tone: 'emerald',
-                testId: 'calendar-metric-fellowships',
-              },
-              {
                 id: 'cal-birthdays',
-                label: 'Festas de aniversariantes',
-                value: birthdayCount,
-                subtext: 'Comemorações do grupo',
+                label: birthdayCat?.name ?? 'Aniversariantes',
+                value: counts.birthday,
+                subtext:
+                  birthdaysCount > 0
+                    ? `${birthdaysCount} datas cadastradas`
+                    : 'Comemorações do grupo',
                 tone: 'neutral',
                 testId: 'calendar-metric-birthdays',
+              },
+              {
+                id: 'cal-categories',
+                label:
+                  counts.custom > 0 ? 'Eventos personalizados' : 'Categorias ativas',
+                value: counts.custom > 0 ? counts.custom : activeLegendCategories.length,
+                subtext:
+                  counts.custom > 0
+                    ? 'Em categorias personalizadas'
+                    : 'Legenda sincronizada',
+                tone: 'neutral',
+                testId: 'calendar-metric-categories',
               },
             ]}
           />

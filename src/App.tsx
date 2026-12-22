@@ -4,8 +4,11 @@ import { AdminAuthModal } from './components/AdminAuthModal';
 import { AgendaView } from './components/AgendaView';
 import { AnalyticsView, PresenceWorkspaceMode } from './components/AnalyticsView';
 import { BibleErrorBoundary } from './components/BibleErrorBoundary';
+import { BibleQaView } from './components/BibleQaView';
 import { BibleView } from './components/BibleView';
 import { BirthdaysView } from './components/BirthdaysView';
+import { CalendarDetailViews } from './components/CalendarDetailViews';
+import { CategoryDot } from './components/CategoryIcon';
 import { ChurchServicesView } from './components/ChurchServicesView';
 import { EventModal } from './components/EventModal';
 import { FilterToolbar } from './components/FilterToolbar';
@@ -13,16 +16,19 @@ import { FrequencyHistoryFilter } from './components/FrequencyHistoryPanel';
 import { GuideHubTab, GuideHubView } from './components/GuideHubView';
 import { HeroHeader } from './components/HeroHeader';
 import { HymnalView } from './components/HymnalView';
+import { LegendConfigModal } from './components/LegendConfigModal';
 import { MemberListFilter, MembersView } from './components/MembersView';
 import { MonthCard } from './components/MonthCard';
 import { NewEventModal } from './components/NewEventModal';
 import { PrintHubView } from './components/PrintHubView';
 import { ReadingPlanView } from './components/ReadingPlanView';
+import { RoletaView } from './components/roleta/RoletaView';
 import { SettingsView } from './components/SettingsView';
 import { ShareCalendarImageModal } from './components/ShareCalendarImageModal';
 import { SidebarNav, SidebarNavTarget } from './components/SidebarNav';
 import { SongbookView } from './components/SongbookView';
 import { WhatsAppStudioView } from './components/WhatsAppStudioView';
+import { BIBLE_BOOK_BY_ID } from './data/bibleBooks';
 import { MONTHS_2027 } from './data/calendar2027';
 import {
   ActionStatus,
@@ -33,6 +39,8 @@ import {
   BirthdayCadence,
   BirthdayCelebrationRule,
   BirthdayMember,
+  CalendarCategoryConfig,
+  CalendarDisplayMode,
   CalendarEvent,
   CalendarFilterState,
   CoupleGroupStatus,
@@ -50,6 +58,13 @@ import {
   StudyCadence,
   ViewMode,
 } from './types/calendar';
+import { BibleQaBibleTarget } from './types/bibleQa';
+import { RoletaScoreLedgerEntry } from './types/roleta';
+import {
+  clampIsoDateToYear,
+  normalizeCalendarCategories,
+  resolveCategoryConfig,
+} from './utils/calendarCategories';
 import {
   buildPublicShareCalendarUrl,
   isForcedPublicCalendarUrl,
@@ -196,6 +211,7 @@ export default function App() {
   const [pendingAdminView, setPendingAdminView] = useState<ViewMode | null>(null);
 
   const [activeView, setActiveView] = useState<ViewMode>('grid');
+  const [bibleJumpTarget, setBibleJumpTarget] = useState<BibleQaBibleTarget | null>(null);
   const [presenceTab, setPresenceTab] = useState<PresenceWorkspaceMode>('chamada');
   const [guideInitialTab, setGuideInitialTab] = useState<GuideHubTab | null>(null);
   const [guideMeetingIdToConfigure, setGuideMeetingIdToConfigure] = useState<string | null>(null);
@@ -215,6 +231,14 @@ export default function App() {
   });
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [newEventModalOpen, setNewEventModalOpen] = useState(false);
+  const [legendConfigOpen, setLegendConfigOpen] = useState(false);
+  const [calendarDisplayMode, setCalendarDisplayMode] = useState<CalendarDisplayMode>('annual');
+  const [focusedDate, setFocusedDate] = useState<string>(() => {
+    const now = new Date();
+    const yr = clampCalendarYear(settings.calendarYear ?? 2027);
+    const iso = toIsoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    return clampIsoDateToYear(iso, yr);
+  });
   const [shareModalMonths, setShareModalMonths] = useState<number[] | null>(null);
   const [prefillDate, setPrefillDate] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
@@ -306,6 +330,16 @@ export default function App() {
     [events, todayIso]
   );
 
+  const calendarCategories = useMemo(
+    () => normalizeCalendarCategories(settings.calendarCategories),
+    [settings.calendarCategories]
+  );
+
+  const churchCategory = useMemo(
+    () => resolveCategoryConfig('church', calendarCategories),
+    [calendarCategories]
+  );
+
   const counts = useMemo(() => {
     let study = 0;
     let fellowship = 0;
@@ -320,6 +354,15 @@ export default function App() {
 
   const filteredEvents = useMemo(
     () => filterEvents(events, filter),
+    [events, filter]
+  );
+
+  const detailViewEvents = useMemo(
+    () =>
+      filterEvents(events, {
+        ...filter,
+        quarter: 'all',
+      }),
     [events, filter]
   );
 
@@ -532,11 +575,46 @@ export default function App() {
     });
     setSettings(nextSettings);
     setEvents(synced);
+    setFocusedDate((prev) => clampIsoDateToYear(prev, targetYear));
     setMonthlyThemePlans((prev) =>
       seedMonthlyThemePlans(targetYear, nextSettings.monthThemes, prev)
     );
     setSelectedEventId(null);
     showNotice(`Calendário atualizado automaticamente para ${targetYear}.`);
+  };
+
+  const handleSaveCalendarCategories = (
+    nextCategories: CalendarCategoryConfig[],
+    updatedEvents?: CalendarEvent[],
+    notice?: string
+  ) => {
+    const normalized = normalizeCalendarCategories(nextCategories);
+    setSettings((prev) => ({
+      ...prev,
+      calendarCategories: normalized,
+    }));
+    if (updatedEvents) {
+      setEvents(updatedEvents.sort((a, b) => a.date.localeCompare(b.date)));
+    }
+    // Reset category filter if currently filtered on a removed or deactivated category
+    if (
+      filter.category !== 'all' &&
+      !normalized.some((c) => c.id === filter.category && c.active)
+    ) {
+      setFilter((prev) => ({ ...prev, category: 'all' }));
+    }
+    if (notice) showNotice(notice);
+  };
+
+  const handleJumpToToday = () => {
+    const targetIso = clampIsoDateToYear(todayIso, activeYear);
+    setFocusedDate(targetIso);
+    const todayMonth = new Date().getMonth() + 1;
+    if (calendarDisplayMode === 'annual') {
+      setCalendarDisplayMode('monthly');
+      setFilter((prev) => ({ ...prev, quarter: 'all', month: todayMonth }));
+    }
+    showNotice(`Focado em ${targetIso === todayIso ? 'hoje' : `data de referência em ${activeYear}`}.`);
   };
 
   const handleChangeStudySchedule = (
@@ -772,6 +850,74 @@ export default function App() {
     patch: IndividualSpousePresence
   ) => {
     setAttendance((prev) => setIndividualSpousePresence(prev, eventId, coupleId, patch));
+  };
+
+  const handleApplyRoletaLedger = (
+    eventId: string,
+    entries: RoletaScoreLedgerEntry[]
+  ) => {
+    if (!eventId || entries.length === 0) return;
+    setAttendance((prev) => {
+      const existing = prev[eventId] ?? {
+        eventId,
+        presentCoupleIds: [],
+        updatedAt: new Date().toISOString(),
+      };
+      const nextLedger: Record<string, RoletaScoreLedgerEntry> = {
+        ...(existing.roletaLedger ?? {}),
+      };
+      for (const entry of entries) {
+        if (!entry.idempotencyKey || !entry.coupleId) continue;
+        // Preserve already-edited manual admin corrections if re-synced
+        if (nextLedger[entry.idempotencyKey]?.editedAt) continue;
+        nextLedger[entry.idempotencyKey] = entry;
+      }
+      return {
+        ...prev,
+        [eventId]: {
+          ...existing,
+          roletaLedger: nextLedger,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    });
+  };
+
+  const handleCorrectRoletaLedger = (
+    eventId: string,
+    idempotencyKey: string,
+    newPoints: number,
+    editReason: string,
+    editedBy: string
+  ) => {
+    if (!isAdmin || !eventId || !idempotencyKey) return;
+    const cleanReason = editReason.trim();
+    if (!cleanReason) return;
+    const safePoints = Number.isFinite(newPoints) ? Math.round(newPoints) : 0;
+
+    setAttendance((prev) => {
+      const existing = prev[eventId];
+      const currentEntry = existing?.roletaLedger?.[idempotencyKey];
+      if (!existing || !currentEntry) return prev;
+      return {
+        ...prev,
+        [eventId]: {
+          ...existing,
+          roletaLedger: {
+            ...(existing.roletaLedger ?? {}),
+            [idempotencyKey]: {
+              ...currentEntry,
+              points: safePoints,
+              editedAt: new Date().toISOString(),
+              editedBy: editedBy.trim() || 'Administrador',
+              editReason: cleanReason,
+            },
+          },
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    });
+    showNotice('Pontuação da Roleta corrigida e auditada no Ranking do GP.');
   };
 
   const applyMemberSync = (
@@ -1081,7 +1227,7 @@ export default function App() {
   const subViewHeading: Record<Exclude<ViewMode, 'grid'>, { title: string; subtitle: string }> = {
     agenda: {
       title: `Agenda Cronológica · ${settings.calendarTitle}`,
-      subtitle: `${counts.study} estudos · ${counts.fellowship + counts.birthday} confraternizações · ${counts.birthday} festas`,
+      subtitle: `${events.length} encontros · ${counts.study + counts.fellowship} reuniões de casais · ${counts.birthday} celebrações de aniversariantes`,
     },
     guide: {
       title: `Painel do Guia · ${settings.groupName}`,
@@ -1114,6 +1260,14 @@ export default function App() {
     songbook: {
       title: 'Caderno de Corinhos',
       subtitle: 'Corinhos Evangélicos e Cânticos Bíblicos 100% Cifrados com Transposição de Tom',
+    },
+    'bible-qa': {
+      title: '1001 Perguntas e Respostas da Bíblia',
+      subtitle: 'Venâncio Josiel dos Santos · A.D. Santos Editora · Biblioteca Digital Integrada',
+    },
+    roleta: {
+      title: 'Roleta da Verdade',
+      subtitle: 'Plataforma interativa de conhecimento bíblico, Leitura 365 dias e Batalha dos Casais',
     },
     birthdays: {
       title: `Aniversariantes · ${settings.groupName}`,
@@ -1154,15 +1308,15 @@ export default function App() {
         <HeroHeader
           settings={settings}
           nextEvent={nextEvent}
-          studyCount={counts.study}
-          fellowshipCount={counts.fellowship}
-          birthdayCount={counts.birthday}
+          events={events}
+          birthdaysCount={birthdays.length}
           activeCategory={filter.category}
           onSelectCategory={(category) => {
             setFilter((prev) => ({ ...prev, category }));
           }}
           isAdmin={isAdmin}
           onChangeStudySchedule={handleChangeStudySchedule}
+          onOpenLegendConfig={isAdmin ? () => setLegendConfigOpen(true) : undefined}
           onSelectEvent={(evt) => setSelectedEventId(evt.id)}
         />
       ) : (
@@ -1183,6 +1337,21 @@ export default function App() {
         <FilterToolbar
           activeSubView={activeView}
           onChangeSubView={handleChangeView}
+          displayMode={calendarDisplayMode}
+          onChangeDisplayMode={(mode) => {
+            setCalendarDisplayMode(mode);
+            if (mode !== 'annual' && filter.quarter !== 'all') {
+              const targetMonth =
+                filter.quarter === 'monthly'
+                  ? (filter.month ?? 1)
+                  : ((filter.quarter - 1) * 3 + 1);
+              setFocusedDate(toIsoDate(activeYear, targetMonth, 1));
+            }
+          }}
+          activeYear={activeYear}
+          onChangeYear={handleChangeCalendarYear}
+          onJumpToToday={handleJumpToToday}
+          categories={calendarCategories}
           filter={filter}
           onChangeFilter={setFilter}
           onOpenNewEvent={
@@ -1193,6 +1362,7 @@ export default function App() {
                 }
               : undefined
           }
+          onOpenLegendConfig={isAdmin ? () => setLegendConfigOpen(true) : undefined}
           onShareSelectedMonths={
             activeView === 'grid'
               ? () => setShareModalMonths(filteredMonths.map((item) => item.month.month))
@@ -1213,14 +1383,14 @@ export default function App() {
       )}
 
       <main>
-        {activeView === 'grid' && (
+        {activeView === 'grid' && calendarDisplayMode === 'annual' && (
           <>
             {filteredMonths.length === 0 ? (
               <div className="mx-auto max-w-[1200px] px-4 py-14 text-center sm:px-6">
-                <p className="font-serif-display text-2xl text-[#f5dc8e]">
+                <p className="font-serif-display text-2xl text-[#7a540e] dark:text-[#f5dc8e]">
                   Nenhum mês corresponde à busca atual
                 </p>
-                <p className="mt-2 text-sm text-[#c8bfa8]">
+                <p className="mt-2 text-sm text-[#5a5143] dark:text-[#c8bfa8]">
                   Experimente outro termo ou limpe os filtros para ver os 12 meses.
                 </p>
               </div>
@@ -1248,12 +1418,23 @@ export default function App() {
                       key={month.month}
                       monthMeta={month}
                       year={activeYear}
+                      todayIso={todayIso}
                       events={monthEvents}
+                      categories={calendarCategories}
                       showChurchServices={showChurchServices}
                       quarterlyBirthdayMembers={celebrationMembers}
+                      allBirthdays={birthdays}
                       birthdayCadence={settings.birthdayCadence}
                       birthdaySchedule={effectiveBirthdaySchedule}
                       onSelectEvent={(evt) => setSelectedEventId(evt.id)}
+                      onSelectDay={(isoDate) => {
+                        setFocusedDate(isoDate);
+                        setCalendarDisplayMode('daily');
+                      }}
+                      onFocusMonth={(monthNum) => {
+                        setFocusedDate(toIsoDate(activeYear, monthNum, 1));
+                        setCalendarDisplayMode('monthly');
+                      }}
                       onAddEventOnDate={isAdmin ? handleOpenAddForDate : undefined}
                       onShareMonth={(monthNum) => setShareModalMonths([monthNum])}
                     />
@@ -1264,12 +1445,37 @@ export default function App() {
           </>
         )}
 
+        {activeView === 'grid' && calendarDisplayMode !== 'annual' && (
+          <CalendarDetailViews
+            mode={calendarDisplayMode}
+            focusedDate={focusedDate}
+            todayIso={todayIso}
+            year={activeYear}
+            months={monthsWithThemes}
+            events={detailViewEvents}
+            birthdays={birthdays}
+            categories={calendarCategories}
+            activeCategoryFilter={filter.category}
+            churchNotice={settings.churchNotice}
+            isAdmin={isAdmin}
+            onChangeFocusedDate={setFocusedDate}
+            onJumpToToday={handleJumpToToday}
+            onSelectEvent={(evt) => setSelectedEventId(evt.id)}
+            onAddEventOnDate={isAdmin ? handleOpenAddForDate : undefined}
+            onOpenDayView={(isoDate) => {
+              setFocusedDate(isoDate);
+              setCalendarDisplayMode('daily');
+            }}
+          />
+        )}
+
         {activeView === 'agenda' && (
           <AgendaView
             year={activeYear}
             months={monthsWithThemes}
             events={filteredEvents}
             birthdays={birthdays}
+            categories={calendarCategories}
             birthdayCadence={settings.birthdayCadence}
             birthdaySchedule={effectiveBirthdaySchedule}
             onSelectEvent={(evt) => setSelectedEventId(evt.id)}
@@ -1286,6 +1492,7 @@ export default function App() {
               studyWeekday={settings.studyWeekday}
               couples={couples}
               events={events}
+              calendarCategories={calendarCategories}
               birthdays={birthdays}
               attendance={attendance}
               readingProgress={readingProgress}
@@ -1453,7 +1660,12 @@ export default function App() {
 
         {activeView === 'bible' && (
           <BibleErrorBoundary>
-            <BibleView theme={theme} onChangeTheme={setTheme} />
+            <BibleView
+              theme={theme}
+              onChangeTheme={setTheme}
+              initialTarget={bibleJumpTarget}
+              onClearInitialTarget={() => setBibleJumpTarget(null)}
+            />
           </BibleErrorBoundary>
         )}
 
@@ -1484,6 +1696,52 @@ export default function App() {
               theme={theme}
               onChangeTheme={setTheme}
               groupName={settings.groupName}
+            />
+          </BibleErrorBoundary>
+        )}
+
+        {activeView === 'bible-qa' && (
+          <BibleErrorBoundary>
+            <BibleQaView
+              theme={theme}
+              onChangeTheme={setTheme}
+              groupName={settings.groupName}
+              onOpenBibleTarget={(target) => {
+                setBibleJumpTarget(target);
+                handleChangeView('bible');
+              }}
+            />
+          </BibleErrorBoundary>
+        )}
+
+        {activeView === 'roleta' && (
+          <BibleErrorBoundary>
+            <RoletaView
+              couples={couples}
+              events={events}
+              attendance={attendance}
+              settings={settings}
+              isAdmin={isAdmin}
+              leadership={leadership}
+              todayIso={todayIso}
+              onApplyRoletaLedger={handleApplyRoletaLedger}
+              onCorrectRoletaLedger={handleCorrectRoletaLedger}
+              onOpenBibleTarget={(target) => {
+                const bookMeta = BIBLE_BOOK_BY_ID[target.bookId];
+                setBibleJumpTarget({
+                  bookId: target.bookId,
+                  bookName: target.bookName || bookMeta?.name || target.bookId,
+                  chapter: target.chapter,
+                  verse: target.verse,
+                });
+                handleChangeView('bible');
+              }}
+              onOpenRanking={() => {
+                setPresenceTab('painel');
+                setActiveView('analytics');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onNotify={showNotice}
             />
           </BibleErrorBoundary>
         )}
@@ -1562,12 +1820,11 @@ export default function App() {
 
       <footer className="mx-auto max-w-[780px] border-t border-[#dfd2b5] px-5 pb-12 pt-7 text-center text-sm text-[#5a5143] dark:border-[#4a3a14]/70 dark:text-[#c8bfa8]">
         <p className="my-1.5 inline-flex items-center justify-center gap-2">
-          <i
-            aria-hidden="true"
-            className="inline-block h-3 w-3 shrink-0 rounded-full bg-[#1e7f46]"
-          />
+          <CategoryDot category={churchCategory} size="md" />
           <span>
-            <strong className="font-medium text-[#166534] dark:text-[#72e0a1]">Cultos na igreja:</strong>{' '}
+            <strong className="font-medium text-[#166534] dark:text-[#72e0a1]">
+              {churchCategory.name}:
+            </strong>{' '}
             {settings.churchNotice}
           </span>
         </p>
@@ -1579,6 +1836,7 @@ export default function App() {
         event={selectedEvent}
         calendarYear={activeYear}
         birthdays={birthdays}
+        categories={calendarCategories}
         birthdayCadence={settings.birthdayCadence}
         birthdaySchedule={effectiveBirthdaySchedule}
         monthlyThemes={monthlyThemePlans}
@@ -1603,10 +1861,21 @@ export default function App() {
           defaultTime={settings.defaultStudyTime}
           defaultLocation={settings.defaultLocation}
           existingEvents={events}
+          categories={calendarCategories}
           couples={couples}
           leadership={leadership}
           onClose={() => setNewEventModalOpen(false)}
           onCreateEvents={handleCreateEvents}
+        />
+      )}
+
+      {isAdmin && (
+        <LegendConfigModal
+          isOpen={legendConfigOpen}
+          categories={calendarCategories}
+          events={events}
+          onClose={() => setLegendConfigOpen(false)}
+          onSaveCategories={handleSaveCalendarCategories}
         />
       )}
 

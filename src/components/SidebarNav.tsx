@@ -6,6 +6,8 @@ import {
   CalendarDays,
   ClipboardCheck,
   Compass,
+  Disc3,
+  HelpCircle,
   ListMusic,
   Lock,
   LogOut,
@@ -33,6 +35,8 @@ export type SidebarNavTarget =
   | { view: 'reading' }
   | { view: 'hymnal' }
   | { view: 'songbook' }
+  | { view: 'bible-qa' }
+  | { view: 'roleta' }
   | { view: 'whatsapp' }
   | { view: 'print' }
   | { view: 'settings' };
@@ -126,6 +130,20 @@ const PRIMARY_ITEMS: NavEntry[] = [
     target: { view: 'songbook' },
     isActive: (v) => v === 'songbook',
   },
+  {
+    key: 'bible-qa',
+    label: '1001 Perguntas e Respostas da Bíblia',
+    icon: HelpCircle,
+    target: { view: 'bible-qa' },
+    isActive: (v) => v === 'bible-qa',
+  },
+  {
+    key: 'roleta',
+    label: 'Roleta da Verdade',
+    icon: Disc3,
+    target: { view: 'roleta' },
+    isActive: (v) => v === 'roleta',
+  },
 ];
 
 const TOOL_ITEMS: NavEntry[] = [
@@ -175,6 +193,7 @@ export function SidebarNav({
       <button
         key={item.key}
         type="button"
+        title={item.label}
         onClick={() => handleSelect(item.target)}
         aria-current={active ? 'page' : undefined}
         className={`group flex min-h-[40px] w-full items-center justify-between gap-2.5 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-all ${

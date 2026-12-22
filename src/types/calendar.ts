@@ -1,6 +1,43 @@
-export type EventCategory = 'study' | 'fellowship' | 'birthday';
+export type EventCategory = 'study' | 'fellowship' | 'birthday' | (string & {});
 
 export type FilterCategory = 'all' | EventCategory | 'church';
+
+export type CalendarDisplayMode = 'annual' | 'monthly' | 'weekly' | 'daily';
+
+export type CategoryIconId =
+  | 'users'
+  | 'cake'
+  | 'church'
+  | 'heart'
+  | 'book-open'
+  | 'sparkles'
+  | 'flame'
+  | 'music'
+  | 'coffee'
+  | 'home'
+  | 'calendar'
+  | 'star'
+  | 'handshake'
+  | 'sun'
+  | 'award'
+  | 'bell';
+
+export type CategoryIndicatorStyle = 'solid' | 'outline' | 'ring';
+
+export interface CalendarCategoryConfig {
+  id: string;
+  name: string;
+  subtitle?: string;
+  icon: CategoryIconId;
+  color: string;
+  indicatorStyle: CategoryIndicatorStyle;
+  active: boolean;
+  /** Built-in categories (study, birthday, church) can be edited/toggled but not deleted */
+  isSystem?: boolean;
+  /** Automatic schedule categories (e.g. church services on Wed/Sun) */
+  isVirtual?: boolean;
+  order: number;
+}
 
 export type QuarterFilter = 'all' | 'monthly' | 1 | 2 | 3 | 4;
 
@@ -38,6 +75,8 @@ export type ViewMode =
   | 'reading'
   | 'hymnal'
   | 'songbook'
+  | 'bible-qa'
+  | 'roleta'
   | 'birthdays'
   | 'church'
   | 'print'
@@ -264,6 +303,23 @@ export interface AttendanceRecord {
   partialNotes?: Record<string, string>;
   /** Extra loyalty bonus item IDs awarded per couple in this meeting */
   bonusAwards?: Record<string, string[]>;
+  /** Idempotent Roleta da Verdade score ledger keyed by `${roundId}__${turnId}__${coupleId}` */
+  roletaLedger?: Record<
+    string,
+    {
+      idempotencyKey: string;
+      roundId: string;
+      roundTitle: string;
+      turnId: string;
+      coupleId: string;
+      points: number;
+      reason: string;
+      createdAt: string;
+      editedAt?: string;
+      editedBy?: string;
+      editReason?: string;
+    }
+  >;
   /** Structured guests present at the meeting, with who/which group brought them */
   guests?: MeetingGuest[];
   visitorsCount: number;
@@ -520,6 +576,8 @@ export interface AppSettings {
   studyWeekday: number;
   /** Optional overrides for month themes keyed by month number 1..12 */
   monthThemes: Record<number, string>;
+  /** Customizable calendar legend & event categories */
+  calendarCategories?: CalendarCategoryConfig[];
 }
 
 export type BiblicalEraId =

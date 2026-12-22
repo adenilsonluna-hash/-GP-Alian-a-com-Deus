@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { MONTHS_2027 } from '../../data/calendar2027';
 import {
+  CalendarCategoryConfig,
   CalendarEvent,
   EventCategory,
   GroupCouple,
@@ -23,6 +24,7 @@ import {
   MeetingStudyPlan,
   MonthlyThemePlan,
 } from '../../types/calendar';
+import { getSelectableEventCategories } from '../../utils/calendarCategories';
 import { formatShortDate, parseIsoDate } from '../../utils/calendarMath';
 import {
   MEETING_STATUS_LABELS,
@@ -43,6 +45,7 @@ interface GuideMeetingConfigModalProps {
   defaultTime: string;
   defaultLocation: string;
   allEvents: CalendarEvent[];
+  calendarCategories?: CalendarCategoryConfig[];
   couples: GroupCouple[];
   monthlyThemes: Record<string, MonthlyThemePlan>;
   studies: MeetingStudyPlan[];
@@ -58,6 +61,7 @@ export function GuideMeetingConfigModal({
   defaultTime,
   defaultLocation,
   allEvents,
+  calendarCategories,
   couples,
   monthlyThemes,
   studies,
@@ -65,6 +69,10 @@ export function GuideMeetingConfigModal({
   onSaveMeeting,
   onDeleteMeeting,
 }: GuideMeetingConfigModalProps) {
+  const selectableCategories = useMemo(
+    () => getSelectableEventCategories(calendarCategories),
+    [calendarCategories]
+  );
   const isNew = !meeting;
 
   // Section 1: General info
@@ -680,19 +688,24 @@ export function GuideMeetingConfigModal({
                 </label>
                 <select
                   id="cfg-meeting-category"
-                  value={category}
+                  value={
+                    category === 'fellowship'
+                      ? (selectableCategories[0]?.id ?? 'study')
+                      : category
+                  }
                   onChange={(e) => {
                     const next = e.target.value as EventCategory;
                     setCategory(next);
-                    if (next === 'study') setLabel('Estudo');
-                    if (next === 'fellowship') setLabel('Confraternização');
-                    if (next === 'birthday') setLabel('Aniversariantes');
+                    const matched = selectableCategories.find((c) => c.id === next);
+                    if (matched) setLabel(matched.name);
                   }}
                   className="min-h-[38px] w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
                 >
-                  <option value="study">Estudo</option>
-                  <option value="fellowship">Confraternização</option>
-                  <option value="birthday">Aniversariantes</option>
+                  {selectableCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -964,7 +977,7 @@ export function GuideMeetingConfigModal({
                 type="text"
                 value={snack}
                 onChange={(e) => setSnack(e.target.value)}
-                placeholder="Lanche / Confraternização (opcional)"
+                placeholder="Lanche / Comunhão (opcional)"
                 className="min-h-[36px] rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
               />
               <input

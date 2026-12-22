@@ -404,27 +404,29 @@ function drawLegendDot(
   cx: number,
   cy: number,
   radius: number,
-  kind: 'study' | 'fellowship' | 'birthday' | 'church',
+  kind: string,
   palette: ImagePalette
 ) {
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  if (kind === 'study') {
+  if (kind === 'study' || kind === 'fellowship') {
     ctx.fillStyle = palette.studyBg;
     ctx.fill();
-  } else if (kind === 'fellowship') {
-    ctx.strokeStyle = palette.fellowshipStroke;
-    ctx.lineWidth = 2.6;
-    ctx.stroke();
   } else if (kind === 'birthday') {
     ctx.fillStyle = palette.birthdayBg;
     ctx.fill();
     ctx.strokeStyle = palette.birthdayStroke;
     ctx.lineWidth = 2.6;
     ctx.stroke();
+  } else if (kind === 'church') {
+    ctx.fillStyle = palette.cardBg;
+    ctx.fill();
+    ctx.strokeStyle = palette.churchBg;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
   } else {
-    ctx.fillStyle = palette.churchBg;
+    ctx.fillStyle = palette.monthTitle;
     ctx.fill();
   }
   ctx.restore();
@@ -513,20 +515,12 @@ function drawMonthCard(
       const cx = innerX + colWidth * dIdx + colWidth / 2;
       const marker = cell.primaryMarker;
 
-      if (marker === 'study') {
+      if (marker === 'study' || marker === 'fellowship') {
         ctx.beginPath();
         ctx.arc(cx, rowCenterY, typo.dayRadius, 0, Math.PI * 2);
         ctx.fillStyle = palette.studyBg;
         ctx.fill();
         ctx.fillStyle = palette.studyText;
-        ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
-      } else if (marker === 'fellowship') {
-        ctx.beginPath();
-        ctx.arc(cx, rowCenterY, typo.dayRadius - 1, 0, Math.PI * 2);
-        ctx.strokeStyle = palette.fellowshipStroke;
-        ctx.lineWidth = 2.6;
-        ctx.stroke();
-        ctx.fillStyle = palette.fellowshipText;
         ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
       } else if (marker === 'birthday') {
         ctx.beginPath();
@@ -540,11 +534,21 @@ function drawMonthCard(
         ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
       } else if (marker === 'church') {
         ctx.beginPath();
-        ctx.arc(cx, rowCenterY, typo.dayRadius, 0, Math.PI * 2);
-        ctx.fillStyle = palette.churchBg;
+        ctx.arc(cx, rowCenterY, typo.dayRadius - 1, 0, Math.PI * 2);
+        ctx.fillStyle = palette.cardBg;
         ctx.fill();
-        ctx.fillStyle = palette.churchText;
-        ctx.font = `600 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
+        ctx.strokeStyle = palette.churchBg;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.fillStyle = palette.churchHeading;
+        ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
+      } else if (marker) {
+        ctx.beginPath();
+        ctx.arc(cx, rowCenterY, typo.dayRadius, 0, Math.PI * 2);
+        ctx.fillStyle = palette.monthTitle;
+        ctx.fill();
+        ctx.fillStyle = '#000000';
+        ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
       } else {
         ctx.fillStyle = palette.defaultDayText;
         ctx.font = `400 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
@@ -802,16 +806,15 @@ export async function renderCalendarBlocksToCanvas(
   // 3. Legend Bar (numbered day badges for instant recognition)
   const legendY = headerBottomY + 34;
   const legendItems: {
-    kind: 'study' | 'fellowship' | 'birthday' | 'church';
+    kind: 'study' | 'birthday' | 'church';
     sampleDay: string;
     label: string;
   }[] = [
-    { kind: 'study', sampleDay: '12', label: 'Estudo' },
-    { kind: 'fellowship', sampleDay: '16', label: 'Confraternização' },
+    { kind: 'study', sampleDay: '15', label: 'Reunião de Casais' },
     { kind: 'birthday', sampleDay: '20', label: 'Aniversariantes' },
   ];
   if (input.includeChurchServices) {
-    legendItems.push({ kind: 'church', sampleDay: '07', label: 'Culto na igreja' });
+    legendItems.push({ kind: 'church', sampleDay: '07', label: 'Culto na Igreja' });
   }
 
   const legendFontSize = layout.columns === 1 ? 23 : 24;
@@ -835,11 +838,9 @@ export async function renderCalendarBlocksToCanvas(
     ctx.fillStyle =
       item.kind === 'study'
         ? palette.studyText
-        : item.kind === 'fellowship'
-          ? palette.fellowshipText
-          : item.kind === 'birthday'
-            ? palette.birthdayDayText
-            : palette.churchText;
+        : item.kind === 'birthday'
+          ? palette.birthdayDayText
+          : palette.churchHeading;
     ctx.font = `700 14px "Jost", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';

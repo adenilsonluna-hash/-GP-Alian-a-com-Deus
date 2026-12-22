@@ -4,6 +4,7 @@ import {
   ActionStatus,
   AttendanceMap,
   BirthdayMember,
+  CalendarCategoryConfig,
   CalendarEvent,
   GroupAction,
   GroupCouple,
@@ -38,6 +39,7 @@ interface GuideHubViewProps {
   studyWeekday: number;
   couples: GroupCouple[];
   events: CalendarEvent[];
+  calendarCategories?: CalendarCategoryConfig[];
   birthdays: BirthdayMember[];
   attendance: AttendanceMap;
   readingProgress: ReadingProgressState;
@@ -93,6 +95,7 @@ export function GuideHubView({
   studyWeekday,
   couples,
   events,
+  calendarCategories,
   birthdays,
   attendance,
   readingProgress,
@@ -249,6 +252,7 @@ export function GuideHubView({
           defaultLocation={defaultLocation}
           couples={couples}
           events={events}
+          calendarCategories={calendarCategories}
           attendance={attendance}
           monthlyThemes={monthlyThemes}
           studies={studies}

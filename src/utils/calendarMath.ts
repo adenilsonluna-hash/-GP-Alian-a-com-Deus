@@ -10,6 +10,7 @@ import {
   BirthdayCelebrationRule,
   BirthdayMember,
   BirthdaySchedulePreset,
+  CalendarCategoryConfig,
   CalendarEvent,
   CalendarFilterState,
   EventCategory,
@@ -137,6 +138,10 @@ export function getPrimaryMarker(
 ): EventCategory | 'church' | null {
   if (events.some((e) => e.category === 'birthday')) return 'birthday';
   if (events.some((e) => e.category === 'study')) return 'study';
+  const customEvt = events.find(
+    (e) => e.category !== 'birthday' && e.category !== 'study' && e.category !== 'fellowship'
+  );
+  if (customEvt) return customEvt.category;
   if (events.some((e) => e.category === 'fellowship')) return 'fellowship';
   if (isChurchService && showChurchServices) return 'church';
   return null;
@@ -357,25 +362,41 @@ export function getNextUpcomingEvent(
   return upcoming ?? sorted[0];
 }
 
-export function getCategoryDisplayName(category: EventCategory): string {
+export function getCategoryDisplayName(
+  category: EventCategory,
+  categories?: CalendarCategoryConfig[]
+): string {
+  if (categories && categories.length > 0) {
+    const matched = categories.find((c) => c.id === category);
+    if (matched) return matched.name;
+    if (category === 'fellowship') {
+      const study = categories.find((c) => c.id === 'study');
+      if (study) return study.name;
+    }
+  }
   switch (category) {
     case 'study':
-      return 'Estudo de Casais';
-    case 'fellowship':
-      return 'Confraternização do GP';
+      return 'Reunião de Casais';
     case 'birthday':
-      return 'Festa de Aniversariantes';
+      return 'Aniversariantes';
+    case 'church':
+      return 'Culto na Igreja';
+    case 'fellowship':
+      return 'Reunião de Casais';
+    default:
+      return 'Reunião de Casais';
   }
 }
 
 export function formatWhatsAppInvite(
   event: CalendarEvent,
-  birthdayNames: string[] = []
+  birthdayNames: string[] = [],
+  categories?: CalendarCategoryConfig[]
 ): string {
   const parsed = parseIsoDate(event.date);
   const monthMeta = parsed ? getMonthMeta(parsed.month) : undefined;
   const lines: string[] = [
-    `*GP Aliança com Deus · ${getCategoryDisplayName(event.category)}*`,
+    `*GP Aliança com Deus · ${getCategoryDisplayName(event.category, categories)}*`,
     '',
     `📅 *Data:* ${formatFullDate(event.date)}`,
     `⏰ *Horário:* ${event.time || '19:30'}`,

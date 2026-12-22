@@ -175,6 +175,8 @@ function getCategoryEmoji(category: CalendarEvent['category']): string {
       return '🤝';
     case 'birthday':
       return '🎂';
+    default:
+      return '📌';
   }
 }
 

@@ -25,6 +25,7 @@ import {
 import { MONTHS_2027 } from '../../data/calendar2027';
 import {
   AttendanceMap,
+  CalendarCategoryConfig,
   CalendarEvent,
   EventCategory,
   GroupCouple,
@@ -34,6 +35,7 @@ import {
   MonthlyThemePlan,
   StudyCadence,
 } from '../../types/calendar';
+import { getSelectableEventCategories } from '../../utils/calendarCategories';
 import {
   formatShortDate,
   getDaysInMonth,
@@ -88,6 +90,7 @@ interface GuideCalendarPlannerTabProps {
   defaultLocation: string;
   couples: GroupCouple[];
   events: CalendarEvent[];
+  calendarCategories?: CalendarCategoryConfig[];
   attendance: AttendanceMap;
   monthlyThemes: Record<string, MonthlyThemePlan>;
   studies: MeetingStudyPlan[];
@@ -131,6 +134,7 @@ export function GuideCalendarPlannerTab({
   defaultLocation,
   couples,
   events,
+  calendarCategories,
   attendance,
   monthlyThemes,
   studies,
@@ -444,15 +448,13 @@ export function GuideCalendarPlannerTab({
       return;
     }
     const hostDefaults = resolveCoupleHostDefaults(couples, genHost);
+    const selectedCat = getSelectableEventCategories(calendarCategories).find(
+      (c) => c.id === genCategory
+    );
     const created = buildGeneratedCalendarEvents({
       dates: validDates,
       category: genCategory,
-      label:
-        genCategory === 'study'
-          ? 'Estudo'
-          : genCategory === 'fellowship'
-            ? 'Confraternização'
-            : 'Aniversariantes',
+      label: selectedCat?.name ?? 'Reunião de Casais',
       title: genTitle.trim() || currentTheme?.title || 'Encontro do Grupo de Casais',
       time: genTime || '20:00',
       location:
@@ -731,9 +733,11 @@ export function GuideCalendarPlannerTab({
                 onChange={(e) => setGenCategory(e.target.value as EventCategory)}
                 className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
               >
-                <option value="study">Estudo</option>
-                <option value="fellowship">Confraternização</option>
-                <option value="birthday">Aniversariantes</option>
+                {getSelectableEventCategories(calendarCategories).map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1521,6 +1525,7 @@ export function GuideCalendarPlannerTab({
         defaultTime={defaultStudyTime}
         defaultLocation={defaultLocation}
         allEvents={events}
+        calendarCategories={calendarCategories}
         couples={couples}
         monthlyThemes={monthlyThemes}
         studies={studies}

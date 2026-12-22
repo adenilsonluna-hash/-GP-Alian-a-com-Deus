@@ -241,7 +241,7 @@ export function PrintHubView({
       title: period === 'annual' ? 'Calendário Anual' : `Calendário · ${periodLabel}`,
       subtitle:
         period === 'annual'
-          ? '12 meses com estudos, confraternizações, aniversariantes e cultos.'
+          ? '12 meses com reuniões de casais, aniversariantes e cultos na igreja.'
           : period === 'monthly'
             ? `Folha dedicada a ${periodLabel} com programação completa.`
             : `${periodLabel} (3 meses) pronto para impressão em A4.`,
@@ -778,24 +778,8 @@ export function PrintHubView({
                                   12
                                 </span>
                                 <span className="leading-tight">
-                                  {getStudyLegendLabel(
-                                    settings.studyCadence ?? 'biweekly',
-                                    settings.studyWeekday ?? 5
-                                  )}
+                                  Reunião de Casais
                                 </span>
-                              </span>
-                              <span className="inline-flex items-center gap-2">
-                                <span
-                                  aria-hidden="true"
-                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 text-[9.5px] font-bold tabular-nums ${
-                                    isLight
-                                      ? 'border-[#c96b04] text-[#964400]'
-                                      : 'border-[#ff9a1f] text-[#ffd18a]'
-                                  }`}
-                                >
-                                  16
-                                </span>
-                                <span className="leading-tight">Confraternização (sáb)</span>
                               </span>
                               <span className="inline-flex items-center gap-2">
                                 <span
@@ -809,11 +793,15 @@ export function PrintHubView({
                               <span className="inline-flex items-center gap-2">
                                 <span
                                   aria-hidden="true"
-                                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#166c3a] text-[9.5px] font-bold text-white tabular-nums"
+                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-[#1e7f46] text-[9.5px] font-bold tabular-nums ${
+                                    isLight
+                                      ? 'bg-white text-[#14532d]'
+                                      : 'bg-transparent text-[#f5efe0]'
+                                  }`}
                                 >
                                   07
                                 </span>
-                                <span className="leading-tight">Culto (qua e dom)</span>
+                                <span className="leading-tight">Culto na Igreja (qua e dom)</span>
                               </span>
                             </div>
                           </header>
@@ -949,18 +937,18 @@ export function PrintHubView({
                                             }
                                             const m = cell.primaryMarker;
                                             const badge =
-                                              m === 'study'
+                                              m === 'study' || m === 'fellowship'
                                                 ? isLight
                                                   ? 'bg-[#e07808] text-white font-bold'
                                                   : 'bg-[#ff9a1f] text-black font-bold'
-                                                : m === 'fellowship'
-                                                  ? isLight
-                                                    ? 'border-[1.5px] border-[#c96b04] text-[#964400] font-bold'
-                                                    : 'border-[1.5px] border-[#ff9a1f] text-[#ffd18a] font-bold'
-                                                  : m === 'birthday'
-                                                    ? 'bg-white text-black font-bold shadow-[0_0_0_1.5px_#ff9a1f]'
-                                                    : m === 'church'
-                                                      ? 'bg-[#166c3a] text-white font-bold'
+                                                : m === 'birthday'
+                                                  ? 'bg-white text-black font-bold shadow-[0_0_0_1.5px_#ff9a1f]'
+                                                  : m === 'church'
+                                                    ? isLight
+                                                      ? 'border-2 border-[#1e7f46] bg-white text-[#14532d] font-bold'
+                                                      : 'border-2 border-[#1e7f46] bg-transparent text-[#f5efe0] font-bold'
+                                                    : m
+                                                      ? 'bg-[#d9b24c] text-black font-bold'
                                                       : isLight
                                                         ? 'text-[#3c352a] font-medium'
                                                         : 'text-[#d4cbb5] font-medium';
@@ -1129,8 +1117,8 @@ export function PrintHubView({
                               Cultos na igreja: {settings.churchNotice}
                             </p>
                             <p className="mt-0.5 tabular-nums">
-                              {studyCount} estudos · {fellowshipTotal} confraternizações ·{' '}
-                              {birthdayCount} festas de aniversariantes
+                              {studyCount + Math.max(0, fellowshipTotal - birthdayCount)} reuniões de casais e encontros ·{' '}
+                              {birthdayCount} celebrações de aniversariantes
                             </p>
                             <p className="mt-0.5">{settings.footerNotice}</p>
                           </>

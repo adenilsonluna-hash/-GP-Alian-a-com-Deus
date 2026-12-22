@@ -35,6 +35,10 @@ service cloud.firestore {
       return id is string && id.size() >= 3 && id.size() <= 80 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidQaKey(key) {
+      return key is string && key.size() >= 3 && key.size() <= 6 && key.matches('^q_[1-9][0-9]{0,3}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -264,6 +268,85 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidBibleQaPreferences(data) {
+      return data.keys().hasAll(['ownerId', 'fontSize', 'lastQuestionNumber', 'readCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'fontSize', 'lastQuestionNumber', 'readCount', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.fontSize is number
+        && data.fontSize >= 14
+        && data.fontSize <= 28
+        && data.lastQuestionNumber is int
+        && data.lastQuestionNumber >= 1
+        && data.lastQuestionNumber <= 1001
+        && data.readCount is int
+        && data.readCount >= 0
+        && data.readCount <= 1001
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBibleQaFavorite(data, qaKey) {
+      return data.keys().hasAll(['ownerId', 'qaKey', 'questionNumber', 'questionSnapshot', 'sectionId', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'qaKey', 'questionNumber', 'questionSnapshot', 'sectionId', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidQaKey(data.qaKey)
+        && data.qaKey == qaKey
+        && data.questionNumber is int
+        && data.questionNumber >= 1
+        && data.questionNumber <= 1001
+        && data.questionSnapshot is string
+        && data.questionSnapshot.size() >= 1
+        && data.questionSnapshot.size() <= 280
+        && data.sectionId is string
+        && data.sectionId.size() <= 32
+        && data.sectionId in ['conhecimentos-gerais', 'salvacao-igreja-missoes', 'conhece-sua-biblia']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBibleQaHighlight(data, qaKey) {
+      return data.keys().hasAll(['ownerId', 'qaKey', 'questionNumber', 'color', 'questionSnapshot', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'qaKey', 'questionNumber', 'color', 'questionSnapshot', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidQaKey(data.qaKey)
+        && data.qaKey == qaKey
+        && data.questionNumber is int
+        && data.questionNumber >= 1
+        && data.questionNumber <= 1001
+        && data.color is string
+        && data.color.size() <= 16
+        && data.color in ['gold', 'emerald', 'sky', 'rose', 'violet']
+        && data.questionSnapshot is string
+        && data.questionSnapshot.size() >= 1
+        && data.questionSnapshot.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBibleQaNote(data, qaKey) {
+      return data.keys().hasAll(['ownerId', 'qaKey', 'questionNumber', 'questionSnapshot', 'content', 'themeTag', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'qaKey', 'questionNumber', 'questionSnapshot', 'content', 'themeTag', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidQaKey(data.qaKey)
+        && data.qaKey == qaKey
+        && data.questionNumber is int
+        && data.questionNumber >= 1
+        && data.questionNumber <= 1001
+        && data.questionSnapshot is string
+        && data.questionSnapshot.size() >= 1
+        && data.questionSnapshot.size() <= 280
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 2000
+        && data.themeTag is string
+        && data.themeTag.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection 1: /users/{userId} ---
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -472,6 +555,93 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'moment', 'keySignature', 'bibleReference', 'lyrics', 'updatedAt'])
           && userProfileExists(userId);
         allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidSongId(songId);
+      }
+
+      // --- Collection 11: /users/{userId}/bibleQaPreferences/{prefId} ---
+      match /bibleQaPreferences/{prefId} {
+        allow get: if isValidId(userId) && prefId == 'reader' && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && prefId == 'reader'
+          && isValidBibleQaPreferences(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && prefId == 'reader'
+          && isValidBibleQaPreferences(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['fontSize', 'lastQuestionNumber', 'readCount', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && prefId == 'reader';
+      }
+
+      // --- Collection 12: /users/{userId}/bibleQaFavorites/{qaKey} ---
+      match /bibleQaFavorites/{qaKey} {
+        allow get: if isValidId(userId) && isValidQaKey(qaKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidQaKey(qaKey)
+          && isValidBibleQaFavorite(incoming(), qaKey)
+          && incoming().createdAt == request.time
+          && userProfileExists(userId);
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidQaKey(qaKey);
+      }
+
+      // --- Collection 13: /users/{userId}/bibleQaHighlights/{qaKey} ---
+      match /bibleQaHighlights/{qaKey} {
+        allow get: if isValidId(userId) && isValidQaKey(qaKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidQaKey(qaKey)
+          && isValidBibleQaHighlight(incoming(), qaKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidQaKey(qaKey)
+          && isValidBibleQaHighlight(incoming(), qaKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().qaKey == existing().qaKey
+          && incoming().questionNumber == existing().questionNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['color', 'questionSnapshot', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidQaKey(qaKey);
+      }
+
+      // --- Collection 14: /users/{userId}/bibleQaNotes/{qaKey} ---
+      match /bibleQaNotes/{qaKey} {
+        allow get: if isValidId(userId) && isValidQaKey(qaKey) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidQaKey(qaKey)
+          && isValidBibleQaNote(incoming(), qaKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userProfileExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidQaKey(qaKey)
+          && isValidBibleQaNote(incoming(), qaKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().qaKey == existing().qaKey
+          && incoming().questionNumber == existing().questionNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['questionSnapshot', 'content', 'themeTag', 'updatedAt'])
+          && userProfileExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidQaKey(qaKey);
       }
     }
   }

@@ -214,8 +214,9 @@ function drawMarkerDot(
     doc.setLineWidth(0.45);
     doc.circle(cx, cy, r, 'FD');
   } else {
-    doc.setFillColor(...palette.greenFill);
-    doc.circle(cx, cy, r, 'F');
+    doc.setDrawColor(...palette.greenFill);
+    doc.setLineWidth(0.5);
+    doc.circle(cx, cy, r - 0.15, 'S');
   }
 }
 
@@ -319,7 +320,7 @@ function drawMonthCard(
       } else if (marker === 'birthday') {
         doc.setTextColor(...palette.birthdayText);
       } else if (marker === 'church') {
-        doc.setTextColor(255, 255, 255);
+        doc.setTextColor(...palette.greenText);
       } else {
         doc.setTextColor(...palette.textMain);
       }
@@ -544,14 +545,15 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
     const legendItems: { type: EventCategory | 'church'; sampleDay: string; text: string }[] = [
       {
         type: 'study',
-        sampleDay: '12',
+        sampleDay: '15',
         text: sanitizePdfText(
           getStudyLegendLabel(settings.studyCadence ?? 'biweekly', settings.studyWeekday ?? 5)
+            .replace(/^Estudo de casais/i, 'Reunião de Casais')
+            .replace(/^Estudo semanal/i, 'Reunião semanal')
         ),
       },
-      { type: 'fellowship', sampleDay: '16', text: 'Confraternização (sáb)' },
       { type: 'birthday', sampleDay: '20', text: `Aniversariantes (${cadenceWord})` },
-      { type: 'church', sampleDay: '07', text: 'Culto (qua e dom)' },
+      { type: 'church', sampleDay: '07', text: 'Culto na Igreja (qua e dom)' },
     ];
 
     doc.setFont('helvetica', 'bold');
@@ -571,12 +573,10 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
       doc.setFontSize(6.2);
       if (item.type === 'study') {
         doc.setTextColor(...palette.studyDayText);
-      } else if (item.type === 'fellowship') {
-        doc.setTextColor(...palette.fellowshipDayText);
       } else if (item.type === 'birthday') {
         doc.setTextColor(...palette.birthdayText);
       } else {
-        doc.setTextColor(255, 255, 255);
+        doc.setTextColor(...palette.greenText);
       }
       doc.text(item.sampleDay, cx, legendY - 0.1, { align: 'center' });
 
@@ -595,16 +595,13 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
     doc.setLineWidth(0.3);
     doc.line(marginX, footerTop - 2.5, pageW - marginX, footerTop - 2.5);
 
-    const studyCount = scopedEvents.filter((e) => e.category === 'study').length;
-    const fellowshipTotal = scopedEvents.filter(
-      (e) => e.category === 'fellowship' || e.category === 'birthday'
-    ).length;
+    const meetingCount = scopedEvents.filter((e) => e.category !== 'birthday').length;
     const birthdayCount = scopedEvents.filter((e) => e.category === 'birthday').length;
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);
     doc.setTextColor(...palette.greenText);
-    const churchLine = sanitizePdfText(`Cultos na igreja: ${settings.churchNotice}`);
+    const churchLine = sanitizePdfText(`Culto na Igreja: ${settings.churchNotice}`);
     const churchW = doc.getTextWidth(churchLine);
     drawMarkerDot(doc, (pageW - churchW) / 2 - 2.8, footerTop + 1.1, 1.15, 'church', palette);
     doc.text(churchLine, pageW / 2, footerTop + 2, { align: 'center' });
@@ -613,7 +610,7 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
     doc.setFontSize(7.4);
     doc.setTextColor(...palette.textMain);
     doc.text(
-      `${studyCount} estudos · ${fellowshipTotal} confraternizações · ${birthdayCount} festas de aniversariantes`,
+      `${meetingCount} reuniões de casais e encontros · ${birthdayCount} celebrações de aniversariantes`,
       pageW / 2,
       footerTop + 6.5,
       { align: 'center' }

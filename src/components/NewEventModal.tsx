@@ -1,12 +1,14 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Repeat, X } from 'lucide-react';
 import {
+  CalendarCategoryConfig,
   CalendarEvent,
   EventCategory,
   EventRecurrence,
   GroupCouple,
   LeadershipConfig,
 } from '../types/calendar';
+import { getSelectableEventCategories } from '../utils/calendarCategories';
 import { formatShortDate, validateEventInput } from '../utils/calendarMath';
 import {
   buildMemberDirectoryOptions,
@@ -26,6 +28,7 @@ interface NewEventModalProps {
   defaultTime?: string;
   defaultLocation?: string;
   existingEvents?: CalendarEvent[];
+  categories?: CalendarCategoryConfig[];
   couples?: GroupCouple[];
   leadership?: LeadershipConfig;
   onClose: () => void;
@@ -39,17 +42,23 @@ export function NewEventModal({
   defaultTime = '20:00',
   defaultLocation = '',
   existingEvents = [],
+  categories,
   couples = [],
   leadership,
   onClose,
   onCreateEvents,
 }: NewEventModalProps) {
+  const selectableCategories = useMemo(
+    () => getSelectableEventCategories(categories),
+    [categories]
+  );
+  const firstCategory = selectableCategories[0];
   const defaultDateForYear = `${calendarYear}-01-15`;
   const [date, setDate] = useState(defaultDateForYear);
   const [time, setTime] = useState(defaultTime);
-  const [category, setCategory] = useState<EventCategory>('fellowship');
+  const [category, setCategory] = useState<EventCategory>(firstCategory?.id ?? 'study');
   const [recurrence, setRecurrence] = useState<EventRecurrence>('once');
-  const [label, setLabel] = useState('Encontro Especial');
+  const [label, setLabel] = useState(firstCategory?.name ?? 'Reunião de Casais');
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState(defaultLocation);
   const [host, setHost] = useState('');
@@ -65,11 +74,12 @@ export function NewEventModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    const defaultCat = selectableCategories[0];
     setDate(initialDate || `${calendarYear}-01-15`);
     setTime(defaultTime || '20:00');
-    setCategory('fellowship');
+    setCategory(defaultCat?.id ?? 'study');
     setRecurrence('once');
-    setLabel('Encontro Especial');
+    setLabel(defaultCat?.name ?? 'Reunião de Casais');
     setTitle('');
     setLocation(defaultLocation || '');
     setHost('');
@@ -82,7 +92,7 @@ export function NewEventModal({
     setSpecialActivity('');
     setNotes('');
     setErrors({});
-  }, [isOpen, initialDate, defaultTime, defaultLocation, calendarYear]);
+  }, [isOpen, initialDate, defaultTime, defaultLocation, calendarYear, selectableCategories]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -254,15 +264,16 @@ export function NewEventModal({
                 onChange={(e) => {
                   const nextCat = e.target.value as EventCategory;
                   setCategory(nextCat);
-                  if (nextCat === 'study') setLabel('Estudo');
-                  if (nextCat === 'fellowship') setLabel('Confraternização');
-                  if (nextCat === 'birthday') setLabel('Aniversariantes');
+                  const matched = selectableCategories.find((c) => c.id === nextCat);
+                  if (matched) setLabel(matched.name);
                 }}
                 className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
               >
-                <option value="study">Estudo de casais</option>
-                <option value="fellowship">Confraternização</option>
-                <option value="birthday">Aniversariantes</option>
+                {selectableCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -409,7 +420,7 @@ export function NewEventModal({
 
             <div>
               <label htmlFor="new-snack" className="mb-1 block text-xs text-[#f5efe0]">
-                Lanche / Confraternização
+                Lanche / Comunhão
               </label>
               <input
                 id="new-snack"

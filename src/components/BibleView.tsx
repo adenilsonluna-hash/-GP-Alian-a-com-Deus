@@ -54,6 +54,7 @@ import {
   BibleUserData,
   BibleVerse,
 } from '../types/bible';
+import { BibleQaBibleTarget } from '../types/bibleQa';
 import {
   BIBLE_FONT_MAX,
   BIBLE_FONT_MIN,
@@ -102,9 +103,16 @@ const HIGHLIGHT_COLORS: BibleHighlightColor[] = ['gold', 'emerald', 'sky', 'rose
 interface BibleViewProps {
   theme: AppThemeMode;
   onChangeTheme: (theme: AppThemeMode) => void;
+  initialTarget?: BibleQaBibleTarget | null;
+  onClearInitialTarget?: () => void;
 }
 
-export function BibleView({ theme, onChangeTheme }: BibleViewProps) {
+export function BibleView({
+  theme,
+  onChangeTheme,
+  initialTarget,
+  onClearInitialTarget,
+}: BibleViewProps) {
   // --- Auth & Cloud Sync State ---
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -116,10 +124,23 @@ export function BibleView({ theme, onChangeTheme }: BibleViewProps) {
   const [userData, setUserData] = useState<BibleUserData>(() => loadLocalBibleUserData());
 
   // --- Active View & Navigation ---
-  const [activeTab, setActiveTab] = useState<BibleSubTab>('cover');
-  const [bookId, setBookId] = useState<string>(() => userData.preferences.lastBookId || 'sl');
-  const [chapter, setChapter] = useState<number>(() => userData.preferences.lastChapter || 23);
-  const [focusedVerse, setFocusedVerse] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<BibleSubTab>(() => (initialTarget ? 'reader' : 'cover'));
+  const [bookId, setBookId] = useState<string>(
+    () => initialTarget?.bookId || userData.preferences.lastBookId || 'sl'
+  );
+  const [chapter, setChapter] = useState<number>(
+    () => initialTarget?.chapter || userData.preferences.lastChapter || 23
+  );
+  const [focusedVerse, setFocusedVerse] = useState<number | null>(() => initialTarget?.verse ?? null);
+
+  useEffect(() => {
+    if (!initialTarget) return;
+    setBookId(initialTarget.bookId);
+    setChapter(initialTarget.chapter);
+    setFocusedVerse(initialTarget.verse ?? null);
+    setActiveTab('reader');
+    onClearInitialTarget?.();
+  }, [initialTarget, onClearInitialTarget]);
 
   // --- Book / Chapter Picker Modal ---
   const [pickerOpen, setPickerOpen] = useState(false);

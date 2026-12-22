@@ -21,6 +21,7 @@ import {
   BirthdayCadence,
   BirthdayCelebrationRule,
   BirthdayMember,
+  CalendarCategoryConfig,
   CalendarEvent,
   EventCategory,
   GroupCouple,
@@ -28,7 +29,12 @@ import {
   MeetingStudyPlan,
   MonthlyThemePlan,
 } from '../types/calendar';
+import {
+  getSelectableEventCategories,
+  resolveCategoryConfig,
+} from '../utils/calendarCategories';
 import { MEETING_STATUS_LABELS, makeMonthThemeKey } from '../utils/guidePlannerMath';
+import { CategoryIcon } from './CategoryIcon';
 import {
   buildMemberDirectoryOptions,
   resolveCoupleHostDefaults,
@@ -50,6 +56,7 @@ interface EventModalProps {
   event: CalendarEvent | null;
   calendarYear: number;
   birthdays: BirthdayMember[];
+  categories?: CalendarCategoryConfig[];
   birthdayCadence?: BirthdayCadence;
   birthdaySchedule?: BirthdayCelebrationRule[];
   monthlyThemes?: Record<string, MonthlyThemePlan>;
@@ -70,6 +77,7 @@ export function EventModal({
   event,
   calendarYear,
   birthdays,
+  categories,
   birthdayCadence = 1,
   birthdaySchedule,
   monthlyThemes,
@@ -84,6 +92,10 @@ export function EventModal({
   onOpenAttendance,
   onConfigureInGuide,
 }: EventModalProps) {
+  const selectableCategories = useMemo(
+    () => getSelectableEventCategories(categories),
+    [categories]
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [copied, setCopied] = useState(false);
   const [newCheckText, setNewCheckText] = useState('');
@@ -119,7 +131,7 @@ export function EventModal({
     setNewCheckText('');
     setDate(event.date);
     setTime(event.time);
-    setCategory(event.category);
+    setCategory(event.category === 'fellowship' ? (selectableCategories[0]?.id ?? 'study') : event.category);
     setLabel(event.label);
     setTitle(event.title);
     setDescription(event.description ?? '');
@@ -291,14 +303,26 @@ export function EventModal({
         {/* Modal Header */}
         <div className="flex items-start justify-between gap-4 border-b border-[#4a3a14] pb-4">
           <div className="min-w-0">
-            <p className="text-xs text-[#c8bfa8]">
-              {getCategoryDisplayName(event.category)}
-              {monthMeta
-                ? ` · ${monthMeta.name}${resolvedMonthThemeTitle ? ` (${resolvedMonthThemeTitle})` : ''}`
-                : ''}
-              {event.status && event.status !== 'planejada'
-                ? ` · ${MEETING_STATUS_LABELS[event.status]}`
-                : ''}
+            <p className="inline-flex flex-wrap items-center gap-1.5 text-xs text-[#c8bfa8]">
+              {(() => {
+                const resolvedCat = resolveCategoryConfig(event.category, categories);
+                return (
+                  <CategoryIcon
+                    icon={resolvedCat.icon}
+                    className="h-3.5 w-3.5 shrink-0"
+                    style={{ color: resolvedCat.color }}
+                  />
+                );
+              })()}
+              <span>
+                {getCategoryDisplayName(event.category, categories)}
+                {monthMeta
+                  ? ` · ${monthMeta.name}${resolvedMonthThemeTitle ? ` (${resolvedMonthThemeTitle})` : ''}`
+                  : ''}
+                {event.status && event.status !== 'planejada'
+                  ? ` · ${MEETING_STATUS_LABELS[event.status]}`
+                  : ''}
+              </span>
             </p>
             <h2
               id="event-modal-title"
@@ -399,7 +423,7 @@ export function EventModal({
                 <div className="flex items-start gap-2.5">
                   <Utensils className="mt-0.5 h-4 w-4 shrink-0 text-[#72e0a1]" aria-hidden="true" />
                   <div>
-                    <dt className="text-xs text-[#c8bfa8]">Lanche / Confraternização</dt>
+                    <dt className="text-xs text-[#c8bfa8]">Lanche / Comunhão</dt>
                     <dd className="font-medium text-[#f5efe0]">{event.snack}</dd>
                   </div>
                 </div>
@@ -730,9 +754,11 @@ export function EventModal({
                   onChange={(e) => setCategory(e.target.value as EventCategory)}
                   className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
                 >
-                  <option value="study">Estudo de casais</option>
-                  <option value="fellowship">Confraternização</option>
-                  <option value="birthday">Aniversariantes</option>
+                  {selectableCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -883,7 +909,7 @@ export function EventModal({
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="edit-snack" className="mb-1 block text-xs text-[#f5efe0]">
-                  Lanche / Confraternização
+                  Lanche / Comunhão
                 </label>
                 <input
                   id="edit-snack"

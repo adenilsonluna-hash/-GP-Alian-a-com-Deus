@@ -28,11 +28,15 @@ test('firestore.rules covers every collection declared in firebase-blueprint.jso
     'match /songbookFavorites/{songId}',
     'match /songbookNotes/{songId}',
     'match /songbookCustomSongs/{songId}',
+    'match /bibleQaPreferences/{prefId}',
+    'match /bibleQaFavorites/{qaKey}',
+    'match /bibleQaHighlights/{qaKey}',
+    'match /bibleQaNotes/{qaKey}',
   ];
   for (const matcher of expectedMatchers) {
     assert.ok(rulesText.includes(matcher), `Missing match block: ${matcher}`);
   }
-  assert.equal(Object.keys(blueprint.firestore).length, 10);
+  assert.equal(Object.keys(blueprint.firestore).length, 14);
 });
 
 test('firestore.rules enforces verified users, owner scoping, master gate, and server timestamps', () => {
@@ -46,6 +50,9 @@ test('firestore.rules enforces verified users, owner scoping, master gate, and s
   assert.ok(rulesText.includes("incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'updatedAt'])"));
   assert.ok(rulesText.includes("incoming().diff(existing()).affectedKeys().hasOnly(['title', 'customKey', 'content', 'customLyrics', 'updatedAt'])"));
   assert.ok(rulesText.includes("incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'moment', 'keySignature', 'bibleReference', 'lyrics', 'updatedAt'])"));
+  assert.ok(rulesText.includes("incoming().diff(existing()).affectedKeys().hasOnly(['fontSize', 'lastQuestionNumber', 'readCount', 'updatedAt'])"));
+  assert.ok(rulesText.includes("incoming().diff(existing()).affectedKeys().hasOnly(['color', 'questionSnapshot', 'updatedAt'])"));
+  assert.ok(rulesText.includes("incoming().diff(existing()).affectedKeys().hasOnly(['questionSnapshot', 'content', 'themeTag', 'updatedAt'])"));
 });
 
 test('firestore.rules validates blueprint maxLength boundaries and strict allowlists', () => {
@@ -55,6 +62,8 @@ test('firestore.rules validates blueprint maxLength boundaries and strict allowl
   const hymnTitleMax = blueprint.entities.HymnalFavorite.properties.title.maxLength;
   const hymnFirstLineMax = blueprint.entities.HymnalFavorite.properties.firstLine.maxLength;
   const songLyricsMax = blueprint.entities.SongbookCustomSong.properties.lyrics.maxLength;
+  const qaSnapshotMax = blueprint.entities.BibleQaFavorite.properties.questionSnapshot.maxLength;
+  const qaThemeTagMax = blueprint.entities.BibleQaNote.properties.themeTag.maxLength;
 
   assert.ok(rulesText.includes(`data.content.size() <= ${noteMax}`));
   assert.ok(rulesText.includes(`data.textSnapshot.size() <= ${highlightTextMax}`));
@@ -62,8 +71,13 @@ test('firestore.rules validates blueprint maxLength boundaries and strict allowl
   assert.ok(rulesText.includes(`data.title.size() <= ${hymnTitleMax}`));
   assert.ok(rulesText.includes(`data.firstLine.size() <= ${hymnFirstLineMax}`));
   assert.ok(rulesText.includes(`data.lyrics.size() <= ${songLyricsMax}`));
+  assert.ok(rulesText.includes(`data.questionSnapshot.size() <= ${qaSnapshotMax}`));
+  assert.ok(rulesText.includes(`data.themeTag.size() <= ${qaThemeTagMax}`));
   assert.ok(rulesText.includes('data.hymnNumber <= 581'));
+  assert.ok(rulesText.includes('data.questionNumber <= 1001'));
+  assert.ok(rulesText.includes('data.readCount <= 1001'));
   assert.ok(rulesText.includes("data.color in ['gold', 'emerald', 'sky', 'rose', 'violet']"));
   assert.ok(rulesText.includes("data.category in ['corinho-tradicional', 'cantico-biblico', 'top-2026', 'meu-gp']"));
   assert.ok(rulesText.includes("data.moment in ['abertura', 'adoracao', 'celebracao', 'comunhao', 'consagracao']"));
+  assert.ok(rulesText.includes("data.sectionId in ['conhecimentos-gerais', 'salvacao-igreja-missoes', 'conhece-sua-biblia']"));
 });

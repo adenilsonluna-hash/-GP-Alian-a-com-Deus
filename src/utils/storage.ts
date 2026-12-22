@@ -23,6 +23,10 @@ import { ensureCoupleRegistrationCodes, sortCouplesByRegistrationCode } from './
 import { DEFAULT_GROUP_ACTIONS_2027, DEFAULT_LEADERSHIP_CONFIG } from './pastoralMath';
 import { normalizeBirthdaySchedule } from './calendarMath';
 import {
+  cloneDefaultCalendarCategories,
+  normalizeCalendarCategories,
+} from './calendarCategories';
+import {
   buildDynamicCalendarDescription,
   normalizeStudyCadence,
   normalizeStudyWeekday,
@@ -63,6 +67,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   studyCadence: 'biweekly',
   studyWeekday: 5,
   monthThemes: { ...DEFAULT_MONTH_THEMES },
+  calendarCategories: cloneDefaultCalendarCategories(),
 };
 
 export interface WorkspaceBackupPayload {
@@ -238,6 +243,7 @@ export function cloneDefaultSettings(): AppSettings {
   return {
     ...DEFAULT_APP_SETTINGS,
     monthThemes: { ...DEFAULT_MONTH_THEMES },
+    calendarCategories: cloneDefaultCalendarCategories(),
   };
 }
 
@@ -266,19 +272,28 @@ export function loadSettings(): AppSettings {
       Array.isArray(parsed.birthdaySchedule) && parsed.birthdaySchedule.length > 0
         ? normalizeBirthdaySchedule(parsed.birthdaySchedule)
         : undefined;
+    const studyCadence = normalizeStudyCadence(parsed.studyCadence);
+    const studyWeekday = normalizeStudyWeekday(parsed.studyWeekday);
+    const rawDescription = typeof parsed.description === 'string' ? parsed.description : '';
+    const upgradedDescription =
+      !rawDescription || /uma confraternização por mês/i.test(rawDescription)
+        ? buildDynamicCalendarDescription(studyCadence, studyWeekday, birthdayCadence)
+        : rawDescription;
     return {
       ...cloneDefaultSettings(),
       ...parsed,
+      description: upgradedDescription,
       calendarYear: normalizeCalendarYear(parsed.calendarYear, parsed.calendarTitle),
       birthdayCadence,
       birthdaySchedule:
         birthdaySchedule && birthdaySchedule.length > 0 ? birthdaySchedule : undefined,
-      studyCadence: normalizeStudyCadence(parsed.studyCadence),
-      studyWeekday: normalizeStudyWeekday(parsed.studyWeekday),
+      studyCadence,
+      studyWeekday,
       monthThemes: {
         ...DEFAULT_MONTH_THEMES,
         ...(parsed.monthThemes ?? {}),
       },
+      calendarCategories: normalizeCalendarCategories(parsed.calendarCategories),
     };
   } catch {
     return cloneDefaultSettings();
@@ -559,6 +574,7 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
         ...DEFAULT_MONTH_THEMES,
         ...(parsed.settings?.monthThemes ?? {}),
       },
+      calendarCategories: normalizeCalendarCategories(parsed.settings?.calendarCategories),
     };
     const birthdays = Array.isArray(parsed.birthdays) ? parsed.birthdays : [];
     const completedDays = Array.isArray(parsed.readingProgress?.completedDays)

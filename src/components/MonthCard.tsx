@@ -1,14 +1,19 @@
-import React from 'react';
-import { Share2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Cake, Maximize2, Share2 } from 'lucide-react';
 import { WEEKDAY_INITIALS } from '../data/calendar2027';
 import {
   BirthdayCadence,
   BirthdayCelebrationRule,
   BirthdayMember,
+  CalendarCategoryConfig,
   CalendarEvent,
-  EventCategory,
   MonthMeta,
 } from '../types/calendar';
+import {
+  getBirthdaysOnMonthDay,
+  getReadableTextColor,
+  resolveCategoryConfig,
+} from '../utils/calendarCategories';
 import {
   MonthDayCell,
   buildMonthGrid,
@@ -19,50 +24,24 @@ import {
   getQuarterForMonth,
 } from '../utils/calendarMath';
 import { formatBirthdayMemberShort } from '../utils/nameFormat';
+import { CategoryDot, CategoryIcon } from './CategoryIcon';
 
 interface MonthCardProps {
   monthMeta: MonthMeta;
   year: number;
+  todayIso?: string;
   events: CalendarEvent[];
+  categories?: CalendarCategoryConfig[];
   showChurchServices: boolean;
   quarterlyBirthdayMembers: BirthdayMember[];
+  allBirthdays?: BirthdayMember[];
   birthdayCadence?: BirthdayCadence;
   birthdaySchedule?: BirthdayCelebrationRule[];
   onSelectEvent: (event: CalendarEvent) => void;
+  onSelectDay?: (isoDate: string) => void;
+  onFocusMonth?: (month: number) => void;
   onAddEventOnDate?: (isoDate: string) => void;
   onShareMonth?: (month: number) => void;
-}
-
-function getDayCellClasses(marker: MonthDayCell['primaryMarker']): string {
-  switch (marker) {
-    case 'study':
-      return 'bg-[#ff9a1f] text-black font-bold hover:brightness-110 cursor-pointer';
-    case 'fellowship':
-      return 'border-2 border-[#d97706] text-[#9a4d06] dark:border-[#ff9a1f] dark:text-[#ffd18a] font-bold hover:bg-[#ff9a1f]/15 cursor-pointer';
-    case 'birthday':
-      return 'bg-white text-black font-bold ring-[2.5px] ring-inset ring-[#ff9a1f] hover:brightness-95 cursor-pointer';
-    case 'church':
-      return 'bg-[#1e7f46] text-white font-bold';
-    default:
-      return 'text-[#4a4235] dark:text-[#d4cbb5] font-medium';
-  }
-}
-
-function EventDot({ category }: { category: EventCategory | 'church' }) {
-  if (category === 'study') {
-    return <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-[#ff9a1f]" />;
-  }
-  if (category === 'fellowship') {
-    return (
-      <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border-[1.6px] border-[#ff9a1f] bg-transparent" />
-    );
-  }
-  if (category === 'birthday') {
-    return (
-      <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-[#ff9a1f] bg-white" />
-    );
-  }
-  return <span className="h-2 w-2 shrink-0 rounded-full bg-[#1e7f46] ring-2 ring-[#72e0a1]/30" />;
 }
 
 const EMPTY_CELL: MonthDayCell = {
@@ -77,18 +56,34 @@ const EMPTY_CELL: MonthDayCell = {
 export const MonthCard: React.FC<MonthCardProps> = ({
   monthMeta,
   year,
+  todayIso,
   events,
+  categories,
   showChurchServices,
   quarterlyBirthdayMembers,
+  allBirthdays = [],
   birthdayCadence = 1,
   birthdaySchedule,
   onSelectEvent,
+  onSelectDay,
+  onFocusMonth,
   onAddEventOnDate,
   onShareMonth,
 }) => {
+  const churchCategory = useMemo(
+    () => resolveCategoryConfig('church', categories),
+    [categories]
+  );
+  const birthdayCategory = useMemo(
+    () => resolveCategoryConfig('birthday', categories),
+    [categories]
+  );
+
+  const effectiveShowChurch = showChurchServices && churchCategory.active;
+
   const weeks = buildMonthGrid(monthMeta.month, events, {
     year,
-    showChurchServices,
+    showChurchServices: effectiveShowChurch,
   });
 
   // Always render 6 uniform calendar rows so every month grid has identical height
@@ -107,6 +102,14 @@ export const MonthCard: React.FC<MonthCardProps> = ({
   const totalChurchServices = churchServices.wednesdays.length + churchServices.sundays.length;
   const hasBirthdayEvent = monthEvents.some((e) => e.category === 'birthday');
 
+  const monthMemberBirthdays = useMemo(
+    () =>
+      allBirthdays
+        .filter((b) => b.month === monthMeta.month)
+        .sort((a, b) => a.day - b.day || a.name.localeCompare(b.name)),
+    [allBirthdays, monthMeta.month]
+  );
+
   const scheduleCycleMonths =
     birthdaySchedule && birthdaySchedule.length > 0
       ? getCycleMonthsForCelebrationMonth(monthMeta.month, birthdayCadence, birthdaySchedule)
@@ -123,47 +126,108 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             ? `${Math.ceil(monthMeta.month / 2)}º bim`
             : 'Aniv.';
 
+  const getMarkerPresentation = (marker: MonthDayCell['primaryMarker']) => {
+    if (!marker) {
+      return {
+        style: undefined as React.CSSProperties | undefined,
+        className: 'text-[#4a4235] dark:text-[#d4cbb5] font-medium',
+      };
+    }
+
+    const cat = resolveCategoryConfig(marker, categories);
+    if (cat.indicatorStyle === 'outline') {
+      return {
+        style: {
+          borderColor: cat.color,
+          borderWidth: '2px',
+          borderStyle: 'solid',
+        } as React.CSSProperties,
+        className:
+          'bg-white text-[#1c1812] dark:bg-transparent dark:text-[#f5efe0] font-bold hover:brightness-95',
+      };
+    }
+    if (cat.indicatorStyle === 'ring') {
+      return {
+        style: {
+          boxShadow: `0 0 0 2px ${cat.color}`,
+        } as React.CSSProperties,
+        className: 'bg-white text-black font-bold hover:brightness-95',
+      };
+    }
+    return {
+      style: {
+        backgroundColor: cat.color,
+        color: getReadableTextColor(cat.color),
+      } as React.CSSProperties,
+      className: 'font-bold hover:brightness-110',
+    };
+  };
+
   return (
     <article
       data-month={monthMeta.month}
       className={`month-card gp-card flex h-full flex-col overflow-hidden rounded-2xl border transition-colors ${
-        hasBirthdayEvent ? 'border-[#8f6f22]/90' : 'border-[#3e3115]'
+        hasBirthdayEvent ? 'border-[#8f6f22]/90' : 'border-[#d6c39a] dark:border-[#3e3115]'
       }`}
     >
       {/* Card Body */}
       <div className="flex flex-1 flex-col p-5 pb-4">
-        {/* Standardized Month Header (uniform height across all 12 cards) */}
+        {/* Standardized Month Header */}
         <div className="mb-3 flex min-h-[54px] items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <h2 className="font-serif-display text-[1.68rem] font-bold leading-none text-[#7a540e] dark:text-[#e0b84f]">
-                {monthMeta.name}
-              </h2>
+              {onFocusMonth ? (
+                <button
+                  type="button"
+                  onClick={() => onFocusMonth(monthMeta.month)}
+                  className="font-serif-display text-left text-[1.68rem] font-bold leading-none text-[#7a540e] transition-colors hover:text-[#b45309] dark:text-[#e0b84f] dark:hover:text-[#f5dc8e]"
+                  title={`Abrir visualização mensal de ${monthMeta.name}`}
+                >
+                  {monthMeta.name}
+                </button>
+              ) : (
+                <h2 className="font-serif-display text-[1.68rem] font-bold leading-none text-[#7a540e] dark:text-[#e0b84f]">
+                  {monthMeta.name}
+                </h2>
+              )}
               {hasBirthdayEvent && (
                 <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9a6f18] dark:text-[#d9b24c]">
                   · {cadenceBadgeLabel}
                 </span>
               )}
             </div>
-            <p className="font-serif-display mt-1 text-[1rem] italic leading-snug text-[#8c6416] dark:text-[#f5dc8e] break-words">
+            <p className="font-serif-display mt-1 break-words text-[1rem] italic leading-snug text-[#8c6416] dark:text-[#f5dc8e]">
               {monthMeta.theme}
             </p>
           </div>
 
-          {onShareMonth && (
-            <button
-              type="button"
-              onClick={() => onShareMonth(monthMeta.month)}
-              title={`Compartilhar imagem de ${monthMeta.name}`}
-              aria-label={`Compartilhar imagem de ${monthMeta.name}`}
-              className="no-print flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
-            >
-              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          )}
+          <div className="no-print flex shrink-0 items-center gap-1">
+            {onFocusMonth && (
+              <button
+                type="button"
+                onClick={() => onFocusMonth(monthMeta.month)}
+                title={`Ampliar ${monthMeta.name}`}
+                aria-label={`Ampliar mês de ${monthMeta.name}`}
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {onShareMonth && (
+              <button
+                type="button"
+                onClick={() => onShareMonth(monthMeta.month)}
+                title={`Compartilhar imagem de ${monthMeta.name}`}
+                aria-label={`Compartilhar imagem de ${monthMeta.name}`}
+                className="flex h-7 w-7 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
+              >
+                <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Standardized 6-Row Mini Calendar Table (larger, high-legibility day numbers) */}
+        {/* Standardized 6-Row Mini Calendar Table */}
         <div data-calendar-grid="true" className="mb-3.5">
           <table className="w-full table-fixed border-collapse text-center tabular-nums">
             <thead>
@@ -182,7 +246,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               {paddedWeeks.map((week, wIdx) => (
                 <tr key={`${monthMeta.month}-w-${wIdx}`}>
                   {week.map((cell, dIdx) => {
-                    if (!cell.day) {
+                    if (!cell.day || !cell.isoDate) {
                       return (
                         <td
                           key={`${monthMeta.month}-e-${wIdx}-${dIdx}`}
@@ -193,46 +257,104 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                     }
                     const hasGpEvents = cell.events.length > 0;
                     const primaryEvent = cell.events[0];
-                    const cellClasses = getDayCellClasses(cell.primaryMarker);
-                    const tooltip = hasGpEvents
-                      ? cell.events.map((ev) => `${ev.label}: ${ev.title}`).join(' | ')
-                      : cell.isChurchService
-                        ? `Culto na igreja (${cell.dayOfWeek === 3 ? 'Quarta' : 'Domingo'})`
-                        : onAddEventOnDate
-                          ? `Clique para agendar evento em ${cell.day}/${String(monthMeta.month).padStart(2, '0')}/${year}`
-                          : undefined;
+                    const dayBirthdays = getBirthdaysOnMonthDay(
+                      allBirthdays,
+                      monthMeta.month,
+                      cell.day
+                    );
+                    const isToday = Boolean(todayIso && cell.isoDate === todayIso);
+                    const presentation = getMarkerPresentation(cell.primaryMarker);
+
+                    const tooltipParts: string[] = [];
+                    if (isToday) tooltipParts.push('Hoje');
+                    if (hasGpEvents) {
+                      tooltipParts.push(
+                        ...cell.events.map((ev) => `${ev.label}: ${ev.title}`)
+                      );
+                    }
+                    if (dayBirthdays.length > 0) {
+                      tooltipParts.push(
+                        `Aniversário: ${dayBirthdays.map((b) => formatBirthdayMemberShort(b)).join(', ')}`
+                      );
+                    }
+                    if (!hasGpEvents && cell.isChurchService && effectiveShowChurch) {
+                      tooltipParts.push(
+                        `${churchCategory.name} (${cell.dayOfWeek === 3 ? 'Quarta' : 'Domingo'})`
+                      );
+                    }
+                    if (tooltipParts.length === 0 && onAddEventOnDate) {
+                      tooltipParts.push(
+                        `Clique para agendar evento em ${cell.day}/${String(monthMeta.month).padStart(2, '0')}/${year}`
+                      );
+                    }
+                    const tooltip = tooltipParts.join(' · ') || undefined;
+
+                    const todayRingClass = isToday
+                      ? 'ring-2 ring-[#d9b24c] ring-offset-1 ring-offset-white dark:ring-offset-black'
+                      : '';
+
+                    const handleCellClick = () => {
+                      if (hasGpEvents && cell.events.length === 1 && dayBirthdays.length === 0) {
+                        onSelectEvent(primaryEvent);
+                      } else if ((hasGpEvents || dayBirthdays.length > 0) && onSelectDay) {
+                        onSelectDay(cell.isoDate!);
+                      } else if (hasGpEvents) {
+                        onSelectEvent(primaryEvent);
+                      } else if (onAddEventOnDate) {
+                        onAddEventOnDate(cell.isoDate!);
+                      } else if (onSelectDay) {
+                        onSelectDay(cell.isoDate!);
+                      }
+                    };
+
+                    const isInteractive = Boolean(
+                      hasGpEvents || dayBirthdays.length > 0 || onAddEventOnDate || onSelectDay
+                    );
+
+                    const innerContent = (
+                      <>
+                        <span>{cell.day}</span>
+                        {dayBirthdays.length > 0 && (
+                          <span
+                            aria-hidden="true"
+                            style={{ backgroundColor: birthdayCategory.color }}
+                            className="absolute -bottom-0.5 right-0.5 h-2 w-2 rounded-full border border-white dark:border-black"
+                          />
+                        )}
+                      </>
+                    );
 
                     return (
                       <td
                         key={`${monthMeta.month}-d-${cell.day}`}
                         className="h-[38px] p-0 align-middle"
                       >
-                        {hasGpEvents ? (
+                        {isInteractive ? (
                           <button
                             type="button"
-                            onClick={() => onSelectEvent(primaryEvent)}
+                            onClick={handleCellClick}
                             title={tooltip}
-                            aria-label={`Dia ${cell.day} de ${monthMeta.name}: ${primaryEvent.label} - ${primaryEvent.title}`}
-                            className={`mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none transition-transform focus:outline-none focus:ring-2 focus:ring-[#d9b24c] sm:text-[1.02rem] ${cellClasses}`}
+                            aria-label={`Dia ${cell.day} de ${monthMeta.name} de ${year}${
+                              isToday ? ' (Hoje)' : ''
+                            }${
+                              hasGpEvents
+                                ? `: ${primaryEvent.label} - ${primaryEvent.title}`
+                                : dayBirthdays.length > 0
+                                  ? `: Aniversário de ${dayBirthdays.map((b) => b.name).join(', ')}`
+                                  : ''
+                            }`}
+                            style={presentation.style}
+                            className={`relative mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none transition-transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-[#d9b24c] sm:text-[1.02rem] ${presentation.className} ${todayRingClass}`}
                           >
-                            {cell.day}
-                          </button>
-                        ) : onAddEventOnDate && cell.isoDate ? (
-                          <button
-                            type="button"
-                            onClick={() => onAddEventOnDate(cell.isoDate!)}
-                            title={tooltip}
-                            aria-label={`Dia ${cell.day} de ${monthMeta.name} de ${year}`}
-                            className={`mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none transition-colors hover:ring-1 hover:ring-[#d9b24c]/60 focus:outline-none focus:ring-2 focus:ring-[#d9b24c] sm:text-[1.02rem] ${cellClasses}`}
-                          >
-                            {cell.day}
+                            {innerContent}
                           </button>
                         ) : (
                           <span
                             title={tooltip}
-                            className={`mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none sm:text-[1.02rem] ${cellClasses}`}
+                            style={presentation.style}
+                            className={`relative mx-auto flex h-[34px] w-[34px] items-center justify-center rounded-full text-[0.96rem] leading-none sm:text-[1.02rem] ${presentation.className} ${todayRingClass}`}
                           >
-                            {cell.day}
+                            {innerContent}
                           </span>
                         )}
                       </td>
@@ -244,7 +366,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
           </table>
         </div>
 
-        {/* Standardized Divider & Top-Aligned Events List */}
+        {/* Standardized Divider & Events List */}
         <div
           data-month-divider="true"
           className="flex-1 border-t border-[#e8dec9] pt-3 dark:border-[#2a2210]"
@@ -257,6 +379,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             }`}
           >
             {monthEvents.map((evt) => {
+              const cat = resolveCategoryConfig(evt.category, categories);
               const hasLocation =
                 evt.location &&
                 evt.location !== 'A definir pelo grupo' &&
@@ -276,20 +399,32 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                       monthEvents.length >= 5 ? 'py-1' : 'py-1.5'
                     } ${isCanceled ? 'opacity-70' : ''}`}
                   >
-                    <EventDot category={evt.category} />
+                    <span className="mt-1 shrink-0">
+                      <CategoryIcon
+                        icon={cat.icon}
+                        className="h-3.5 w-3.5"
+                        style={{ color: cat.color }}
+                      />
+                    </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <span
-                          className={`text-[0.84rem] font-semibold leading-snug tabular-nums break-words ${
+                          className={`break-words text-[0.84rem] font-semibold leading-snug tabular-nums ${
                             isCanceled
                               ? 'text-red-600 line-through dark:text-red-400'
                               : isPostponed
                                 ? 'text-amber-700 dark:text-amber-300'
-                                : 'text-[#b45309] group-hover:text-[#92400e] dark:text-[#ffc069] dark:group-hover:text-[#ffd696]'
+                                : 'text-[#7a540e] group-hover:text-[#92400e] dark:text-[#ffc069] dark:group-hover:text-[#ffd696]'
                           }`}
                         >
                           {formatShortDate(evt.date)} · {evt.label}
-                          {isCanceled ? ' (Cancelada)' : isPostponed ? ' (Adiada)' : isDone ? ' (Realizada)' : ''}
+                          {isCanceled
+                            ? ' (Cancelada)'
+                            : isPostponed
+                              ? ' (Adiada)'
+                              : isDone
+                                ? ' (Realizada)'
+                                : ''}
                         </span>
                         {evt.time && (
                           <span className="mt-0.5 shrink-0 text-[0.78rem] font-medium tabular-nums text-[#5c503e] dark:text-[#cfc6b0]">
@@ -312,7 +447,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                         {evt.title}
                       </p>
                       {(evt.host || hasLocation || checklistDone > 0) && (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[0.71rem] leading-snug text-[#5c503e] dark:text-[#c8bfa8] break-words">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 break-words text-[0.71rem] leading-snug text-[#5c503e] dark:text-[#c8bfa8]">
                           {evt.host && <span>Resp.: {evt.host}</span>}
                           {hasLocation && <span>{evt.location}</span>}
                           {checklistDone > 0 && (
@@ -323,7 +458,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                         </div>
                       )}
                       {evt.category === 'birthday' && quarterlyBirthdayMembers.length > 0 && (
-                        <p className="mt-1 text-[0.72rem] font-medium leading-snug text-[#7a540e] dark:text-[#f5dc8e] break-words">
+                        <p className="mt-1 break-words text-[0.72rem] font-medium leading-snug text-[#7a540e] dark:text-[#f5dc8e]">
                           Aniv.:{' '}
                           {quarterlyBirthdayMembers
                             .map((m) => formatBirthdayMemberShort(m))
@@ -342,23 +477,40 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               </li>
             )}
           </ul>
+
+          {/* Automatic Registered Member Birthdays strip (when not already shown via celebration event) */}
+          {!hasBirthdayEvent && monthMemberBirthdays.length > 0 && (
+            <div className="mt-2.5 flex items-start gap-1.5 rounded-lg border border-[#eadcc0] bg-[#faf6ee]/80 px-2.5 py-1.5 text-[11px] text-[#7a540e] dark:border-[#2e240e] dark:bg-[#0d0a04] dark:text-[#f5dc8e]">
+              <Cake
+                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                style={{ color: birthdayCategory.color }}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 leading-snug">
+                <strong>Aniversariantes do mês:</strong>{' '}
+                {monthMemberBirthdays
+                  .map((m) => `${formatBirthdayMemberShort(m)} (${String(m.day).padStart(2, '0')})`)
+                  .join(', ')}
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Modern Professional Architectural Card Base */}
-      {showChurchServices ? (
+      {/* Architectural Card Base: Church Services with synced green-border indicator */}
+      {effectiveShowChurch ? (
         <div
           data-church-footer="true"
           className="mt-auto border-t border-[#1e7f46]/25 bg-[#f4f8f5] px-5 py-3.5 dark:border-[#1e7f46]/35 dark:bg-[#070707]"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <EventDot category="church" />
+              <CategoryDot category={churchCategory} size="md" />
               <strong className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#156536] dark:text-[#72e0a1]">
-                Cultos na igreja
+                {churchCategory.name}
               </strong>
             </div>
-            <span className="rounded-md border border-[#1e7f46]/35 bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#2c4a38] tabular-nums dark:border-[#1e7f46]/45 dark:bg-black dark:text-[#c8bfa8]">
+            <span className="rounded-md border border-[#1e7f46]/35 bg-white px-2 py-0.5 text-[10.5px] font-medium tabular-nums text-[#2c4a38] dark:border-[#1e7f46]/45 dark:bg-black dark:text-[#c8bfa8]">
               {totalChurchServices} cultos
             </span>
           </div>
@@ -368,7 +520,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#557060] dark:text-[#a69d88]">
                 Quartas
               </span>
-              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#1c2b22] tabular-nums dark:text-[#f5efe0]">
+              <span className="mt-0.5 block text-[13px] font-semibold leading-snug tabular-nums text-[#1c2b22] dark:text-[#f5efe0]">
                 {churchServices.wednesdays.join(', ')}
               </span>
             </div>
@@ -376,7 +528,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#557060] dark:text-[#a69d88]">
                 Domingos
               </span>
-              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#1c2b22] tabular-nums dark:text-[#f5efe0]">
+              <span className="mt-0.5 block text-[13px] font-semibold leading-snug tabular-nums text-[#1c2b22] dark:text-[#f5efe0]">
                 {churchServices.sundays.join(', ')}
               </span>
             </div>
@@ -385,9 +537,11 @@ export const MonthCard: React.FC<MonthCardProps> = ({
       ) : (
         <div
           data-church-footer="true"
-          className="mt-auto flex items-center justify-between border-t border-[#e8dec9] bg-[#faf7f0] px-5 py-2.5 text-[11px] text-[#5c503e] tabular-nums dark:border-[#261e0c] dark:bg-[#070707] dark:text-[#c8bfa8]"
+          className="mt-auto flex items-center justify-between border-t border-[#e8dec9] bg-[#faf7f0] px-5 py-2.5 text-[11px] tabular-nums text-[#5c503e] dark:border-[#261e0c] dark:bg-[#070707] dark:text-[#c8bfa8]"
         >
-          <span className="font-medium text-[#7a540e] dark:text-[#d9b24c]">{monthMeta.shortName} · {year}</span>
+          <span className="font-medium text-[#7a540e] dark:text-[#d9b24c]">
+            {monthMeta.shortName} · {year}
+          </span>
           <span>
             {monthEvents.length}{' '}
             {monthEvents.length === 1 ? 'encontro listado' : 'encontros listados'}

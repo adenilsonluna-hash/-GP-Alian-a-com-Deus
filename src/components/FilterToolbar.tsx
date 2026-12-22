@@ -5,11 +5,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Church,
+  Compass,
   Link2,
   List,
   MoreHorizontal,
   Plus,
-  RotateCcw,
   Search,
   Share2,
   X,
@@ -33,8 +33,7 @@ interface FilterToolbarProps {
   onShareSelectedMonths?: () => void;
   onCopyShareLink?: () => void;
   visibleMonthCount?: number;
-  hasCustomizations: boolean;
-  onResetDefaults?: () => void;
+  onOpenGuidePlanner?: () => void;
   totalVisibleEvents: number;
 }
 
@@ -54,8 +53,7 @@ export function FilterToolbar({
   onShareSelectedMonths,
   onCopyShareLink,
   visibleMonthCount = 12,
-  hasCustomizations,
-  onResetDefaults,
+  onOpenGuidePlanner,
   totalVisibleEvents,
 }: FilterToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -392,7 +390,7 @@ export function FilterToolbar({
                     <span>Escala de cultos na igreja</span>
                   </button>
 
-                  {onResetDefaults && hasCustomizations && (
+                  {onOpenGuidePlanner && (
                     <>
                       <div className="my-1 border-t border-[#261e0c]" />
                       <button
@@ -400,12 +398,12 @@ export function FilterToolbar({
                         role="menuitem"
                         onClick={() => {
                           setMenuOpen(false);
-                          onResetDefaults();
+                          onOpenGuidePlanner();
                         }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-[#c8bfa8] transition-colors hover:bg-[#0d0d0d] hover:text-[#ffc069]"
+                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-[#f5dc8e] transition-colors hover:bg-[#0d0d0d]"
                       >
-                        <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>Restaurar programação padrão</span>
+                        <Compass className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" aria-hidden="true" />
+                        <span>Planejar no Painel do Guia</span>
                       </button>
                     </>
                   )}

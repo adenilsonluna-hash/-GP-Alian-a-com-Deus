@@ -8,7 +8,10 @@ import {
   LeadershipConfig,
 } from '../types/calendar';
 import { formatShortDate, validateEventInput } from '../utils/calendarMath';
-import { getCoupleFirstNames } from '../utils/nameFormat';
+import {
+  buildMemberDirectoryOptions,
+  resolveCoupleHostDefaults,
+} from '../utils/memberSync';
 import {
   RECURRENCE_LABELS,
   buildGeneratedCalendarEvents,
@@ -50,6 +53,9 @@ export function NewEventModal({
   const [title, setTitle] = useState('');
   const [location, setLocation] = useState(defaultLocation);
   const [host, setHost] = useState('');
+  const [hostCoupleId, setHostCoupleId] = useState('');
+  const [hostAddress, setHostAddress] = useState('');
+  const [lastAutoLocation, setLastAutoLocation] = useState('');
   const [minister, setMinister] = useState('');
   const [verseRef, setVerseRef] = useState('');
   const [snack, setSnack] = useState('');
@@ -67,6 +73,9 @@ export function NewEventModal({
     setTitle('');
     setLocation(defaultLocation || '');
     setHost('');
+    setHostCoupleId('');
+    setHostAddress('');
+    setLastAutoLocation('');
     setMinister('');
     setVerseRef('');
     setSnack('');
@@ -89,9 +98,33 @@ export function NewEventModal({
     [date, recurrence, calendarYear]
   );
 
+  const memberCatalog = useMemo(() => buildMemberDirectoryOptions(couples), [couples]);
+
   if (!isOpen) return null;
 
   const leaders = leadership ? getCurrentLeaders(leadership) : {};
+
+  const handleHostChange = (val: string) => {
+    setHost(val);
+    const resolved = resolveCoupleHostDefaults(couples, val);
+    if (resolved) {
+      setHostCoupleId(resolved.coupleId);
+      setHostAddress(resolved.suggestedAddress);
+      const locNorm = location.trim();
+      if (
+        !locNorm ||
+        locNorm === (defaultLocation || '').trim() ||
+        locNorm === 'A definir pelo grupo' ||
+        locNorm === lastAutoLocation
+      ) {
+        setLocation(resolved.suggestedLocation);
+        setLastAutoLocation(resolved.suggestedLocation);
+      }
+    } else {
+      setHostCoupleId('');
+      setHostAddress('');
+    }
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -126,7 +159,13 @@ export function NewEventModal({
       return;
     }
 
-    onCreateEvents(createdList);
+    const enrichedList = createdList.map((evt) => ({
+      ...evt,
+      hostCoupleId: hostCoupleId || undefined,
+      address: hostAddress || evt.address,
+    }));
+
+    onCreateEvents(enrichedList);
     onClose();
   };
 
@@ -331,7 +370,7 @@ export function NewEventModal({
                 type="text"
                 list="new-event-couples-list"
                 value={host}
-                onChange={(e) => setHost(e.target.value)}
+                onChange={(e) => handleHostChange(e.target.value)}
                 placeholder="Ex: Adenilson e Nauara"
                 className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
               />
@@ -344,7 +383,7 @@ export function NewEventModal({
               <input
                 id="new-minister"
                 type="text"
-                list="new-event-couples-list"
+                list="new-event-members-list"
                 value={minister}
                 onChange={(e) => setMinister(e.target.value)}
                 placeholder="Responsável pela palavra"
@@ -398,8 +437,17 @@ export function NewEventModal({
           </div>
 
           <datalist id="new-event-couples-list">
-            {couples.map((c) => (
-              <option key={c.id} value={getCoupleFirstNames(c)} />
+            {memberCatalog.couples.map((opt) => (
+              <option key={opt.key} value={opt.label}>
+                {opt.code ? `#${opt.code}` : opt.label}
+              </option>
+            ))}
+          </datalist>
+          <datalist id="new-event-members-list">
+            {memberCatalog.all.map((opt) => (
+              <option key={opt.key} value={opt.label}>
+                {opt.code ? `#${opt.code}` : opt.label}
+              </option>
             ))}
           </datalist>
 

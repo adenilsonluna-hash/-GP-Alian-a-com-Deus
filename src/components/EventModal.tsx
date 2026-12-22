@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -23,7 +23,16 @@ import {
   BirthdayMember,
   CalendarEvent,
   EventCategory,
+  GroupCouple,
+  LeadershipConfig,
+  MeetingStudyPlan,
+  MonthlyThemePlan,
 } from '../types/calendar';
+import { MEETING_STATUS_LABELS, makeMonthThemeKey } from '../utils/guidePlannerMath';
+import {
+  buildMemberDirectoryOptions,
+  resolveCoupleHostDefaults,
+} from '../utils/memberSync';
 import {
   formatFullDate,
   formatMonthsListPt,
@@ -43,6 +52,10 @@ interface EventModalProps {
   birthdays: BirthdayMember[];
   birthdayCadence?: BirthdayCadence;
   birthdaySchedule?: BirthdayCelebrationRule[];
+  monthlyThemes?: Record<string, MonthlyThemePlan>;
+  studies?: MeetingStudyPlan[];
+  couples?: GroupCouple[];
+  leadership?: LeadershipConfig;
   readOnly?: boolean;
   onClose: () => void;
   onSaveEvent: (updated: CalendarEvent) => void;
@@ -50,6 +63,7 @@ interface EventModalProps {
   onExportEventIcs: (event: CalendarEvent) => void;
   onOpenWhatsAppStudio?: (event: CalendarEvent) => void;
   onOpenAttendance?: (event: CalendarEvent) => void;
+  onConfigureInGuide?: (event: CalendarEvent) => void;
 }
 
 export function EventModal({
@@ -58,6 +72,9 @@ export function EventModal({
   birthdays,
   birthdayCadence = 1,
   birthdaySchedule,
+  monthlyThemes,
+  studies,
+  couples = [],
   readOnly = false,
   onClose,
   onSaveEvent,
@@ -65,6 +82,7 @@ export function EventModal({
   onExportEventIcs,
   onOpenWhatsAppStudio,
   onOpenAttendance,
+  onConfigureInGuide,
 }: EventModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -79,7 +97,11 @@ export function EventModal({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
+  const [address, setAddress] = useState('');
   const [host, setHost] = useState('');
+  const [hostCoupleId, setHostCoupleId] = useState('');
+  const [lastAutoLocation, setLastAutoLocation] = useState('');
+  const [lastAutoAddress, setLastAutoAddress] = useState('');
   const [minister, setMinister] = useState('');
   const [guideName, setGuideName] = useState('');
   const [apprenticeName, setApprenticeName] = useState('');
@@ -102,7 +124,11 @@ export function EventModal({
     setTitle(event.title);
     setDescription(event.description ?? '');
     setLocation(event.location);
+    setAddress(event.address ?? '');
     setHost(event.host);
+    setHostCoupleId(event.hostCoupleId ?? '');
+    setLastAutoLocation('');
+    setLastAutoAddress('');
     setMinister(event.minister ?? '');
     setGuideName(event.guideName ?? '');
     setApprenticeName(event.apprenticeName ?? '');
@@ -122,10 +148,41 @@ export function EventModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [event, onClose]);
 
+  const memberCatalog = useMemo(() => buildMemberDirectoryOptions(couples), [couples]);
+
   if (!event) return null;
+
+  const handleHostChange = (val: string) => {
+    setHost(val);
+    const resolved = resolveCoupleHostDefaults(couples, val);
+    if (resolved) {
+      setHostCoupleId(resolved.coupleId);
+      const locNorm = location.trim();
+      if (!locNorm || locNorm === 'A definir pelo grupo' || locNorm === lastAutoLocation) {
+        setLocation(resolved.suggestedLocation);
+        setLastAutoLocation(resolved.suggestedLocation);
+      }
+      if (resolved.suggestedAddress && (!address.trim() || address.trim() === lastAutoAddress)) {
+        setAddress(resolved.suggestedAddress);
+        setLastAutoAddress(resolved.suggestedAddress);
+      }
+    } else {
+      setHostCoupleId('');
+    }
+  };
 
   const parsed = parseIsoDate(event.date);
   const monthMeta = parsed ? getMonthMeta(parsed.month) : undefined;
+  const linkedMonthlyTheme =
+    parsed && monthlyThemes
+      ? monthlyThemes[makeMonthThemeKey(parsed.year, parsed.month)] ?? null
+      : null;
+  const linkedStudy = studies
+    ? studies.find(
+        (s) => (event.studyId && s.id === event.studyId) || s.eventId === event.id
+      ) ?? null
+    : null;
+  const resolvedMonthThemeTitle = linkedMonthlyTheme?.title || monthMeta?.theme;
   const quarterlyMembers =
     event.category === 'birthday' && parsed
       ? getBirthdayMembersForCelebrationMonth(
@@ -203,7 +260,9 @@ export function EventModal({
       title: title.trim(),
       description: description.trim() || undefined,
       location: location.trim(),
+      address: address.trim() || undefined,
       host: host.trim(),
+      hostCoupleId: hostCoupleId || undefined,
       minister: minister.trim() || undefined,
       guideName: guideName.trim() || undefined,
       apprenticeName: apprenticeName.trim() || undefined,
@@ -234,11 +293,20 @@ export function EventModal({
           <div className="min-w-0">
             <p className="text-xs text-[#c8bfa8]">
               {getCategoryDisplayName(event.category)}
-              {monthMeta ? ` · ${monthMeta.name} (${monthMeta.theme})` : ''}
+              {monthMeta
+                ? ` · ${monthMeta.name}${resolvedMonthThemeTitle ? ` (${resolvedMonthThemeTitle})` : ''}`
+                : ''}
+              {event.status && event.status !== 'planejada'
+                ? ` · ${MEETING_STATUS_LABELS[event.status]}`
+                : ''}
             </p>
             <h2
               id="event-modal-title"
-              className="font-serif-display mt-1 text-2xl font-bold leading-tight text-[#f5dc8e] sm:text-3xl"
+              className={`font-serif-display mt-1 text-2xl font-bold leading-tight sm:text-3xl ${
+                event.status === 'cancelada'
+                  ? 'text-red-300 line-through'
+                  : 'text-[#f5dc8e]'
+              }`}
             >
               {isEditing ? 'Editar encontro' : event.title}
             </h2>
@@ -272,6 +340,7 @@ export function EventModal({
                   <dt className="text-xs text-[#c8bfa8]">Horário</dt>
                   <dd className="font-medium text-[#f5efe0] tabular-nums">
                     {event.time || '19:30'}
+                    {event.endTime ? ` às ${event.endTime}` : ''}
                   </dd>
                 </div>
               </div>
@@ -282,6 +351,7 @@ export function EventModal({
                   <dt className="text-xs text-[#c8bfa8]">Local</dt>
                   <dd className="font-medium text-[#f5efe0]">
                     {event.location || 'A definir pelo grupo'}
+                    {event.address ? ` · ${event.address}` : ''}
                   </dd>
                 </div>
               </div>
@@ -292,6 +362,8 @@ export function EventModal({
                   <dt className="text-xs text-[#c8bfa8]">Anfitriões / Responsáveis</dt>
                   <dd className="font-medium text-[#f5efe0]">
                     {event.host || 'Ainda não definido'}
+                    {event.organizer ? ` · Org.: ${event.organizer}` : ''}
+                    {event.conductor ? ` · Cond.: ${event.conductor}` : ''}
                   </dd>
                 </div>
               </div>
@@ -371,6 +443,49 @@ export function EventModal({
                 <p className="mt-1 text-sm text-[#f5efe0]">
                   {quarterlyMembers.map((m) => formatBirthdayMemberShort(m)).join(' · ')}
                 </p>
+              </div>
+            )}
+
+            {linkedStudy && (
+              <div className="rounded-lg border border-[#4a3a14] bg-black/50 p-3.5 text-sm">
+                <p className="text-xs font-semibold text-[#d9b24c]">
+                  Estudo vinculado · {linkedStudy.order}º encontro do mês
+                  {linkedStudy.mainBibleText ? ` · ${linkedStudy.mainBibleText}` : ''}
+                </p>
+                {linkedStudy.subtheme && (
+                  <p className="mt-1 text-xs italic text-[#f5dc8e]">{linkedStudy.subtheme}</p>
+                )}
+                {linkedStudy.objective && (
+                  <p className="mt-1.5 text-xs text-[#f5efe0]/90">
+                    <strong>Objetivo:</strong> {linkedStudy.objective}
+                  </p>
+                )}
+                {linkedStudy.practicalApplication && (
+                  <p className="mt-1 text-xs text-[#f5efe0]/90">
+                    <strong>Aplicação prática:</strong> {linkedStudy.practicalApplication}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {event.program && event.program.length > 0 && (
+              <div className="rounded-lg border border-[#4a3a14] bg-black/50 p-3.5">
+                <p className="text-xs font-semibold text-[#d9b24c]">Programação do encontro</p>
+                <ol className="mt-2 space-y-1 text-xs text-[#f5efe0]">
+                  {event.program.map((item, idx) => (
+                    <li key={item.id} className="flex items-baseline justify-between gap-2">
+                      <span>
+                        {idx + 1}. {item.title}
+                        {item.responsible ? ` — ${item.responsible}` : ''}
+                      </span>
+                      {item.durationMin ? (
+                        <span className="shrink-0 tabular-nums text-[#a69d88]">
+                          {item.durationMin} min
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ol>
               </div>
             )}
 
@@ -522,14 +637,28 @@ export function EventModal({
               </div>
 
               {!readOnly && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {onConfigureInGuide && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onConfigureInGuide(event);
+                        onClose();
+                      }}
+                      className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-black px-3.5 py-2 text-sm font-medium text-[#f5dc8e] transition-colors hover:bg-[#d9b24c] hover:text-black"
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Configurar no Painel do Guia</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setIsEditing(true)}
                     className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] px-3.5 py-2 text-sm font-medium text-[#f5dc8e] transition-colors hover:border-[#d9b24c]"
                   >
                     <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Editar</span>
+                    <span>Edição rápida</span>
                   </button>
 
                   {event.isCustom && (
@@ -646,7 +775,22 @@ export function EventModal({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label htmlFor="edit-host" className="mb-1 block text-xs text-[#f5efe0]">
+                  Casal anfitrião / Responsável
+                </label>
+                <input
+                  id="edit-host"
+                  list="event-couples-datalist"
+                  type="text"
+                  value={host}
+                  onChange={(e) => handleHostChange(e.target.value)}
+                  placeholder="Ex: Pedro e Débora"
+                  className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                />
+              </div>
+
               <div>
                 <label htmlFor="edit-location" className="mb-1 block text-xs text-[#f5efe0]">
                   Local / Casa anfitriã
@@ -662,15 +806,15 @@ export function EventModal({
               </div>
 
               <div>
-                <label htmlFor="edit-host" className="mb-1 block text-xs text-[#f5efe0]">
-                  Casal anfitrião / Responsável
+                <label htmlFor="edit-address" className="mb-1 block text-xs text-[#f5efe0]">
+                  Endereço
                 </label>
                 <input
-                  id="edit-host"
+                  id="edit-address"
                   type="text"
-                  value={host}
-                  onChange={(e) => setHost(e.target.value)}
-                  placeholder="Ex: Pedro e Débora"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Rua, número, bairro"
                   className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-sm text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
                 />
               </div>
@@ -683,6 +827,7 @@ export function EventModal({
                 </label>
                 <input
                   id="edit-minister"
+                  list="event-members-datalist"
                   type="text"
                   value={minister}
                   onChange={(e) => setMinister(e.target.value)}
@@ -696,6 +841,7 @@ export function EventModal({
                 </label>
                 <input
                   id="edit-guide"
+                  list="event-members-datalist"
                   type="text"
                   value={guideName}
                   onChange={(e) => setGuideName(e.target.value)}
@@ -709,6 +855,7 @@ export function EventModal({
                 </label>
                 <input
                   id="edit-apprentice"
+                  list="event-members-datalist"
                   type="text"
                   value={apprenticeName}
                   onChange={(e) => setApprenticeName(e.target.value)}
@@ -717,6 +864,21 @@ export function EventModal({
                 />
               </div>
             </div>
+
+            <datalist id="event-couples-datalist">
+              {memberCatalog.couples.map((opt) => (
+                <option key={opt.key} value={opt.label}>
+                  {opt.code ? `#${opt.code}` : opt.label}
+                </option>
+              ))}
+            </datalist>
+            <datalist id="event-members-datalist">
+              {memberCatalog.all.map((opt) => (
+                <option key={opt.key} value={opt.label}>
+                  {opt.code ? `#${opt.code}` : opt.label}
+                </option>
+              ))}
+            </datalist>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>

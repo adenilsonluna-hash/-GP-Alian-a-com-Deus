@@ -79,13 +79,15 @@ export function filterEventsByAnalyticsQuarter(
   events: CalendarEvent[],
   quarter: AnalyticsQuarterFilter
 ): CalendarEvent[] {
-  const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date));
+  const sorted = [...events]
+    .filter((evt) => evt.status !== 'cancelada')
+    .sort((a, b) => a.date.localeCompare(b.date));
   if (quarter === 'all') return sorted;
   return sorted.filter((evt) => getEventQuarter(evt) === quarter);
 }
 
 function getActiveCouples(couples: GroupCouple[]): GroupCouple[] {
-  return couples.filter((c) => c.active);
+  return couples.filter((c) => c.active && c.groupStatus !== 'afastado');
 }
 
 function getSafeRecord(attendance: AttendanceMap, eventId: string): AttendanceRecord {
@@ -406,7 +408,12 @@ export function toggleCoupleAttendance(
 export function updateEventAttendanceMeta(
   attendance: AttendanceMap,
   eventId: string,
-  patch: Partial<Pick<AttendanceRecord, 'visitorsCount' | 'completed' | 'presentCoupleIds'>>
+  patch: Partial<
+    Pick<
+      AttendanceRecord,
+      'visitorsCount' | 'completed' | 'presentCoupleIds' | 'locked' | 'closedAt' | 'lastUnlockedAt'
+    >
+  >
 ): AttendanceMap {
   const existing = getSafeRecord(attendance, eventId);
   const nextCoupleStatuses =

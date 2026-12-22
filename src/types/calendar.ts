@@ -107,6 +107,8 @@ export interface CoupleCareProfile {
   records: PastoralFollowUpRecord[];
 }
 
+export type CoupleGroupStatus = 'ativo' | 'novo' | 'visitante' | 'afastado';
+
 export interface GroupCouple {
   id: string;
   /** Individual numeric registration code, e.g. "001", "002" */
@@ -133,6 +135,8 @@ export interface GroupCouple {
   notes?: string;
   /** Private pastoral care & follow-up profile (restricted to Guia / authorized leadership) */
   careProfile?: CoupleCareProfile;
+  /** Explicit pastoral/group classification (defaults derived from active/careProfile) */
+  groupStatus?: CoupleGroupStatus;
   sinceYear?: number;
   active: boolean;
 }
@@ -264,7 +268,20 @@ export interface AttendanceRecord {
   guests?: MeetingGuest[];
   visitorsCount: number;
   completed: boolean;
+  /** When true, the meeting roll call is closed and locked against accidental edits */
+  locked?: boolean;
+  /** ISO timestamp of when the meeting was closed and locked */
+  closedAt?: string;
+  /** ISO timestamp of when an admin last unlocked a closed meeting for edits */
+  lastUnlockedAt?: string;
 }
+
+export type AttendanceMetaPatch = Partial<
+  Pick<
+    AttendanceRecord,
+    'visitorsCount' | 'completed' | 'presentCoupleIds' | 'locked' | 'closedAt' | 'lastUnlockedAt'
+  >
+>;
 
 export type AttendanceMap = Record<string, AttendanceRecord>;
 
@@ -308,9 +325,76 @@ export interface ChecklistItem {
   done: boolean;
 }
 
+export type MeetingStatus = 'planejada' | 'realizada' | 'adiada' | 'cancelada';
+
+export interface MeetingProgramItem {
+  id: string;
+  title: string;
+  durationMin?: number;
+  responsible?: string;
+  notes?: string;
+}
+
+export interface MeetingChangeLogEntry {
+  id: string;
+  timestamp: string;
+  summary: string;
+  changedFields: string[];
+}
+
+export type MonthlyThemeStatus = 'planejamento' | 'publicado' | 'encerrado';
+
+export interface MonthlyThemePlan {
+  /** Keyed by `${year}-${String(month).padStart(2, '0')}` */
+  id: string;
+  year: number;
+  /** 1..12 */
+  month: number;
+  title: string;
+  description: string;
+  objective: string;
+  mainVerse: string;
+  extraVerses: string;
+  guidelines: string;
+  imageUrl?: string;
+  status: MonthlyThemeStatus;
+  updatedAt: string;
+}
+
+export type StudyStatus = 'rascunho' | 'publicado';
+
+export interface MeetingStudyPlan {
+  id: string;
+  year: number;
+  /** 1..12 */
+  month: number;
+  /** 1-based sequence within the month */
+  order: number;
+  /** Optional link to an existing CalendarEvent ID (single source of truth) */
+  eventId?: string;
+  /** ISO date YYYY-MM-DD synced with linked meeting when associated */
+  date?: string;
+  title: string;
+  subtheme: string;
+  objective: string;
+  mainBibleText: string;
+  extraReferences: string;
+  introduction: string;
+  development: string;
+  keyTopics: string[];
+  discussionQuestions: string[];
+  practicalApplication: string;
+  conclusion: string;
+  prayerSuggestion: string;
+  minister: string;
+  attachmentNote: string;
+  status: StudyStatus;
+  updatedAt: string;
+}
+
 export interface CalendarEvent {
   id: string;
-  /** ISO date string YYYY-MM-DD in 2027 */
+  /** ISO date string YYYY-MM-DD */
   date: string;
   category: EventCategory;
   /** Short category label shown after date, e.g. "Estudo", "Sorvete", "Aniversariantes de jan, fev e mar" */
@@ -321,16 +405,42 @@ export interface CalendarEvent {
   description?: string;
   /** Default or customized start time (HH:mm) */
   time: string;
+  /** Optional closing time (HH:mm) */
+  endTime?: string;
   /** Optional host couple or meeting location */
   location: string;
+  /** Optional street address for the meeting */
+  address?: string;
   /** Optional host or leader couple */
   host: string;
+  /** Optional link to the host GroupCouple ID in Cadastro de Membros */
+  hostCoupleId?: string;
+  /** Optional person responsible for organization */
+  organizer?: string;
+  /** Optional person responsible for leading/conducting the meeting */
+  conductor?: string;
   /** Optional person/couple leading the study/ministration */
   minister?: string;
   /** Optional Guide responsible for the meeting */
   guideName?: string;
   /** Optional Apprentice responsible for assisting */
   apprenticeName?: string;
+  /** Optional lifecycle status (default: 'planejada') */
+  status?: MeetingStatus;
+  /** Optional link to a MeetingStudyPlan ID */
+  studyId?: string;
+  /** Structured meeting schedule/order of service */
+  program?: MeetingProgramItem[];
+  /** Optional materials needed */
+  materials?: string;
+  /** Optional announcements for participants */
+  announcements?: string;
+  /** Optional activity owners notes */
+  activityOwners?: string;
+  /** Audit trail of date/time/study/status changes */
+  changeLog?: MeetingChangeLogEntry[];
+  /** Previous ISO date when rescheduled */
+  rescheduledFrom?: string;
   /** Optional snack or fellowship arrangement */
   snack?: string;
   /** Optional special activity planned for the meeting */

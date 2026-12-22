@@ -12,10 +12,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Lock, Trophy, Users } from 'lucide-react';
+import { BarChart3, ClipboardCheck, History, Lock, Trophy, Users } from 'lucide-react';
 import {
   AnalyticsQuarterFilter,
   AttendanceMap,
+  AttendanceMetaPatch,
   CalendarEvent,
   GroupCouple,
   IndividualSpousePresence,
@@ -37,8 +38,9 @@ import {
 import { CoupleLoyaltySummary, computeLoyaltyLeaderboard } from '../utils/loyaltyMath';
 import { getWeekdayShortLower } from '../utils/studyScheduleMath';
 import { AttendanceQuickView } from './AttendanceQuickView';
+import { FrequencyHistoryFilter, FrequencyHistoryPanel } from './FrequencyHistoryPanel';
 
-export type PresenceWorkspaceMode = 'chamada' | 'painel';
+export type PresenceWorkspaceMode = 'chamada' | 'historico' | 'painel';
 
 export interface RankingDashboardPanelProps {
   calendarYear: number;
@@ -68,6 +70,11 @@ interface AnalyticsViewProps {
   studyWeekday?: number;
   initialEventId?: string | null;
   onClearInitialEventId?: () => void;
+  initialCoupleId?: string | null;
+  onClearInitialCoupleId?: () => void;
+  initialStatusFilter?: FrequencyHistoryFilter | null;
+  onClearInitialStatusFilter?: () => void;
+  onOpenCoupleInMembers?: (coupleId: string) => void;
   isAdmin: boolean;
   onSwitchMode: (mode: PresenceWorkspaceMode) => void;
   onRequestAdminLogin: () => void;
@@ -82,10 +89,7 @@ interface AnalyticsViewProps {
   onAddMeetingGuest: (eventId: string, guest: Omit<MeetingGuest, 'id'>) => void;
   onToggleMeetingGuestAttended: (eventId: string, guestId: string) => void;
   onRemoveMeetingGuest: (eventId: string, guestId: string) => void;
-  onUpdateEventAttendance: (
-    eventId: string,
-    patch: { visitorsCount?: number; completed?: boolean; presentCoupleIds?: string[] }
-  ) => void;
+  onUpdateEventAttendance: (eventId: string, patch: AttendanceMetaPatch) => void;
   onOpenEventWhatsApp: (event: CalendarEvent) => void;
   onSetIndividualSpousePresence?: (
     eventId: string,
@@ -965,6 +969,11 @@ export function AnalyticsView({
   studyWeekday = 5,
   initialEventId,
   onClearInitialEventId,
+  initialCoupleId,
+  onClearInitialCoupleId,
+  initialStatusFilter,
+  onClearInitialStatusFilter,
+  onOpenCoupleInMembers,
   isAdmin,
   onSwitchMode,
   onRequestAdminLogin,
@@ -987,9 +996,53 @@ export function AnalyticsView({
     }
   }, [initialEventId, onClearInitialEventId]);
 
-  if (mode === 'chamada') {
-    return (
-      <div className="mx-auto max-w-[1200px] px-4 pb-14 pt-2 sm:px-6">
+  const workspaceTabs: {
+    id: PresenceWorkspaceMode;
+    label: string;
+    icon: typeof ClipboardCheck;
+  }[] = [
+    { id: 'chamada', label: 'Chamada por Encontro', icon: ClipboardCheck },
+    { id: 'historico', label: 'Consolidado e Histórico', icon: History },
+    { id: 'painel', label: 'Relatórios e Assiduidade', icon: BarChart3 },
+  ];
+
+  return (
+    <div
+      className="mx-auto max-w-[1200px] space-y-5 px-4 pb-14 pt-2 sm:px-6"
+      data-testid="frequency-hub-view"
+    >
+      {/* Centralized Frequency Sub-Navigation (Single Sidebar Tab) */}
+      <nav
+        aria-label="Áreas da aba Frequência"
+        className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfd2b5] pb-3 dark:border-[#3e3115]"
+      >
+        <div role="tablist" className="flex flex-wrap items-center gap-1.5">
+          {workspaceTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = mode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`freq-tab-${tab.id}`}
+                onClick={() => onSwitchMode(tab.id)}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-[40px] sm:gap-2 sm:px-3.5 sm:text-sm ${
+                  active
+                    ? 'bg-[#9a6f18] font-semibold text-white shadow-sm dark:bg-[#d9b24c] dark:text-black'
+                    : 'border border-[#e8dec9] bg-[#faf7f0]/60 text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] sm:border-transparent sm:bg-transparent dark:border-[#2c2310] dark:bg-[#0d0d0d] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e] sm:dark:border-transparent sm:dark:bg-transparent'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {mode === 'chamada' && (
         <AttendanceQuickView
           calendarYear={calendarYear}
           groupName={groupName}
@@ -1010,26 +1063,45 @@ export function AnalyticsView({
           controlledEventId={focusedEventId}
           onControlledEventIdChange={setFocusedEventId}
         />
-      </div>
-    );
-  }
+      )}
 
-  return (
-    <RankingDashboardPanel
-      calendarYear={calendarYear}
-      couples={couples}
-      events={events}
-      attendance={attendance}
-      readingProgress={readingProgress}
-      loyaltyConfig={loyaltyConfig}
-      studyCadence={studyCadence}
-      studyWeekday={studyWeekday}
-      isAdmin={isAdmin}
-      onRequestAdminLogin={onRequestAdminLogin}
-      onOpenAttendanceForEvent={(eventId) => {
-        setFocusedEventId(eventId);
-        onSwitchMode('chamada');
-      }}
-    />
+      {mode === 'historico' && (
+        <FrequencyHistoryPanel
+          calendarYear={calendarYear}
+          couples={couples}
+          events={events}
+          attendance={attendance}
+          initialCoupleId={initialCoupleId}
+          onClearInitialCoupleId={onClearInitialCoupleId}
+          initialStatusFilter={initialStatusFilter}
+          onClearInitialStatusFilter={onClearInitialStatusFilter}
+          onOpenMeetingAttendance={(eventId) => {
+            setFocusedEventId(eventId);
+            onSwitchMode('chamada');
+          }}
+          onOpenCoupleInMembers={onOpenCoupleInMembers}
+        />
+      )}
+
+      {mode === 'painel' && (
+        <RankingDashboardPanel
+          calendarYear={calendarYear}
+          couples={couples}
+          events={events}
+          attendance={attendance}
+          readingProgress={readingProgress}
+          loyaltyConfig={loyaltyConfig}
+          studyCadence={studyCadence}
+          studyWeekday={studyWeekday}
+          isAdmin={isAdmin}
+          onRequestAdminLogin={onRequestAdminLogin}
+          onOpenAttendanceForEvent={(eventId) => {
+            setFocusedEventId(eventId);
+            onSwitchMode('chamada');
+          }}
+          embedded
+        />
+      )}
+    </div>
   );
 }

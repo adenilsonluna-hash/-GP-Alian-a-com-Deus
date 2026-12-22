@@ -10,9 +10,12 @@ import {
   GroupCouple,
   LeadershipConfig,
   LoyaltyConfig,
+  MeetingStudyPlan,
+  MonthlyThemePlan,
   ReadingProgressState,
   StudyCadence,
 } from '../types/calendar';
+import { seedMonthlyThemePlans, seedStudyPlansFromEvents } from './guidePlannerMath';
 import { createDefaultAdminSecurity } from './adminAuth';
 import { buildDefaultEventsForYear, clampCalendarYear } from './calendarYearMath';
 import { DEFAULT_LOYALTY_CONFIG, ensurePunctualityBonusItem } from './loyaltyMath';
@@ -37,6 +40,8 @@ const LOYALTY_STORAGE_KEY = 'gp_alianca_2027_loyalty_v1';
 const ADMIN_SECURITY_STORAGE_KEY = 'gp_alianca_2027_admin_sec_v1';
 const LEADERSHIP_STORAGE_KEY = 'gp_alianca_2027_leadership_v1';
 const ACTIONS_STORAGE_KEY = 'gp_alianca_2027_actions_v1';
+const MONTHLY_THEMES_STORAGE_KEY = 'gp_alianca_2027_monthly_themes_v1';
+const STUDY_PLANS_STORAGE_KEY = 'gp_alianca_2027_study_plans_v1';
 
 export const DEFAULT_MONTH_THEMES: Record<number, string> = Object.fromEntries(
   MONTHS_2027.map((m) => [m.month, m.theme])
@@ -72,6 +77,8 @@ export interface WorkspaceBackupPayload {
   loyaltyConfig?: LoyaltyConfig;
   leadership?: LeadershipConfig;
   groupActions?: GroupAction[];
+  monthlyThemePlans?: Record<string, MonthlyThemePlan>;
+  studyPlans?: MeetingStudyPlan[];
 }
 
 export function loadEvents(): CalendarEvent[] {
@@ -451,6 +458,49 @@ export function saveGroupActions(actions: GroupAction[]): void {
   }
 }
 
+export function loadMonthlyThemePlans(
+  year: number,
+  monthThemesOverride?: Record<number, string>
+): Record<string, MonthlyThemePlan> {
+  try {
+    const raw = window.localStorage.getItem(MONTHLY_THEMES_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, MonthlyThemePlan>) : undefined;
+    return seedMonthlyThemePlans(
+      year,
+      monthThemesOverride,
+      parsed && typeof parsed === 'object' ? parsed : undefined
+    );
+  } catch {
+    return seedMonthlyThemePlans(year, monthThemesOverride);
+  }
+}
+
+export function saveMonthlyThemePlans(plans: Record<string, MonthlyThemePlan>): void {
+  try {
+    window.localStorage.setItem(MONTHLY_THEMES_STORAGE_KEY, JSON.stringify(plans));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadStudyPlans(events: CalendarEvent[]): MeetingStudyPlan[] {
+  try {
+    const raw = window.localStorage.getItem(STUDY_PLANS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as MeetingStudyPlan[]) : undefined;
+    return seedStudyPlansFromEvents(events, Array.isArray(parsed) ? parsed : undefined);
+  } catch {
+    return seedStudyPlansFromEvents(events);
+  }
+}
+
+export function saveStudyPlans(studies: MeetingStudyPlan[]): void {
+  try {
+    window.localStorage.setItem(STUDY_PLANS_STORAGE_KEY, JSON.stringify(studies));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function buildWorkspaceBackup(
   settings: AppSettings,
   events: CalendarEvent[],
@@ -460,7 +510,9 @@ export function buildWorkspaceBackup(
   attendance?: AttendanceMap,
   loyaltyConfig?: LoyaltyConfig,
   leadership?: LeadershipConfig,
-  groupActions?: GroupAction[]
+  groupActions?: GroupAction[],
+  monthlyThemePlans?: Record<string, MonthlyThemePlan>,
+  studyPlans?: MeetingStudyPlan[]
 ): string {
   const payload: WorkspaceBackupPayload = {
     version: 1,
@@ -474,6 +526,8 @@ export function buildWorkspaceBackup(
     ...(loyaltyConfig ? { loyaltyConfig } : {}),
     ...(leadership ? { leadership } : {}),
     ...(groupActions ? { groupActions } : {}),
+    ...(monthlyThemePlans ? { monthlyThemePlans } : {}),
+    ...(studyPlans ? { studyPlans } : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -534,6 +588,13 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
     const groupActions = Array.isArray(parsed.groupActions)
       ? (parsed.groupActions as GroupAction[])
       : undefined;
+    const monthlyThemePlans =
+      parsed.monthlyThemePlans && typeof parsed.monthlyThemePlans === 'object'
+        ? (parsed.monthlyThemePlans as Record<string, MonthlyThemePlan>)
+        : undefined;
+    const studyPlans = Array.isArray(parsed.studyPlans)
+      ? (parsed.studyPlans as MeetingStudyPlan[])
+      : undefined;
 
     return {
       version: 1,
@@ -547,6 +608,8 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
       loyaltyConfig,
       leadership,
       groupActions,
+      monthlyThemePlans,
+      studyPlans,
     };
   } catch {
     return null;

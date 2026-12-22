@@ -1,11 +1,13 @@
 import React, { useEffect, useId, useRef } from 'react';
-import { AlertTriangle, RotateCcw, X } from 'lucide-react';
+import { AlertTriangle, Check, Edit3, X } from 'lucide-react';
 
 export interface ConfirmRestoreModalProps {
   open: boolean;
   title: string;
   description: string;
   warningText?: string;
+  eyebrow?: string;
+  variant?: 'edit' | 'warning';
   confirmLabel?: string;
   cancelLabel?: string;
   onConfirm: () => void;
@@ -17,7 +19,9 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
   title,
   description,
   warningText,
-  confirmLabel = 'Sim, restaurar',
+  eyebrow = 'Confirmação de Edição',
+  variant = 'edit',
+  confirmLabel = 'Confirmar edição',
   cancelLabel = 'Cancelar',
   onConfirm,
   onCancel,
@@ -59,16 +63,27 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         data-testid="confirm-restore-modal"
+        data-confirm-variant={variant}
         className="gp-card w-full max-w-md rounded-2xl border border-[#8f6f22] bg-black p-5 shadow-2xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#ff9a1f]/40 bg-[#ff9a1f]/10 text-[#ffc069]">
-              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            <div
+              className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                variant === 'warning'
+                  ? 'border-[#ff9a1f]/40 bg-[#ff9a1f]/10 text-[#ffc069]'
+                  : 'border-[#d9b24c]/50 bg-[#d9b24c]/12 text-[#f5dc8e]'
+              }`}
+            >
+              {variant === 'warning' ? (
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+              ) : (
+                <Edit3 className="h-5 w-5" aria-hidden="true" />
+              )}
             </div>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#d9b24c]">
-                Confirmação de Restauração
+                {eyebrow}
               </p>
               <h2
                 id={titleId}
@@ -114,7 +129,7 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
             onClick={onConfirm}
             className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#d9b24c] px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
           >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{confirmLabel}</span>
           </button>
         </div>
@@ -122,3 +137,4 @@ export const ConfirmRestoreModal: React.FC<ConfirmRestoreModalProps> = ({
     </div>
   );
 };
+

@@ -137,13 +137,16 @@ export function AgendaView({
                 evt.location &&
                 evt.location !== 'A definir pelo grupo' &&
                 !evt.location.endsWith('a combinar');
+              const isCanceled = evt.status === 'cancelada';
+              const isPostponed = evt.status === 'adiada';
+              const isDone = evt.status === 'realizada';
 
               return (
                 <div
                   key={evt.id}
                   className={`group flex flex-col justify-between rounded-xl p-3.5 transition-all ${getEventCardClass(
                     evt.category
-                  )}`}
+                  )} ${isCanceled ? 'opacity-65' : ''}`}
                 >
                   <button
                     type="button"
@@ -158,18 +161,36 @@ export function AgendaView({
                             evt.category
                           )}`}
                         />
-                        <strong className="font-semibold text-[#ffc069] group-hover:text-[#f5dc8e]">
+                        <strong
+                          className={`font-semibold ${
+                            isCanceled
+                              ? 'text-red-400 line-through'
+                              : 'text-[#ffc069] group-hover:text-[#f5dc8e]'
+                          }`}
+                        >
                           {formatShortDate(evt.date)}
                         </strong>
-                        <span className="text-[#a69d88]">· {getCategoryDisplayName(evt.category)}</span>
+                        <span className="text-[#a69d88]">
+                          · {getCategoryDisplayName(evt.category)}
+                          {isCanceled ? ' · Cancelada' : isPostponed ? ' · Adiada' : isDone ? ' · Realizada' : ''}
+                        </span>
                       </span>
                       <span className="inline-flex items-center gap-1 text-[11px] text-[#a69d88]">
                         <Clock className="h-3 w-3 text-[#8f6f22]" aria-hidden="true" />
-                        <span>{evt.time || '19:30'}</span>
+                        <span>
+                          {evt.time || '19:30'}
+                          {evt.endTime ? `–${evt.endTime}` : ''}
+                        </span>
                       </span>
                     </div>
 
-                    <p className="mt-2 text-[15px] font-medium leading-snug text-[#f4efe3] group-hover:text-white">
+                    <p
+                      className={`mt-2 text-[15px] font-medium leading-snug ${
+                        isCanceled
+                          ? 'text-[#a69d88] line-through'
+                          : 'text-[#f4efe3] group-hover:text-white'
+                      }`}
+                    >
                       {evt.title}
                     </p>
 

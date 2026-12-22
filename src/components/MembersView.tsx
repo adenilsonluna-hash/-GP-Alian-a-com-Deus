@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
   Cake,
   CalendarCheck,
   CalendarOff,
@@ -9,12 +11,16 @@ import {
   Download,
   Edit3,
   Heart,
+  Link2,
   MapPin,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   Trash2,
+  Unlink,
+  User,
   UserPlus,
   Users,
   X,
@@ -22,9 +28,17 @@ import {
 import {
   AttendanceMap,
   CalendarEvent,
+  CoupleGroupStatus,
   FamilyMemberInfo,
   GroupCouple,
+  ViewMode,
 } from '../types/calendar';
+import {
+  COUPLE_STATUS_LABELS,
+  ENGAGEMENT_STATUS_LABELS,
+  computeDetailedCoupleParticipation,
+  getCoupleEffectiveStatus,
+} from '../utils/guidePlannerMath';
 import {
   buildCoupleDisplayName,
   formatBirthDateByMode,
@@ -42,10 +56,22 @@ import {
   validateRegistrationCode,
 } from '../utils/memberCode';
 import {
-  computeCoupleAttendanceInsights,
-  countMembersAndFamily,
-} from '../utils/pastoralMath';
+  LinkMembersOptions,
+  isCoupleEffectivelyActive,
+  isCoupleRecordLinked,
+} from '../utils/memberSync';
+import { countMembersAndFamily } from '../utils/pastoralMath';
+import { ConfirmRestoreModal } from './ConfirmRestoreModal';
 import { TabDashboardSummary } from './TabDashboardSummary';
+
+export type MemberListFilter =
+  | 'all'
+  | 'ativo'
+  | 'novo'
+  | 'visitante'
+  | 'afastado'
+  | 'atencao'
+  | 'individual';
 
 interface MembersViewProps {
   couples: GroupCouple[];
@@ -53,7 +79,20 @@ interface MembersViewProps {
   attendance: AttendanceMap;
   onSaveCouple: (couple: Omit<GroupCouple, 'id'>, editingId: string | null) => void;
   onToggleCoupleActive: (coupleId: string) => void;
+  onUpdateCoupleGroupStatus: (coupleId: string, nextStatus: CoupleGroupStatus) => void;
+  onLinkMembersAsCouple: (
+    primaryId: string,
+    secondaryId: string,
+    options?: LinkMembersOptions
+  ) => void;
+  onUnlinkCouple: (coupleId: string) => void;
   onRemoveCouple: (coupleId: string) => void;
+  initialEditCoupleId?: string | null;
+  onClearInitialEditCoupleId?: () => void;
+  initialStatusFilter?: MemberListFilter | null;
+  onClearInitialStatusFilter?: () => void;
+  onNavigateTab?: (view: ViewMode) => void;
+  onOpenCoupleInFrequency?: (coupleId: string) => void;
 }
 
 interface FamilyDraftRow {
@@ -65,6 +104,7 @@ interface FamilyDraftRow {
 }
 
 interface CoupleFormState {
+  registrationMode: 'couple' | 'individual';
   spouse1Code: string;
   spouse1Name: string;
   spouse1BirthDate: string;
@@ -75,6 +115,7 @@ interface CoupleFormState {
   spouse2BirthDate: string;
   spouse2Phone: string;
   spouse2ShowBirthday: boolean;
+  groupStatus: CoupleGroupStatus;
   address: string;
   weddingDate: string;
   showWeddingInCalendar: boolean;
@@ -82,8 +123,6 @@ interface CoupleFormState {
   notes: string;
   familyMembers: FamilyDraftRow[];
 }
-
-type StatusFilter = 'all' | 'active' | 'inactive';
 
 const RELATIONSHIP_OPTIONS = [
   'Filho(a)',
@@ -95,8 +134,12 @@ const RELATIONSHIP_OPTIONS = [
   'Familiar',
 ];
 
-function createEmptyForm(nextCodes: [string, string]): CoupleFormState {
+function createEmptyForm(
+  nextCodes: [string, string],
+  mode: 'couple' | 'individual' = 'couple'
+): CoupleFormState {
   return {
+    registrationMode: mode,
     spouse1Code: nextCodes[0],
     spouse1Name: '',
     spouse1BirthDate: '',
@@ -107,6 +150,7 @@ function createEmptyForm(nextCodes: [string, string]): CoupleFormState {
     spouse2BirthDate: '',
     spouse2Phone: '',
     spouse2ShowBirthday: true,
+    groupStatus: 'ativo',
     address: '',
     weddingDate: '',
     showWeddingInCalendar: true,
@@ -131,9 +175,12 @@ function coupleToFormState(
   const { spouse1Code, spouse2Code } = getCoupleSpouseCodes(couple);
   const resolvedS1Code = spouse1Code || fallbackCodes[0];
   const resolvedS2Code = spouse2Code || fallbackCodes[1];
+  const resolvedStatus = getCoupleEffectiveStatus(couple);
+  const isLinked = isCoupleRecordLinked(couple);
 
   if (couple.spouse1 || couple.spouse2) {
     return {
+      registrationMode: isLinked ? 'couple' : 'individual',
       spouse1Code: resolvedS1Code,
       spouse1Name: couple.spouse1?.name ?? '',
       spouse1BirthDate: formatFullBirthDateBr(couple.spouse1?.birthDate),
@@ -144,6 +191,7 @@ function coupleToFormState(
       spouse2BirthDate: formatFullBirthDateBr(couple.spouse2?.birthDate),
       spouse2Phone: couple.spouse2?.phone ?? '',
       spouse2ShowBirthday: couple.spouse2?.showBirthdayInCalendar !== false,
+      groupStatus: resolvedStatus,
       address: couple.address ?? '',
       weddingDate: formatFullBirthDateBr(couple.weddingDate),
       showWeddingInCalendar: couple.showWeddingInCalendar !== false,
@@ -155,6 +203,7 @@ function coupleToFormState(
 
   const split = splitCoupleSpouseNames(couple.names);
   return {
+    registrationMode: split.spouse2Name ? 'couple' : 'individual',
     spouse1Code: resolvedS1Code,
     spouse1Name: split.spouse1Name || couple.names,
     spouse1BirthDate: '',
@@ -165,6 +214,7 @@ function coupleToFormState(
     spouse2BirthDate: '',
     spouse2Phone: '',
     spouse2ShowBirthday: true,
+    groupStatus: resolvedStatus,
     address: couple.address ?? '',
     weddingDate: formatFullBirthDateBr(couple.weddingDate),
     showWeddingInCalendar: couple.showWeddingInCalendar !== false,
@@ -196,8 +246,8 @@ function CalendarToggleIcon({
       onClick={() => onChange(!value)}
       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#d9b24c] ${
         value
-          ? 'border-[#1e7f46]/80 bg-black text-[#72e0a1] hover:border-[#72e0a1]'
-          : 'border-[#3a2d10] bg-black text-[#7c7361] hover:border-[#8f6f22] hover:text-[#c8bfa8]'
+          ? 'border-[#1e7f46]/80 bg-emerald-50 text-emerald-700 hover:border-emerald-600 dark:bg-black dark:text-[#72e0a1] dark:hover:border-[#72e0a1]'
+          : 'border-[#d6c39a] bg-white text-[#8c7b5c] hover:border-[#8f6f22] hover:text-[#4e380d] dark:border-[#3a2d10] dark:bg-black dark:text-[#7c7361] dark:hover:border-[#8f6f22] dark:hover:text-[#c8bfa8]'
       }`}
     >
       {value ? (
@@ -215,7 +265,16 @@ export function MembersView({
   attendance,
   onSaveCouple,
   onToggleCoupleActive,
+  onUpdateCoupleGroupStatus,
+  onLinkMembersAsCouple,
+  onUnlinkCouple,
   onRemoveCouple,
+  initialEditCoupleId,
+  onClearInitialEditCoupleId,
+  initialStatusFilter,
+  onClearInitialStatusFilter,
+  onNavigateTab,
+  onOpenCoupleInFrequency,
 }: MembersViewProps) {
   const nextAutoCodes = useMemo(() => getNextSpouseRegistrationCodes(couples), [couples]);
   const [form, setForm] = useState<CoupleFormState>(() => createEmptyForm(nextAutoCodes));
@@ -225,11 +284,29 @@ export function MembersView({
   const [showExtras, setShowExtras] = useState(false);
   const [isFormCollapsed, setIsFormCollapsed] = useState(false);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<MemberListFilter>('all');
   const [expandedCoupleId, setExpandedCoupleId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [confirmUnlinkCouple, setConfirmUnlinkCouple] = useState<GroupCouple | null>(null);
+
+  // Link two existing individual members into a couple
+  const [linkPanelOpen, setLinkPanelOpen] = useState(false);
+  const [linkPrimaryId, setLinkPrimaryId] = useState('');
+  const [linkSecondaryId, setLinkSecondaryId] = useState('');
+  const [linkWeddingDate, setLinkWeddingDate] = useState('');
+  const [linkJoinedDate, setLinkJoinedDate] = useState('');
+  const [linkStatus, setLinkStatus] = useState<CoupleGroupStatus>('ativo');
+  const [linkError, setLinkError] = useState('');
+
   const spouse1InputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (initialStatusFilter) {
+      setStatusFilter(initialStatusFilter);
+      onClearInitialStatusFilter?.();
+    }
+  }, [initialStatusFilter, onClearInitialStatusFilter]);
 
   useEffect(() => {
     if (editingId) return;
@@ -241,6 +318,11 @@ export function MembersView({
     });
   }, [editingId, spouse1CodeEdited, spouse2CodeEdited, nextAutoCodes]);
 
+  const unlinkedIndividuals = useMemo(
+    () => sortCouplesByRegistrationCode(couples.filter((c) => !isCoupleRecordLinked(c))),
+    [couples]
+  );
+
   const spouse1CodeCheck = useMemo(
     () =>
       validateRegistrationCode(
@@ -248,14 +330,14 @@ export function MembersView({
         couples,
         editingId,
         'spouse1',
-        form.spouse2Name.trim() ? form.spouse2Code : undefined
+        form.registrationMode === 'couple' && form.spouse2Name.trim() ? form.spouse2Code : undefined
       ),
-    [form.spouse1Code, form.spouse2Code, form.spouse2Name, couples, editingId]
+    [form.spouse1Code, form.spouse2Code, form.spouse2Name, form.registrationMode, couples, editingId]
   );
 
   const spouse2CodeCheck = useMemo(
     () =>
-      form.spouse2Name.trim()
+      form.registrationMode === 'couple' && form.spouse2Name.trim()
         ? validateRegistrationCode(
             form.spouse2Code,
             couples,
@@ -264,34 +346,50 @@ export function MembersView({
             form.spouse1Code
           )
         : null,
-    [form.spouse2Code, form.spouse2Name, form.spouse1Code, couples, editingId]
+    [form.spouse2Code, form.spouse2Name, form.spouse1Code, form.registrationMode, couples, editingId]
   );
 
-  const insightsByCouple = useMemo(() => {
-    const list = computeCoupleAttendanceInsights(couples, events, attendance);
+  const participationByCouple = useMemo(() => {
+    const list = computeDetailedCoupleParticipation({ couples, events, attendance });
     return new Map(list.map((item) => [item.coupleId, item]));
   }, [couples, events, attendance]);
 
   const peopleCounts = useMemo(() => countMembersAndFamily(couples), [couples]);
 
-  const selectedCalendarBirthdaysCount = useMemo(() => {
-    let count = 0;
+  const statusCounts = useMemo(() => {
+    let ativo = 0;
+    let novo = 0;
+    let visitante = 0;
+    let afastado = 0;
+    let atencao = 0;
+    let individual = 0;
     for (const c of couples) {
-      if (c.spouse1?.birthDate && c.spouse1.showBirthdayInCalendar !== false) count++;
-      if (c.spouse2?.birthDate && c.spouse2.showBirthdayInCalendar !== false) count++;
-      if (c.weddingDate && c.showWeddingInCalendar !== false) count++;
-      for (const fm of c.familyMembers ?? []) {
-        if (fm.birthDate && fm.showBirthdayInCalendar) count++;
+      const st = getCoupleEffectiveStatus(c);
+      const effectiveActive = isCoupleEffectivelyActive(c);
+      if (!effectiveActive) {
+        afastado++;
+      } else if (st === 'novo') {
+        novo++;
+        ativo++;
+      } else if (st === 'visitante') {
+        visitante++;
+      } else {
+        ativo++;
       }
+      if (!isCoupleRecordLinked(c)) individual++;
+      const part = participationByCouple.get(c.id);
+      if (effectiveActive && part?.needsAttention) atencao++;
     }
-    return count;
-  }, [couples]);
-
-  const couplesWithPhoneCount = useMemo(
-    () =>
-      couples.filter((c) => Boolean(c.phone || c.spouse1?.phone || c.spouse2?.phone)).length,
-    [couples]
-  );
+    return {
+      all: couples.length,
+      ativo,
+      novo,
+      visitante,
+      afastado,
+      atencao,
+      individual,
+    };
+  }, [couples, participationByCouple]);
 
   const activeCouplesPct =
     peopleCounts.couplesCount > 0
@@ -302,8 +400,19 @@ export function MembersView({
     const q = search.trim().toLowerCase();
     return sortCouplesByRegistrationCode(
       couples.filter((c) => {
-        if (statusFilter === 'active' && !c.active) return false;
-        if (statusFilter === 'inactive' && c.active) return false;
+        const st = getCoupleEffectiveStatus(c);
+        const effectiveActive = isCoupleEffectivelyActive(c);
+        const part = participationByCouple.get(c.id);
+
+        if (statusFilter === 'ativo' && (!effectiveActive || (st !== 'ativo' && st !== 'novo'))) {
+          return false;
+        }
+        if (statusFilter === 'novo' && (!effectiveActive || st !== 'novo')) return false;
+        if (statusFilter === 'visitante' && (!effectiveActive || st !== 'visitante')) return false;
+        if (statusFilter === 'afastado' && effectiveActive) return false;
+        if (statusFilter === 'atencao' && !(effectiveActive && part?.needsAttention)) return false;
+        if (statusFilter === 'individual' && isCoupleRecordLinked(c)) return false;
+
         if (!q) return true;
         const { spouse1Code, spouse2Code } = getCoupleSpouseCodes(c);
         const hay = [
@@ -319,7 +428,9 @@ export function MembersView({
           c.spouse2?.phone,
           c.phone,
           c.address,
+          c.joinedDate,
           c.notes,
+          COUPLE_STATUS_LABELS[st],
           ...(c.familyMembers ?? []).map((fm) => `${fm.name} ${fm.relationship}`),
         ]
           .filter(Boolean)
@@ -328,17 +439,67 @@ export function MembersView({
         return hay.includes(q);
       })
     );
-  }, [couples, search, statusFilter]);
+  }, [couples, search, statusFilter, participationByCouple]);
 
   const extrasSummaryCount = useMemo(() => {
     let count = 0;
     if (form.address.trim()) count++;
     if (form.weddingDate.trim()) count++;
-    if (form.joinedDate.trim()) count++;
     if (form.notes.trim()) count++;
     count += form.familyMembers.length;
     return count;
-  }, [form.address, form.weddingDate, form.joinedDate, form.notes, form.familyMembers.length]);
+  }, [form.address, form.weddingDate, form.notes, form.familyMembers.length]);
+
+  const handleOpenLinkPanelFor = (memberId?: string) => {
+    setLinkPanelOpen(true);
+    setLinkError('');
+    const candidates = unlinkedIndividuals;
+    if (memberId) {
+      setLinkPrimaryId(memberId);
+      const other = candidates.find((c) => c.id !== memberId);
+      setLinkSecondaryId(other?.id ?? '');
+    } else {
+      setLinkPrimaryId(candidates[0]?.id ?? '');
+      setLinkSecondaryId(candidates[1]?.id ?? '');
+    }
+    setLinkWeddingDate('');
+    setLinkJoinedDate('');
+    setLinkStatus('ativo');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSubmitLinkCouple = (e: FormEvent) => {
+    e.preventDefault();
+    if (!linkPrimaryId || !linkSecondaryId) {
+      setLinkError('Selecione os dois membros individuais que formarão o casal.');
+      return;
+    }
+    if (linkPrimaryId === linkSecondaryId) {
+      setLinkError('Escolha dois membros diferentes para vincular como casal.');
+      return;
+    }
+    const wedRaw = linkWeddingDate.trim();
+    const joinRaw = linkJoinedDate.trim();
+    if (wedRaw && !parseFlexibleBirthDate(wedRaw)) {
+      setLinkError('Data de casamento inválida (use DD/MM ou DD/MM/AAAA).');
+      return;
+    }
+    if (joinRaw && !parseFlexibleBirthDate(joinRaw)) {
+      setLinkError('Data de início no GP inválida (use DD/MM ou DD/MM/AAAA).');
+      return;
+    }
+    onLinkMembersAsCouple(linkPrimaryId, linkSecondaryId, {
+      weddingDate: wedRaw ? formatFullBirthDateBr(wedRaw) : undefined,
+      joinedDate: joinRaw ? formatFullBirthDateBr(joinRaw) : undefined,
+      groupStatus: linkStatus,
+    });
+    setLinkPanelOpen(false);
+    setLinkPrimaryId('');
+    setLinkSecondaryId('');
+    setLinkWeddingDate('');
+    setLinkJoinedDate('');
+    setLinkError('');
+  };
 
   const handleAddFamilyRow = () => {
     setShowExtras(true);
@@ -377,7 +538,7 @@ export function MembersView({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const s1Name = form.spouse1Name.trim();
-    const s2Name = form.spouse2Name.trim();
+    const s2Name = form.registrationMode === 'couple' ? form.spouse2Name.trim() : '';
 
     if (s1Name.length < 2) {
       setError('Informe o nome completo do 1º membro (esposo ou esposa).');
@@ -493,7 +654,8 @@ export function MembersView({
       familyMembers: cleanedFamily,
       notes: form.notes.trim() || undefined,
       sinceYear: existing?.sinceYear ?? 2027,
-      active: existing ? existing.active : true,
+      groupStatus: form.groupStatus,
+      active: form.groupStatus !== 'afastado',
     };
 
     onSaveCouple(payload, editingId);
@@ -540,6 +702,16 @@ export function MembersView({
     setError('');
   };
 
+  useEffect(() => {
+    if (!initialEditCoupleId) return;
+    const target = couples.find((c) => c.id === initialEditCoupleId);
+    if (target) {
+      handleStartEdit(target);
+    }
+    onClearInitialEditCoupleId?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEditCoupleId, couples]);
+
   return (
     <div className="mx-auto max-w-[1200px] space-y-5 px-4 pb-16 pt-2 sm:px-6">
       {/* Top Dashboard Summary */}
@@ -548,7 +720,9 @@ export function MembersView({
         testId="members-dashboard-summary"
         headerLeft={
           <span className="tabular-nums">
-            <strong className="font-semibold text-[#f5dc8e]">Resumo de Membros</strong>
+            <strong className="font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
+              Resumo de Membros
+            </strong>
             <span aria-hidden="true"> · </span>
             <span>
               Próximos códigos individuais: #{nextAutoCodes[0]} e #{nextAutoCodes[1]}
@@ -556,52 +730,73 @@ export function MembersView({
           </span>
         }
         headerRight={
-          <button
-            type="button"
-            onClick={() => {
-              if (isFormCollapsed) {
-                setIsFormCollapsed(false);
-                setTimeout(() => spouse1InputRef.current?.focus(), 80);
-              } else {
-                setIsFormCollapsed(true);
-              }
-            }}
-            className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs font-medium text-[#f5dc8e] transition-colors hover:border-[#d9b24c] hover:text-[#fff6dc] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#d9b24c]"
-          >
-            {isFormCollapsed ? (
-              <>
-                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Novo casal</span>
-              </>
-            ) : (
-              <>
-                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Recolher cadastro</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {unlinkedIndividuals.length >= 2 && (
+              <button
+                type="button"
+                data-testid="open-link-members-btn"
+                onClick={() =>
+                  linkPanelOpen ? setLinkPanelOpen(false) : handleOpenLinkPanelFor()
+                }
+                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#b88928] bg-[#fbf4e1] px-3 py-1.5 text-xs font-semibold text-[#7a540e] transition-colors hover:bg-[#f4e4bc] dark:border-[#d9b24c] dark:bg-[#1a1406] dark:text-[#f5dc8e] dark:hover:bg-[#2a200a]"
+              >
+                <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{linkPanelOpen ? 'Fechar vínculo' : 'Vincular membros em casal'}</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (isFormCollapsed) {
+                  setIsFormCollapsed(false);
+                  setTimeout(() => spouse1InputRef.current?.focus(), 80);
+                } else {
+                  setIsFormCollapsed(true);
+                }
+              }}
+              className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-white px-3 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#8f6f22] hover:bg-[#faf4e4] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#d9b24c] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c] dark:hover:bg-black dark:hover:text-[#fff6dc]"
+            >
+              {isFormCollapsed ? (
+                <>
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Novo cadastro</span>
+                </>
+              ) : (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Recolher cadastro</span>
+                </>
+              )}
+            </button>
+          </div>
         }
         items={[
           {
             id: 'active-couples',
             label: 'Casais ativos',
-            value: peopleCounts.activeCouplesCount,
+            value: peopleCounts.activeLinkedCouplesCount,
             suffix:
-              peopleCounts.couplesCount !== peopleCounts.activeCouplesCount
-                ? `/ ${peopleCounts.couplesCount}`
-                : undefined,
+              peopleCounts.individualMembersCount > 0
+                ? `+ ${peopleCounts.individualMembersCount} indiv.`
+                : peopleCounts.inactiveCouplesCount > 0
+                  ? `/ ${peopleCounts.couplesCount}`
+                  : undefined,
             subtext:
-              peopleCounts.couplesCount === peopleCounts.activeCouplesCount
-                ? 'Todos ativos na chamada'
-                : `${peopleCounts.couplesCount - peopleCounts.activeCouplesCount} inativo(s)`,
+              peopleCounts.inactiveCouplesCount === 0
+                ? 'Todos contabilizados nos indicadores'
+                : `${peopleCounts.inactiveCouplesCount} afastado(s)/inativo(s) fora dos ativos`,
             tone: 'gold',
             testId: 'members-metric-couples',
           },
           {
             id: 'total-people',
-            label: 'Total de pessoas',
-            value: peopleCounts.totalPeopleCount,
-            subtext: `${peopleCounts.spousesCount} cônjuges com código${
+            label: 'Membros cadastrados',
+            value: peopleCounts.activeMembersCount,
+            suffix:
+              peopleCounts.spousesCount !== peopleCounts.activeMembersCount
+                ? `/ ${peopleCounts.spousesCount}`
+                : undefined,
+            subtext: `${peopleCounts.activeMembersCount} ativos com código${
               peopleCounts.familyMembersCount > 0
                 ? ` · ${peopleCounts.familyMembersCount} familiares`
                 : ''
@@ -610,75 +805,414 @@ export function MembersView({
             testId: 'members-metric-people',
           },
           {
-            id: 'calendar-dates',
-            label: 'Datas no calendário',
-            value: selectedCalendarBirthdaysCount,
-            subtext: 'Aniversários e casamentos',
+            id: 'new-visitors',
+            label: 'Novos e visitantes',
+            value: statusCounts.novo + statusCounts.visitante,
+            subtext: `${statusCounts.novo} novo(s) · ${statusCounts.visitante} visitante(s)`,
             tone: 'emerald',
             testId: 'members-metric-dates',
           },
           {
-            id: 'with-phone',
-            label: 'Com WhatsApp',
-            value: couplesWithPhoneCount,
-            suffix: `/ ${peopleCounts.couplesCount}`,
-            subtext: 'Contatos prontos para avisos',
+            id: 'attention-inactive',
+            label: 'Atenção / Inativos',
+            value: statusCounts.atencao,
+            suffix: statusCounts.afastado > 0 ? `· ${statusCounts.afastado} inat.` : undefined,
+            subtext:
+              statusCounts.atencao > 0
+                ? 'Acompanhar frequência e acolhimento'
+                : 'Todos os ativos com boa assiduidade',
             tone: 'amber',
             testId: 'members-metric-phones',
           },
         ]}
         progress={{
-          label: 'Casais ativos no cadastro',
+          label: 'Registros ativos no grupo',
           valueText: `${peopleCounts.activeCouplesCount} de ${peopleCounts.couplesCount} (${activeCouplesPct}%)`,
           percent: activeCouplesPct,
         }}
       />
 
-      {/* Top Quick-Registration Bar (Individual Codes per Spouse) */}
+      {/* Central Única de Membros e Casais — Cross-tab Sync Banner */}
+      <div
+        data-testid="members-central-sync-banner"
+        className="flex flex-col gap-2.5 rounded-xl border border-[#e3d7be] bg-[#faf7f0] px-4 py-3 text-xs text-[#4f483b] sm:flex-row sm:items-center sm:justify-between dark:border-[#3b2f13] dark:bg-[#080704] dark:text-[#c8bfa8]"
+      >
+        <div className="flex items-start gap-2.5 sm:items-center">
+          <RefreshCw
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9c6b10] sm:mt-0 dark:text-[#d9b24c]"
+            aria-hidden="true"
+          />
+          <p className="leading-relaxed">
+            <strong className="font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
+              Gestão Integrada de Membros e Casais:
+            </strong>{' '}
+            cadastre membros individuais, vincule marido e esposa mantendo os códigos individuais e
+            atualize a situação — tudo reflete automaticamente no{' '}
+            <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+              Painel do Guia
+            </strong>
+            ,{' '}
+            <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+              Frequência
+            </strong>
+            ,{' '}
+            <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+              Calendário
+            </strong>{' '}
+            e{' '}
+            <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+              Aniversariantes
+            </strong>
+            .
+          </p>
+        </div>
+
+        {onNavigateTab && (
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {(
+              [
+                { view: 'guide', label: 'Painel do Guia' },
+                { view: 'analytics', label: 'Frequência' },
+                { view: 'grid', label: 'Calendário' },
+                { view: 'birthdays', label: 'Aniversariantes' },
+              ] as { view: ViewMode; label: string }[]
+            ).map((item) => (
+              <button
+                key={item.view}
+                type="button"
+                onClick={() => onNavigateTab(item.view)}
+                className="inline-flex items-center gap-1 rounded-md border border-[#d6c39a] bg-white px-2 py-1 text-[11px] font-medium text-[#6e4c0e] transition-colors hover:border-[#8f6f22] hover:bg-[#f4ebd4] dark:border-[#3b2f13] dark:bg-black dark:text-[#d9b24c] dark:hover:border-[#d9b24c] dark:hover:text-[#fff2c2]"
+              >
+                <span>{item.label}</span>
+                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Inline Panel: Link Two Existing Individual Members Into a Couple */}
+      {linkPanelOpen && (
+        <section
+          aria-labelledby="link-members-title"
+          data-testid="link-members-panel"
+          className="rounded-[14px] border border-[#b88928] bg-[#fbf6ea] p-4 sm:p-5 dark:border-[#d9b24c] dark:bg-[#0d0a04]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+            <div>
+              <h2
+                id="link-members-title"
+                className="flex items-center gap-2 font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]"
+              >
+                <Link2 className="h-4 w-4 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
+                <span>Vincular dois membros já cadastrados como casal</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-[#6f6655] dark:text-[#a69d88]">
+                Mantém os códigos, dados individuais e o histórico de frequência de ambos sem criar
+                cadastros duplicados.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLinkPanelOpen(false)}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#6f6655] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:text-[#f5dc8e]"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Fechar</span>
+            </button>
+          </div>
+
+          {unlinkedIndividuals.length < 2 ? (
+            <p className="text-xs text-[#6f6655] dark:text-[#c8bfa8]">
+              São necessários pelo menos dois membros individuais cadastrados para formar um vínculo
+              conjugal.
+            </p>
+          ) : (
+            <form onSubmit={handleSubmitLinkCouple} className="space-y-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="link-member-1"
+                    className="mb-1 block text-[11px] font-medium text-[#7a540e] dark:text-[#f5dc8e]"
+                  >
+                    1º Membro (Marido / Esposa)
+                  </label>
+                  <select
+                    id="link-member-1"
+                    value={linkPrimaryId}
+                    onChange={(e) => {
+                      setLinkPrimaryId(e.target.value);
+                      if (linkError) setLinkError('');
+                    }}
+                    className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0]"
+                  >
+                    <option value="">Selecionar 1º membro...</option>
+                    {unlinkedIndividuals.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        #{getCoupleSpouseCodes(m).spouse1Code || m.registrationCode} ·{' '}
+                        {m.spouse1?.name || m.names}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-4">
+                  <label
+                    htmlFor="link-member-2"
+                    className="mb-1 block text-[11px] font-medium text-[#7a540e] dark:text-[#f5dc8e]"
+                  >
+                    2º Membro (Cônjuge)
+                  </label>
+                  <select
+                    id="link-member-2"
+                    value={linkSecondaryId}
+                    onChange={(e) => {
+                      setLinkSecondaryId(e.target.value);
+                      if (linkError) setLinkError('');
+                    }}
+                    className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0]"
+                  >
+                    <option value="">Selecionar 2º membro...</option>
+                    {unlinkedIndividuals
+                      .filter((m) => m.id !== linkPrimaryId)
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          #{getCoupleSpouseCodes(m).spouse1Code || m.registrationCode} ·{' '}
+                          {m.spouse1?.name || m.names}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="link-joined-date"
+                    className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                  >
+                    Início no GP
+                  </label>
+                  <input
+                    id="link-joined-date"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="DD/MM/AAAA"
+                    value={linkJoinedDate}
+                    onChange={(e) =>
+                      setLinkJoinedDate(formatBirthDateByMode(e.target.value, 'full'))
+                    }
+                    className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0]"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label
+                    htmlFor="link-status"
+                    className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                  >
+                    Situação
+                  </label>
+                  <select
+                    id="link-status"
+                    value={linkStatus}
+                    onChange={(e) => setLinkStatus(e.target.value as CoupleGroupStatus)}
+                    className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2 text-xs text-[#1e1b14] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0]"
+                  >
+                    {(Object.keys(COUPLE_STATUS_LABELS) as CoupleGroupStatus[]).map((k) => (
+                      <option key={k} value={k}>
+                        {COUPLE_STATUS_LABELS[k]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                <div className="flex items-center gap-2">
+                  <label
+                    htmlFor="link-wedding-date"
+                    className="text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                  >
+                    Casamento (opcional):
+                  </label>
+                  <input
+                    id="link-wedding-date"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="DD/MM/AAAA"
+                    value={linkWeddingDate}
+                    onChange={(e) =>
+                      setLinkWeddingDate(formatBirthDateByMode(e.target.value, 'full'))
+                    }
+                    className="h-8 w-32 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  data-testid="confirm-link-members-btn"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#d9b24c] px-4 py-1.5 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+                >
+                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Confirmar vínculo de casal</span>
+                </button>
+              </div>
+
+              {linkError && (
+                <p role="alert" className="text-xs font-medium text-[#b45309] dark:text-[#ffc069]">
+                  {linkError}
+                </p>
+              )}
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* Top Quick-Registration Bar (Couple or Individual Member) */}
       {!isFormCollapsed && (
         <section
           aria-labelledby="member-form-title"
-          className={`rounded-[14px] border bg-black p-4 transition-colors sm:p-5 ${
-            editingId ? 'border-[#d9b24c]' : 'border-[#4a3a14]'
+          className={`rounded-[14px] border bg-white p-4 transition-colors sm:p-5 dark:bg-black ${
+            editingId
+              ? 'border-[#b88928] dark:border-[#d9b24c]'
+              : 'border-[#e3d7be] dark:border-[#4a3a14]'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h2
                 id="member-form-title"
-                className="font-serif-display text-xl font-bold text-[#f5dc8e]"
+                className="font-serif-display text-xl font-bold text-[#7a540e] dark:text-[#f5dc8e]"
               >
-                {editingId ? 'Editando casal' : 'Cadastro rápido de casal'}
-              </h2>
-              <span className="text-xs text-[#a69d88]">
                 {editingId
-                  ? `Atualizando ficha de ${buildCoupleDisplayName(form.spouse1Name, form.spouse2Name) || 'casal'}`
-                  : 'Código numérico individual para cada cônjuge · familiares sem código'}
-              </span>
+                  ? form.registrationMode === 'couple'
+                    ? 'Editando casal'
+                    : 'Editando membro individual'
+                  : 'Cadastro de membro / casal'}
+              </h2>
+
+              <div
+                role="group"
+                aria-label="Tipo de vínculo do cadastro"
+                className="inline-flex items-center rounded-lg border border-[#d6c39a] bg-[#faf7f0] p-0.5 dark:border-[#3a2d10] dark:bg-black"
+              >
+                <button
+                  type="button"
+                  data-testid="form-mode-couple"
+                  aria-pressed={form.registrationMode === 'couple'}
+                  onClick={() =>
+                    setForm((prev) => ({ ...prev, registrationMode: 'couple' }))
+                  }
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    form.registrationMode === 'couple'
+                      ? 'bg-[#d9b24c] text-black'
+                      : 'text-[#5c5342] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:text-[#f5efe0]'
+                  }`}
+                >
+                  <Users className="h-3 w-3" aria-hidden="true" />
+                  <span>Casal vinculado</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="form-mode-individual"
+                  aria-pressed={form.registrationMode === 'individual'}
+                  onClick={() =>
+                    setForm((prev) => ({
+                      ...prev,
+                      registrationMode: 'individual',
+                      spouse2Name: '',
+                      spouse2BirthDate: '',
+                      spouse2Phone: '',
+                    }))
+                  }
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    form.registrationMode === 'individual'
+                      ? 'bg-[#d9b24c] text-black'
+                      : 'text-[#5c5342] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:text-[#f5efe0]'
+                  }`}
+                >
+                  <User className="h-3 w-3" aria-hidden="true" />
+                  <span>Membro individual</span>
+                </button>
+              </div>
             </div>
 
-            {editingId && (
-              <button
-                type="button"
-                onClick={handleCancelEdit}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#c8bfa8] transition-colors hover:text-[#f5dc8e]"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Cancelar edição</span>
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="member-joined-date"
+                  className="text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                >
+                  Início no GP:
+                </label>
+                <input
+                  id="member-joined-date"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  placeholder="DD/MM/AAAA"
+                  value={form.joinedDate}
+                  onChange={(e) => {
+                    setForm({
+                      ...form,
+                      joinedDate: formatBirthDateByMode(e.target.value, 'full'),
+                    });
+                    if (error) setError('');
+                  }}
+                  className="h-8 w-28 rounded-lg border border-[#d6c39a] bg-white px-2 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="member-group-status"
+                  className="text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                >
+                  Situação:
+                </label>
+                <select
+                  id="member-group-status"
+                  value={form.groupStatus}
+                  onChange={(e) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      groupStatus: e.target.value as CoupleGroupStatus,
+                    }))
+                  }
+                  className="h-8 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs font-medium text-[#1e1b14] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                >
+                  {(Object.keys(COUPLE_STATUS_LABELS) as CoupleGroupStatus[]).map((statusKey) => (
+                    <option key={statusKey} value={statusKey}>
+                      {COUPLE_STATUS_LABELS[statusKey]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#6f6655] transition-colors hover:text-[#7a540e] dark:text-[#c8bfa8] dark:hover:text-[#f5dc8e]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Cancelar edição</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="space-y-3">
             {/* Compact Stacked-Linked Spouse Inputs (1º Membro + 2º Membro) */}
-            <div className="divide-y divide-[#241c0b] rounded-xl border border-[#2f2510] bg-[#040404]">
+            <div className="divide-y divide-[#ece3cf] rounded-xl border border-[#e3d7be] bg-[#faf7f0] dark:divide-[#241c0b] dark:border-[#2f2510] dark:bg-[#040404]">
               {/* Spouse 1 Row */}
               <div className="p-3">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
                   <div className="sm:col-span-2">
                     <label
                       htmlFor="member-spouse1-code"
-                      className="mb-1 block text-[11px] font-medium text-[#d9b24c]"
+                      className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
                     >
                       Cód. 1º Membro
                     </label>
@@ -698,14 +1232,14 @@ export function MembersView({
                       placeholder={nextAutoCodes[0]}
                       aria-label="Código numérico individual do 1º membro"
                       title="Código numérico individual do 1º membro (ex.: 001)"
-                      className="h-9 w-full rounded-lg border border-[#5a4518] bg-black px-2.5 text-center font-mono text-xs font-bold tracking-wider text-[#f5dc8e] tabular-nums placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                      className="h-9 w-full rounded-lg border border-[#caa655] bg-white px-2.5 text-center font-mono text-xs font-bold tracking-wider text-[#7a540e] tabular-nums placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#5a4518] dark:bg-black dark:text-[#f5dc8e] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                     />
                   </div>
 
                   <div className="sm:col-span-4">
                     <label
                       htmlFor="member-spouse1-name"
-                      className="mb-1 block text-[11px] font-medium text-[#d9b24c]"
+                      className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
                     >
                       1º Membro — Esposo(a) *
                     </label>
@@ -719,14 +1253,14 @@ export function MembersView({
                         if (error) setError('');
                       }}
                       placeholder="Ex: Adenilson de Lima"
-                      className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-3 text-sm text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                      className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-sm text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                     />
                   </div>
 
                   <div className="sm:col-span-3">
                     <label
                       htmlFor="member-spouse1-birth"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
+                      className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
                     >
                       Nascimento
                     </label>
@@ -745,7 +1279,7 @@ export function MembersView({
                           });
                           if (error) setError('');
                         }}
-                        className="h-9 w-full min-w-0 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] tabular-nums focus:border-[#d9b24c] focus:outline-none"
+                        className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                       />
                       <CalendarToggleIcon
                         label="Exibir aniversário do 1º membro no calendário"
@@ -758,7 +1292,7 @@ export function MembersView({
                   <div className="sm:col-span-3">
                     <label
                       htmlFor="member-spouse1-phone"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
+                      className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
                     >
                       WhatsApp
                     </label>
@@ -768,133 +1302,135 @@ export function MembersView({
                       value={form.spouse1Phone}
                       onChange={(e) => setForm({ ...form, spouse1Phone: e.target.value })}
                       placeholder="(00) 90000-0000"
-                      className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] tabular-nums focus:border-[#d9b24c] focus:outline-none"
+                      className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                     />
                   </div>
                 </div>
                 {spouse1CodeCheck.duplicateCoupleName && (
-                  <p className="mt-1.5 text-[11px] text-[#ffc069]">
+                  <p className="mt-1.5 text-[11px] text-[#b45309] dark:text-[#ffc069]">
                     Código {spouse1CodeCheck.formatted} já está em uso por{' '}
                     {spouse1CodeCheck.duplicateCoupleName}.
                   </p>
                 )}
               </div>
 
-              {/* Spouse 2 Row */}
-              <div className="p-3">
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-                  <div className="sm:col-span-2">
-                    <label
-                      htmlFor="member-spouse2-code"
-                      className="mb-1 block text-[11px] font-medium text-[#d9b24c]"
-                    >
-                      Cód. 2º Membro
-                    </label>
-                    <input
-                      id="member-spouse2-code"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      maxLength={REGISTRATION_CODE_MAX_DIGITS}
-                      value={form.spouse2Code}
-                      onChange={(e) => {
-                        const digits = sanitizeNumericCodeInput(e.target.value);
-                        setSpouse2CodeEdited(true);
-                        setForm((prev) => ({ ...prev, spouse2Code: digits }));
-                        if (error) setError('');
-                      }}
-                      placeholder={nextAutoCodes[1]}
-                      aria-label="Código numérico individual do 2º membro"
-                      title="Código numérico individual do 2º membro (ex.: 002)"
-                      className="h-9 w-full rounded-lg border border-[#5a4518] bg-black px-2.5 text-center font-mono text-xs font-bold tracking-wider text-[#f5dc8e] tabular-nums placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-4">
-                    <label
-                      htmlFor="member-spouse2-name"
-                      className="mb-1 block text-[11px] font-medium text-[#d9b24c]"
-                    >
-                      2º Membro — Cônjuge (vinculado)
-                    </label>
-                    <input
-                      id="member-spouse2-name"
-                      type="text"
-                      value={form.spouse2Name}
-                      onChange={(e) => setForm({ ...form, spouse2Name: e.target.value })}
-                      placeholder="Ex: Nauara Sousa"
-                      className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-3 text-sm text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label
-                      htmlFor="member-spouse2-birth"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
-                    >
-                      Nascimento
-                    </label>
-                    <div className="flex items-center gap-1.5">
+              {/* Spouse 2 Row (shown in Couple mode) */}
+              {form.registrationMode === 'couple' && (
+                <div className="p-3">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                    <div className="sm:col-span-2">
+                      <label
+                        htmlFor="member-spouse2-code"
+                        className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
+                      >
+                        Cód. 2º Membro
+                      </label>
                       <input
-                        id="member-spouse2-birth"
+                        id="member-spouse2-code"
                         type="text"
                         inputMode="numeric"
-                        maxLength={10}
-                        placeholder="DD/MM/AAAA"
-                        value={form.spouse2BirthDate}
+                        pattern="[0-9]*"
+                        maxLength={REGISTRATION_CODE_MAX_DIGITS}
+                        value={form.spouse2Code}
                         onChange={(e) => {
-                          setForm({
-                            ...form,
-                            spouse2BirthDate: formatBirthDateByMode(e.target.value, 'full'),
-                          });
+                          const digits = sanitizeNumericCodeInput(e.target.value);
+                          setSpouse2CodeEdited(true);
+                          setForm((prev) => ({ ...prev, spouse2Code: digits }));
                           if (error) setError('');
                         }}
-                        className="h-9 w-full min-w-0 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] tabular-nums focus:border-[#d9b24c] focus:outline-none"
+                        placeholder={nextAutoCodes[1]}
+                        aria-label="Código numérico individual do 2º membro"
+                        title="Código numérico individual do 2º membro (ex.: 002)"
+                        className="h-9 w-full rounded-lg border border-[#caa655] bg-white px-2.5 text-center font-mono text-xs font-bold tracking-wider text-[#7a540e] tabular-nums placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#5a4518] dark:bg-black dark:text-[#f5dc8e] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                       />
-                      <CalendarToggleIcon
-                        label="Exibir aniversário do 2º membro no calendário"
-                        value={form.spouse2ShowBirthday}
-                        onChange={(val) => setForm({ ...form, spouse2ShowBirthday: val })}
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label
+                        htmlFor="member-spouse2-name"
+                        className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
+                      >
+                        2º Membro — Cônjuge (vinculado)
+                      </label>
+                      <input
+                        id="member-spouse2-name"
+                        type="text"
+                        value={form.spouse2Name}
+                        onChange={(e) => setForm({ ...form, spouse2Name: e.target.value })}
+                        placeholder="Ex: Nauara Sousa"
+                        className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-sm text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <label
+                        htmlFor="member-spouse2-birth"
+                        className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                      >
+                        Nascimento
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id="member-spouse2-birth"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={10}
+                          placeholder="DD/MM/AAAA"
+                          value={form.spouse2BirthDate}
+                          onChange={(e) => {
+                            setForm({
+                              ...form,
+                              spouse2BirthDate: formatBirthDateByMode(e.target.value, 'full'),
+                            });
+                            if (error) setError('');
+                          }}
+                          className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                        />
+                        <CalendarToggleIcon
+                          label="Exibir aniversário do 2º membro no calendário"
+                          value={form.spouse2ShowBirthday}
+                          onChange={(val) => setForm({ ...form, spouse2ShowBirthday: val })}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <label
+                        htmlFor="member-spouse2-phone"
+                        className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                      >
+                        WhatsApp
+                      </label>
+                      <input
+                        id="member-spouse2-phone"
+                        type="tel"
+                        value={form.spouse2Phone}
+                        onChange={(e) => setForm({ ...form, spouse2Phone: e.target.value })}
+                        placeholder="(00) 90000-0000"
+                        className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                       />
                     </div>
                   </div>
-
-                  <div className="sm:col-span-3">
-                    <label
-                      htmlFor="member-spouse2-phone"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
-                    >
-                      WhatsApp
-                    </label>
-                    <input
-                      id="member-spouse2-phone"
-                      type="tel"
-                      value={form.spouse2Phone}
-                      onChange={(e) => setForm({ ...form, spouse2Phone: e.target.value })}
-                      placeholder="(00) 90000-0000"
-                      className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] tabular-nums focus:border-[#d9b24c] focus:outline-none"
-                    />
-                  </div>
+                  {spouse2CodeCheck?.duplicateCoupleName && (
+                    <p className="mt-1.5 text-[11px] text-[#b45309] dark:text-[#ffc069]">
+                      Código {spouse2CodeCheck.formatted} já está em uso por{' '}
+                      {spouse2CodeCheck.duplicateCoupleName}.
+                    </p>
+                  )}
                 </div>
-                {spouse2CodeCheck?.duplicateCoupleName && (
-                  <p className="mt-1.5 text-[11px] text-[#ffc069]">
-                    Código {spouse2CodeCheck.formatted} já está em uso por{' '}
-                    {spouse2CodeCheck.duplicateCoupleName}.
-                  </p>
-                )}
-              </div>
+              )}
             </div>
 
-            {/* Expandable Extra Details (Address, Wedding, Joined Date, Notes, Children/Family — NO codes for family) */}
+            {/* Expandable Extra Details (Address, Wedding, Notes, Children/Family — NO codes for family) */}
             {showExtras && (
-              <div className="space-y-3 border-t border-[#2c220d] pt-3">
+              <div className="space-y-3 border-t border-[#ece3cf] pt-3 dark:border-[#2c220d]">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-5">
                     <label
                       htmlFor="member-address"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
+                      className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
                     >
-                      Endereço do casal
+                      Endereço do lar
                     </label>
                     <input
                       id="member-address"
@@ -902,14 +1438,14 @@ export function MembersView({
                       value={form.address}
                       onChange={(e) => setForm({ ...form, address: e.target.value })}
                       placeholder="Rua, número, bairro"
-                      className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-3 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                      className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                     />
                   </div>
 
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-4">
                     <label
                       htmlFor="member-wedding-date"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
+                      className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
                     >
                       Casamento
                     </label>
@@ -928,7 +1464,7 @@ export function MembersView({
                           });
                           if (error) setError('');
                         }}
-                        className="h-9 w-full min-w-0 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] tabular-nums focus:border-[#d9b24c] focus:outline-none"
+                        className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                       />
                       <CalendarToggleIcon
                         label="Exibir aniversário de casamento no calendário"
@@ -938,35 +1474,10 @@ export function MembersView({
                     </div>
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label
-                      htmlFor="member-joined-date"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
-                    >
-                      Entrada no GP
-                    </label>
-                    <input
-                      id="member-joined-date"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={10}
-                      placeholder="DD/MM/AAAA"
-                      value={form.joinedDate}
-                      onChange={(e) => {
-                        setForm({
-                          ...form,
-                          joinedDate: formatBirthDateByMode(e.target.value, 'full'),
-                        });
-                        if (error) setError('');
-                      }}
-                      className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] tabular-nums focus:border-[#d9b24c] focus:outline-none"
-                    />
-                  </div>
-
                   <div className="sm:col-span-3">
                     <label
                       htmlFor="member-notes"
-                      className="mb-1 block text-[11px] font-medium text-[#c8bfa8]"
+                      className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
                     >
                       Observações
                     </label>
@@ -976,7 +1487,7 @@ export function MembersView({
                       value={form.notes}
                       onChange={(e) => setForm({ ...form, notes: e.target.value })}
                       placeholder="Restrições, preferências..."
-                      className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                      className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                     />
                   </div>
                 </div>
@@ -985,15 +1496,17 @@ export function MembersView({
                 <div className="space-y-2 pt-1">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[11px]">
-                      <span className="font-medium text-[#d9b24c]">
+                      <span className="font-medium text-[#8a6010] dark:text-[#d9b24c]">
                         Filhos e familiares ({form.familyMembers.length})
                       </span>
-                      <span className="text-[#8a816e]">· Não precisam de código</span>
+                      <span className="text-[#7c725e] dark:text-[#8a816e]">
+                        · Não precisam de código
+                      </span>
                     </div>
                     <button
                       type="button"
                       onClick={handleAddFamilyRow}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#4a3a14] px-2.5 py-1 text-[11px] font-medium text-[#f5dc8e] transition-colors hover:border-[#d9b24c] hover:text-[#fff6dc]"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#d6c39a] px-2.5 py-1 text-[11px] font-medium text-[#7a540e] transition-colors hover:border-[#8f6f22] hover:bg-[#faf4e4] dark:border-[#4a3a14] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c] dark:hover:bg-transparent dark:hover:text-[#fff6dc]"
                     >
                       <Plus className="h-3 w-3" aria-hidden="true" />
                       <span>Adicionar familiar</span>
@@ -1016,7 +1529,7 @@ export function MembersView({
                                 handleUpdateFamilyRow(fm.id, { name: e.target.value })
                               }
                               placeholder="Nome do filho/familiar"
-                              className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-3 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                              className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                             />
                           </div>
                           <div className="sm:col-span-3">
@@ -1026,7 +1539,7 @@ export function MembersView({
                               onChange={(e) =>
                                 handleUpdateFamilyRow(fm.id, { relationship: e.target.value })
                               }
-                              className="h-9 w-full rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
+                              className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
                             >
                               {RELATIONSHIP_OPTIONS.map((rel) => (
                                 <option key={rel} value={rel}>
@@ -1048,7 +1561,7 @@ export function MembersView({
                                   birthDate: formatBirthDateByMode(e.target.value, 'full'),
                                 })
                               }
-                              className="h-9 w-full min-w-0 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] tabular-nums focus:border-[#d9b24c] focus:outline-none"
+                              className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                             />
                             <CalendarToggleIcon
                               label={`Exibir aniversário do familiar ${idx + 1} no calendário`}
@@ -1061,7 +1574,7 @@ export function MembersView({
                               type="button"
                               onClick={() => handleRemoveFamilyRow(fm.id)}
                               aria-label={`Remover familiar ${fm.name || idx + 1}`}
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#2f2510] text-[#a69d88] transition-colors hover:border-[#ff9a1f]/60 hover:text-[#ffc069]"
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#e3d7be] text-[#7c725e] transition-colors hover:border-[#d97706] hover:text-[#b45309] dark:border-[#2f2510] dark:text-[#a69d88] dark:hover:border-[#ff9a1f]/60 dark:hover:text-[#ffc069]"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </button>
@@ -1075,19 +1588,19 @@ export function MembersView({
             )}
 
             {error && (
-              <p role="alert" className="text-xs font-medium text-[#ffc069]">
+              <p role="alert" className="text-xs font-medium text-[#b45309] dark:text-[#ffc069]">
                 {error}
               </p>
             )}
 
             {/* Form Footer Actions */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#2c220d] pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[#ece3cf] pt-3 dark:border-[#2c220d]">
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   aria-expanded={showExtras}
                   onClick={() => setShowExtras((prev) => !prev)}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 py-1.5 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#8f6f22] hover:text-[#f5dc8e]"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-white px-3 py-1.5 text-xs font-medium text-[#5c5342] transition-colors hover:border-[#8f6f22] hover:text-[#7a540e] dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#8f6f22] dark:hover:text-[#f5dc8e]"
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
@@ -1096,14 +1609,20 @@ export function MembersView({
                       : 'Mais dados (endereço, casamento, filhos)'}
                   </span>
                   {extrasSummaryCount > 0 && (
-                    <span className="text-[#d9b24c] tabular-nums">({extrasSummaryCount})</span>
+                    <span className="text-[#8a6010] tabular-nums dark:text-[#d9b24c]">
+                      ({extrasSummaryCount})
+                    </span>
                   )}
                 </button>
 
-                <span className="hidden text-[11px] text-[#8a816e] md:inline">
-                  Datas aceitam <strong className="font-medium text-[#c8bfa8]">DD/MM</strong> ou{' '}
-                  <strong className="font-medium text-[#c8bfa8]">DD/MM/AAAA</strong> · Ícone de
-                  calendário define exibição
+                <span className="hidden text-[11px] text-[#7c725e] md:inline dark:text-[#8a816e]">
+                  Datas aceitam{' '}
+                  <strong className="font-medium text-[#4f483b] dark:text-[#c8bfa8]">DD/MM</strong>{' '}
+                  ou{' '}
+                  <strong className="font-medium text-[#4f483b] dark:text-[#c8bfa8]">
+                    DD/MM/AAAA
+                  </strong>{' '}
+                  · Ícone de calendário define exibição
                 </span>
               </div>
 
@@ -1112,7 +1631,7 @@ export function MembersView({
                   <button
                     type="button"
                     onClick={handleCancelEdit}
-                    className="inline-flex min-h-[38px] items-center justify-center whitespace-nowrap rounded-lg border border-[#4a3a14] px-3.5 py-2 text-xs font-medium text-[#c8bfa8] transition-colors hover:text-[#f5efe0]"
+                    className="inline-flex min-h-[38px] items-center justify-center whitespace-nowrap rounded-lg border border-[#d6c39a] px-3.5 py-2 text-xs font-medium text-[#5c5342] transition-colors hover:text-[#1e1b14] dark:border-[#4a3a14] dark:text-[#c8bfa8] dark:hover:text-[#f5efe0]"
                   >
                     Cancelar
                   </button>
@@ -1129,7 +1648,11 @@ export function MembersView({
                   ) : (
                     <>
                       <UserPlus className="h-4 w-4" aria-hidden="true" />
-                      <span>Adicionar casal</span>
+                      <span>
+                        {form.registrationMode === 'couple'
+                          ? 'Adicionar casal'
+                          : 'Adicionar membro'}
+                      </span>
                     </>
                   )}
                 </button>
@@ -1142,57 +1665,31 @@ export function MembersView({
       {/* Full-Width Linked Couple Directory (Individually Coded Spouses Stacked & Linked) */}
       <section
         aria-labelledby="member-directory-title"
-        className="overflow-hidden rounded-[14px] border border-[#4a3a14] bg-black"
+        className="overflow-hidden rounded-[14px] border border-[#e3d7be] bg-white dark:border-[#4a3a14] dark:bg-black"
       >
         {/* Directory Toolbar */}
-        <div className="flex flex-col gap-3 border-b border-[#382b12] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2
-              id="member-directory-title"
-              className="font-serif-display text-xl font-bold text-[#f5dc8e]"
-            >
-              Relação de casais
-            </h2>
-
-            <div
-              role="group"
-              aria-label="Filtrar casais por situação"
-              className="inline-flex items-center rounded-lg border border-[#3a2d10] bg-black p-0.5"
-            >
-              {(
-                [
-                  { id: 'all', label: 'Todos' },
-                  { id: 'active', label: 'Ativos' },
-                  { id: 'inactive', label: 'Inativos' },
-                ] as { id: StatusFilter; label: string }[]
-              ).map((tab) => {
-                const active = statusFilter === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setStatusFilter(tab.id)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
-                      active
-                        ? 'bg-[#d9b24c] text-black'
-                        : 'text-[#c8bfa8] hover:text-[#f5efe0]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
+        <div className="flex flex-col gap-3 border-b border-[#ece3cf] px-4 py-3.5 sm:px-5 dark:border-[#382b12]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-baseline gap-2.5">
+              <h2
+                id="member-directory-title"
+                className="font-serif-display text-xl font-bold text-[#7a540e] dark:text-[#f5dc8e]"
+              >
+                Relação de membros e casais
+              </h2>
+              <span className="text-xs text-[#6f6655] tabular-nums dark:text-[#a69d88]">
+                {filteredCouples.length}{' '}
+                {filteredCouples.length === 1 ? 'registro exibido' : 'registros exibidos'}
+              </span>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 sm:flex-nowrap">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
             <div className="relative flex-1 sm:w-64 sm:flex-none">
               <label htmlFor="members-search" className="sr-only">
                 Buscar código, membro, familiar, telefone ou endereço
               </label>
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a69d88]"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7c725e] dark:text-[#a69d88]"
                 aria-hidden="true"
               />
               <input
@@ -1201,7 +1698,7 @@ export function MembersView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar código, nome, filho ou WhatsApp..."
-                className="h-9 w-full rounded-lg border border-[#3f3112] bg-black py-1.5 pl-8 pr-3 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white py-1.5 pl-8 pr-3 text-xs text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
               />
             </div>
             {filteredCouples.length > 0 && (
@@ -1236,6 +1733,8 @@ export function MembersView({
                     const fam = (c.familyMembers ?? [])
                       .map((f) => `${f.name} (${f.relationship})`)
                       .join(', ');
+                    const resolvedStatus: CoupleGroupStatus =
+                      c.groupStatus ?? (c.active ? 'ativo' : 'afastado');
                     return [
                       s1Code,
                       s1Name,
@@ -1247,7 +1746,7 @@ export function MembersView({
                       c.spouse2?.phone ?? '',
                       c.weddingDate ? formatFullBirthDateBr(c.weddingDate) : '',
                       c.address ?? '',
-                      c.active ? 'Ativo' : 'Inativo',
+                      COUPLE_STATUS_LABELS[resolvedStatus],
                       fam,
                     ]
                       .map(escapeCsv)
@@ -1264,15 +1763,71 @@ export function MembersView({
                   document.body.removeChild(a);
                   URL.revokeObjectURL(url);
                 }}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3f3112] bg-black px-3 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-white px-3 text-xs font-medium text-[#5c5342] transition-colors hover:border-[#8f6f22] hover:text-[#7a540e] dark:border-[#3f3112] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
               >
-                <Download className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+                <Download
+                  className="h-3.5 w-3.5 text-[#8a6010] dark:text-[#d9b24c]"
+                  aria-hidden="true"
+                />
                 <span>Exportar CSV</span>
               </button>
             )}
-            <span className="hidden whitespace-nowrap text-xs text-[#a69d88] tabular-nums md:inline">
-              {filteredCouples.length} {filteredCouples.length === 1 ? 'casal' : 'casais'}
+            <span className="sr-only">
+              {filteredCouples.length} registros
             </span>
+          </div>
+          </div>
+
+          {/* Unified Status & Link Filters (Migrated from Gestão dos Casais) */}
+          <div
+            role="group"
+            aria-label="Filtrar membros e casais por situação"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(
+              [
+                { id: 'all', label: 'Todos', count: statusCounts.all },
+                { id: 'ativo', label: 'Ativos', count: statusCounts.ativo },
+                { id: 'novo', label: 'Novos', count: statusCounts.novo },
+                { id: 'visitante', label: 'Visitantes', count: statusCounts.visitante },
+                { id: 'atencao', label: 'Em atenção', count: statusCounts.atencao },
+                ...(statusCounts.individual > 0
+                  ? [
+                      {
+                        id: 'individual' as MemberListFilter,
+                        label: 'Individuais',
+                        count: statusCounts.individual,
+                      },
+                    ]
+                  : []),
+                { id: 'afastado', label: 'Inativos / Afastados', count: statusCounts.afastado },
+              ] as { id: MemberListFilter; label: string; count: number }[]
+            ).map((tab) => {
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`members-filter-${tab.id}`}
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                    active
+                      ? 'border-[#b88928] bg-[#d9b24c] text-black'
+                      : 'border-[#dfd2b5] bg-[#faf7f0] text-[#5c5342] hover:border-[#8f6f22] hover:text-[#1e1b14] dark:border-[#3a2d10] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5efe0]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`tabular-nums text-[11px] ${
+                      active ? 'text-black/80' : 'text-[#8c7b5c] dark:text-[#8a816e]'
+                    }`}
+                  >
+                    ({tab.count})
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -1280,14 +1835,14 @@ export function MembersView({
         {filteredCouples.length > 0 && (
           <div
             aria-hidden="true"
-            className="hidden grid-cols-12 items-center gap-3 border-b border-[#2c220d] bg-[#050505] px-5 py-2 text-[11px] font-medium text-[#a69d88] lg:grid"
+            className="hidden grid-cols-12 items-center gap-3 border-b border-[#ece3cf] bg-[#faf7f0] px-5 py-2 text-[11px] font-medium text-[#6f6655] lg:grid dark:border-[#2c220d] dark:bg-[#050505] dark:text-[#a69d88]"
           >
-            <div className="grid grid-cols-9 items-center gap-3 lg:col-span-9">
-              <div className="col-span-5">Cód. · Membros do casal</div>
+            <div className="grid grid-cols-9 items-center gap-3 lg:col-span-8">
+              <div className="col-span-5">Cód. · Membros e vínculo</div>
               <div className="col-span-2">Nascimento</div>
               <div className="col-span-2">WhatsApp</div>
             </div>
-            <div className="lg:col-span-1">Frequência</div>
+            <div className="lg:col-span-2">Situação · Freq.</div>
             <div className="text-right lg:col-span-2">Ações</div>
           </div>
         )}
@@ -1296,26 +1851,35 @@ export function MembersView({
         {filteredCouples.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <Users className="mx-auto h-7 w-7 text-[#8f6f22]" aria-hidden="true" />
-            <p className="mt-2 text-sm font-medium text-[#f5efe0]">Nenhum casal encontrado.</p>
-            <p className="mt-1 text-xs text-[#a69d88]">
+            <p className="mt-2 text-sm font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+              Nenhum casal encontrado.
+            </p>
+            <p className="mt-1 text-xs text-[#6f6655] dark:text-[#a69d88]">
               {search || statusFilter !== 'all'
                 ? 'Tente limpar a busca ou mudar o filtro de situação.'
                 : 'Use o cadastro acima para adicionar o primeiro casal do grupo.'}
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-[#2c220d]" data-testid="members-couple-list">
+          <ul
+            className="divide-y divide-[#ece3cf] dark:divide-[#2c220d]"
+            data-testid="members-couple-list"
+          >
             {filteredCouples.map((couple, idx) => {
-              const insight = insightsByCouple.get(couple.id);
+              const part = participationByCouple.get(couple.id);
               const isEditingThis = editingId === couple.id;
               const isExpanded = expandedCoupleId === couple.id;
+              const isLinked = isCoupleRecordLinked(couple);
+              const effectiveActive = isCoupleEffectivelyActive(couple);
 
               const fallbackNames = splitCoupleSpouseNames(couple.names);
               const { spouse1Code: rawS1Code, spouse2Code: rawS2Code } =
                 getCoupleSpouseCodes(couple);
 
-              const spouse1Name = couple.spouse1?.name?.trim() || fallbackNames.spouse1Name || couple.names;
-              const spouse2Name = couple.spouse2?.name?.trim() || (!couple.spouse1 ? fallbackNames.spouse2Name : '');
+              const spouse1Name =
+                couple.spouse1?.name?.trim() || fallbackNames.spouse1Name || couple.names;
+              const spouse2Name =
+                couple.spouse2?.name?.trim() || (!couple.spouse1 ? fallbackNames.spouse2Name : '');
 
               const spouse1Code = getDisplayRegistrationCode(rawS1Code, idx * 2 + 1);
               const spouse2Code = spouse2Name
@@ -1332,18 +1896,15 @@ export function MembersView({
               const spouse1Phone = couple.spouse1?.phone || couple.phone || '';
               const spouse2Phone = couple.spouse2?.phone || '';
 
+              const resolvedGroupStatus = getCoupleEffectiveStatus(couple);
+
               const familyCount = couple.familyMembers?.length ?? 0;
-              const hasExtraDetails = Boolean(
-                couple.address ||
-                  couple.weddingDate ||
-                  couple.joinedDate ||
-                  couple.notes ||
-                  familyCount > 0 ||
-                  spouse1Birth ||
-                  spouse2Birth
-              );
 
               const coupleMetaParts: string[] = [];
+              coupleMetaParts.push(isLinked ? 'Casal vinculado' : 'Membro individual');
+              if (couple.joinedDate) {
+                coupleMetaParts.push(`No GP desde ${formatFullBirthDateBr(couple.joinedDate)}`);
+              }
               if (couple.weddingDate) {
                 coupleMetaParts.push(`Casamento ${formatFullBirthDateBr(couple.weddingDate)}`);
               }
@@ -1383,22 +1944,21 @@ export function MembersView({
                   data-testid={`couple-row-${spouse1Code}`}
                   className={`transition-colors ${
                     isEditingThis
-                      ? 'bg-[#0e0b04]'
-                      : couple.active
-                        ? 'hover:bg-[#070707]'
-                        : 'opacity-65 hover:bg-[#070707]'
+                      ? 'bg-[#fbf4e1] dark:bg-[#0e0b04]'
+                      : effectiveActive
+                        ? 'hover:bg-[#faf7f0] dark:hover:bg-[#070707]'
+                        : 'opacity-70 hover:bg-[#faf7f0] dark:opacity-65 dark:hover:bg-[#070707]'
                   }`}
                 >
-                  {/* Linked Couple Block */}
+                  {/* Linked Couple / Member Block */}
                   <div className="grid grid-cols-1 items-center gap-3 px-4 py-3 sm:px-5 lg:grid-cols-12">
                     {/* Cols 1-3: Vertically Stacked Linked Spouses with Individual Code, Name, Birthday, WhatsApp */}
-                    <div className="lg:col-span-9">
+                    <div className="lg:col-span-8">
                       <div className="relative">
-                        {/* Subtle gold architectural vertical link rail connecting Spouse 1 <-> Spouse 2 */}
                         {memberLines.length === 2 && (
                           <span
                             aria-hidden="true"
-                            className="pointer-events-none absolute left-[24px] top-[34px] bottom-[34px] hidden w-px bg-[#6e551c] sm:block"
+                            className="pointer-events-none absolute left-[24px] top-[34px] bottom-[34px] hidden w-px bg-[#d6be86] sm:block dark:bg-[#6e551c]"
                           />
                         )}
 
@@ -1409,7 +1969,7 @@ export function MembersView({
                               data-testid={`member-line-${member.code}`}
                               className={`grid grid-cols-1 items-center gap-y-1.5 gap-x-3 lg:grid-cols-9 ${
                                 mIdx === 1
-                                  ? 'border-t border-[#1e170a] pt-2 lg:border-t-[#1c1609]'
+                                  ? 'border-t border-[#efe7d6] pt-2 dark:border-t-[#1c1609]'
                                   : ''
                               }`}
                             >
@@ -1423,13 +1983,13 @@ export function MembersView({
                                     )
                                   }
                                   aria-expanded={isExpanded}
-                                  aria-label={`Código ${member.code} — ${member.name} (${isExpanded ? 'ocultar' : 'ver'} detalhes do casal)`}
+                                  aria-label={`Código ${member.code} — ${member.name} (${isExpanded ? 'ocultar' : 'ver'} ficha)`}
                                   className={`relative z-10 flex h-8 min-w-[48px] shrink-0 items-center justify-center rounded-lg border px-2 font-mono text-xs font-bold tracking-wider tabular-nums transition-colors ${
                                     isEditingThis
-                                      ? 'border-[#d9b24c] bg-[#1a1406] text-[#f5dc8e]'
-                                      : couple.active
-                                        ? 'border-[#5a4518] bg-[#0a0a0a] text-[#f5dc8e] hover:border-[#d9b24c]'
-                                        : 'border-[#2f2510] bg-black text-[#8a816e]'
+                                      ? 'border-[#b88928] bg-[#f7ebd0] text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#1a1406] dark:text-[#f5dc8e]'
+                                      : effectiveActive
+                                        ? 'border-[#d6c39a] bg-[#faf7f0] text-[#7a540e] hover:border-[#8f6f22] dark:border-[#5a4518] dark:bg-[#0a0a0a] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]'
+                                        : 'border-[#e3d7be] bg-white text-[#8c816c] dark:border-[#2f2510] dark:bg-black dark:text-[#8a816e]'
                                   }`}
                                 >
                                   {member.code}
@@ -1446,9 +2006,9 @@ export function MembersView({
                                 >
                                   <span
                                     className={`font-serif-display truncate text-[17px] font-bold leading-snug transition-colors ${
-                                      couple.active
-                                        ? 'text-[#f5dc8e] group-hover:text-[#fff2c2]'
-                                        : 'text-[#9d9480] line-through'
+                                      effectiveActive
+                                        ? 'text-[#1e1b14] group-hover:text-[#7a540e] dark:text-[#f5dc8e] dark:group-hover:text-[#fff2c2]'
+                                        : 'text-[#8c816c] line-through dark:text-[#9d9480]'
                                     }`}
                                   >
                                     {member.name}
@@ -1456,25 +2016,29 @@ export function MembersView({
                                 </button>
                               </div>
 
-                              {/* Individual Birthday + Individual WhatsApp (always visible for BOTH spouses) */}
+                              {/* Individual Birthday + Individual WhatsApp */}
                               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pl-[58px] text-xs tabular-nums lg:contents lg:pl-0">
-                                <div className="flex items-center gap-1.5 text-[#cfc6b0] lg:col-span-2">
+                                <div className="flex items-center gap-1.5 text-[#4f483b] lg:col-span-2 dark:text-[#cfc6b0]">
                                   <Cake
-                                    className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]"
+                                    className="h-3.5 w-3.5 shrink-0 text-[#9c6b10] dark:text-[#d9b24c]"
                                     aria-hidden="true"
                                   />
                                   <span className="truncate">
-                                    {member.birth || <span className="text-[#706757]">—</span>}
+                                    {member.birth || (
+                                      <span className="text-[#9c927d] dark:text-[#706757]">—</span>
+                                    )}
                                   </span>
                                 </div>
 
-                                <div className="flex items-center gap-1.5 text-[#cfc6b0] lg:col-span-2">
+                                <div className="flex items-center gap-1.5 text-[#4f483b] lg:col-span-2 dark:text-[#cfc6b0]">
                                   <Phone
-                                    className="h-3.5 w-3.5 shrink-0 text-[#72e0a1]"
+                                    className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-[#72e0a1]"
                                     aria-hidden="true"
                                   />
                                   <span className="truncate">
-                                    {member.phone || <span className="text-[#706757]">—</span>}
+                                    {member.phone || (
+                                      <span className="text-[#9c927d] dark:text-[#706757]">—</span>
+                                    )}
                                   </span>
                                 </div>
                               </div>
@@ -1483,78 +2047,122 @@ export function MembersView({
                         </div>
                       </div>
 
-                      {/* Quiet Linked-Couple Meta Footer (wedding, family count, address, inactive) */}
-                      {(coupleMetaParts.length > 0 || !couple.active) && (
-                        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[58px] text-[11px] text-[#9e9581] tabular-nums">
-                          {coupleMetaParts.map((part, pIdx) => (
-                            <span key={pIdx} className="inline-flex items-center gap-2">
-                              {pIdx > 0 && <span aria-hidden="true">·</span>}
-                              <span className="max-w-[260px] truncate">{part}</span>
+                      {/* Quiet Linked-Couple Meta Footer */}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[58px] text-[11px] text-[#6f6655] tabular-nums dark:text-[#9e9581]">
+                        {coupleMetaParts.map((partText, pIdx) => (
+                          <span key={pIdx} className="inline-flex items-center gap-2">
+                            {pIdx > 0 && <span aria-hidden="true">·</span>}
+                            <span
+                              className={`max-w-[240px] truncate ${
+                                pIdx === 0
+                                  ? isLinked
+                                    ? 'font-medium text-[#7a540e] dark:text-[#d9b24c]'
+                                    : 'font-medium text-[#5c5342] dark:text-[#c8bfa8]'
+                                  : ''
+                              }`}
+                            >
+                              {partText}
                             </span>
-                          ))}
-                          {!couple.active && (
-                            <span className="inline-flex items-center gap-2 text-[#ffc069]">
-                              {coupleMetaParts.length > 0 && <span aria-hidden="true">·</span>}
-                              <span>Inativo</span>
-                            </span>
-                          )}
-                        </div>
-                      )}
+                          </span>
+                        ))}
+                        {effectiveActive && part?.needsAttention && part.attentionReason && (
+                          <span className="inline-flex items-center gap-1 font-medium text-[#b45309] dark:text-[#ffc069]">
+                            <span aria-hidden="true">·</span>
+                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                            <span>{part.attentionReason}</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Col 4: Couple Attendance */}
-                    <div className="flex items-center gap-2 pl-[58px] text-xs tabular-nums lg:col-span-1 lg:pl-0">
-                      {insight && insight.completedMeetings > 0 ? (
-                        <span className="font-semibold text-[#f5efe0]">
-                          {insight.attendanceRatePct}%
-                        </span>
-                      ) : (
-                        <span className="text-[#706757]">Sem registro</span>
-                      )}
+                    {/* Col 4: Direct Status Selector + Joint Attendance % */}
+                    <div className="flex flex-wrap items-center gap-2 pl-[58px] lg:col-span-2 lg:flex-col lg:items-start lg:gap-1 lg:pl-0">
+                      <select
+                        aria-label={`Situação de ${couple.names}`}
+                        data-testid={`couple-status-select-${spouse1Code}`}
+                        value={resolvedGroupStatus}
+                        onChange={(e) =>
+                          onUpdateCoupleGroupStatus(
+                            couple.id,
+                            e.target.value as CoupleGroupStatus
+                          )
+                        }
+                        className={`h-7 max-w-[150px] rounded-md border px-2 text-[11px] font-medium focus:outline-none ${
+                          resolvedGroupStatus === 'afastado'
+                            ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300'
+                            : resolvedGroupStatus === 'visitante'
+                              ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-200'
+                              : resolvedGroupStatus === 'novo'
+                                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/30 dark:text-emerald-300'
+                                : 'border-[#d6c39a] bg-[#faf7f0] text-[#1e1b14] dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0]'
+                        }`}
+                      >
+                        {(Object.keys(COUPLE_STATUS_LABELS) as CoupleGroupStatus[]).map((k) => (
+                          <option key={k} value={k}>
+                            {COUPLE_STATUS_LABELS[k]}
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="text-[11px] tabular-nums text-[#6f6655] dark:text-[#a69d88]">
+                        {part && part.meetingsEvaluated > 0 ? (
+                          <span>
+                            Freq.:{' '}
+                            <strong className="font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                              {part.attendancePct}%
+                            </strong>{' '}
+                            ({ENGAGEMENT_STATUS_LABELS[part.engagementStatus]})
+                          </span>
+                        ) : (
+                          <span>Sem registro de freq.</span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Col 5: Quick Row Actions */}
                     <div className="flex flex-wrap items-center justify-start gap-1.5 pl-[58px] lg:col-span-2 lg:justify-end lg:pl-0">
-                      {hasExtraDetails && (
+                      {!isLinked && unlinkedIndividuals.length >= 2 && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setExpandedCoupleId((prev) =>
-                              prev === couple.id ? null : couple.id
-                            )
-                          }
-                          aria-expanded={isExpanded}
-                          aria-label={`${isExpanded ? 'Ocultar' : 'Ver'} detalhes de ${couple.names}`}
-                          title={isExpanded ? 'Ocultar detalhes' : 'Ver detalhes e familiares'}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#2f2510] text-[#a69d88] transition-colors hover:border-[#8f6f22] hover:text-[#f5dc8e]"
+                          onClick={() => handleOpenLinkPanelFor(couple.id)}
+                          aria-label={`Vincular ${couple.names} como casal`}
+                          title="Vincular com outro membro existente como casal"
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-[#b88928] bg-[#fbf4e1] px-2 text-[11px] font-semibold text-[#7a540e] transition-colors hover:bg-[#f4e4bc] dark:border-[#d9b24c] dark:bg-[#1a1406] dark:text-[#f5dc8e]"
                         >
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 transition-transform ${
-                              isExpanded ? 'rotate-180 text-[#d9b24c]' : ''
-                            }`}
-                            aria-hidden="true"
-                          />
+                          <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Vincular</span>
                         </button>
                       )}
 
                       <button
                         type="button"
-                        onClick={() => handleStartEdit(couple)}
-                        aria-label={`Editar ${couple.names}`}
-                        title="Editar ficha do casal"
-                        className="inline-flex h-8 items-center gap-1 rounded-md border border-[#3a2d10] px-2 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                        onClick={() =>
+                          setExpandedCoupleId((prev) =>
+                            prev === couple.id ? null : couple.id
+                          )
+                        }
+                        aria-expanded={isExpanded}
+                        aria-label={`${isExpanded ? 'Ocultar' : 'Ver'} ficha completa de ${couple.names}`}
+                        title={isExpanded ? 'Ocultar ficha' : 'Consultar dados individuais e conjuntos'}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#e3d7be] text-[#6f6655] transition-colors hover:border-[#8f6f22] hover:text-[#7a540e] dark:border-[#2f2510] dark:text-[#a69d88] dark:hover:border-[#8f6f22] dark:hover:text-[#f5dc8e]"
                       >
-                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span className="lg:hidden">Editar</span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${
+                            isExpanded ? 'rotate-180 text-[#8a6010] dark:text-[#d9b24c]' : ''
+                          }`}
+                          aria-hidden="true"
+                        />
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => onToggleCoupleActive(couple.id)}
-                        aria-label={`${couple.active ? 'Inativar' : 'Reativar'} ${couple.names}`}
-                        className="inline-flex h-8 items-center rounded-md border border-[#3a2d10] px-2 text-[11px] font-medium text-[#c8bfa8] transition-colors hover:border-[#8f6f22] hover:text-[#f5efe0]"
+                        onClick={() => handleStartEdit(couple)}
+                        aria-label={`Editar ${couple.names}`}
+                        title="Editar ficha"
+                        className="inline-flex h-8 items-center gap-1 rounded-md border border-[#d6c39a] px-2 text-xs font-medium text-[#1e1b14] transition-colors hover:border-[#8f6f22] hover:text-[#7a540e] dark:border-[#3a2d10] dark:text-[#f5efe0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
                       >
-                        {couple.active ? 'Inativar' : 'Reativar'}
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="lg:hidden">Editar</span>
                       </button>
 
                       {confirmRemoveId === couple.id ? (
@@ -1573,7 +2181,7 @@ export function MembersView({
                             type="button"
                             aria-label="Cancelar remoção"
                             onClick={() => setConfirmRemoveId(null)}
-                            className="flex h-8 w-7 items-center justify-center rounded-md border border-[#3a2d10] text-[#a69d88] hover:text-[#f5efe0]"
+                            className="flex h-8 w-7 items-center justify-center rounded-md border border-[#d6c39a] text-[#6f6655] hover:text-[#1e1b14] dark:border-[#3a2d10] dark:text-[#a69d88] dark:hover:text-[#f5efe0]"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -1582,9 +2190,9 @@ export function MembersView({
                         <button
                           type="button"
                           aria-label={`Remover ${couple.names}`}
-                          title="Remover casal"
+                          title="Remover registro"
                           onClick={() => setConfirmRemoveId(couple.id)}
-                          className="flex h-8 w-8 items-center justify-center rounded-md text-[#9e9581] transition-colors hover:bg-[#121212] hover:text-[#ffc069]"
+                          className="flex h-8 w-8 items-center justify-center rounded-md text-[#7c725e] transition-colors hover:bg-[#f5efe0] hover:text-[#b45309] dark:text-[#9e9581] dark:hover:bg-[#121212] dark:hover:text-[#ffc069]"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -1592,23 +2200,28 @@ export function MembersView({
                     </div>
                   </div>
 
-                  {/* Expanded Inline Details Panel */}
+                  {/* Expanded Inline Details Panel (Individual + Joint Couple View) */}
                   {isExpanded && (
-                    <div className="border-t border-[#251d0b] bg-[#050505] px-4 py-3.5 text-xs text-[#cfc6b0] sm:px-5 lg:pl-[78px]">
-                      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                        {/* Spouses Detailed Info with Individual Codes */}
+                    <div className="border-t border-[#ece3cf] bg-[#faf7f0] px-4 py-3.5 text-xs text-[#4f483b] sm:px-5 lg:pl-[78px] dark:border-[#251d0b] dark:bg-[#050505] dark:text-[#cfc6b0]">
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        {/* Individual Spouses Info & Individual Attendance */}
                         <div className="space-y-2">
-                          <p className="text-[11px] font-semibold text-[#d9b24c]">
-                            Cônjuges vinculados
+                          <p className="text-[11px] font-semibold text-[#8a6010] dark:text-[#d9b24c]">
+                            {isLinked ? 'Cadastros individuais do casal' : 'Cadastro individual'}
                           </p>
                           <div className="space-y-0.5">
-                            <p className="font-medium text-[#f5efe0] tabular-nums">
-                              <span className="mr-1.5 font-mono text-[11px] text-[#d9b24c]">
+                            <p className="font-medium text-[#1e1b14] tabular-nums dark:text-[#f5efe0]">
+                              <span className="mr-1.5 font-mono text-[11px] text-[#8a6010] dark:text-[#d9b24c]">
                                 #{spouse1Code}
                               </span>
                               {spouse1Name}
+                              {part && part.meetingsEvaluated > 0 && (
+                                <span className="ml-2 text-[11px] font-normal text-emerald-700 dark:text-[#72e0a1]">
+                                  · {part.spouse1Pct}% presença
+                                </span>
+                              )}
                             </p>
-                            <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-[#a69d88] tabular-nums">
+                            <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-[#6f6655] tabular-nums dark:text-[#a69d88]">
                               {spouse1Birth && (
                                 <span>
                                   Nasc.: {spouse1Birth}
@@ -1619,20 +2232,27 @@ export function MembersView({
                               )}
                               {spouse1Phone && <span>{spouse1Phone}</span>}
                               {!spouse1Birth && !spouse1Phone && (
-                                <span className="text-[#706757]">Sem dados adicionais</span>
+                                <span className="text-[#9c927d] dark:text-[#706757]">
+                                  Sem dados adicionais
+                                </span>
                               )}
                             </div>
                           </div>
 
                           {spouse2Name && (
-                            <div className="space-y-0.5 border-t border-[#1e170a] pt-1.5">
-                              <p className="font-medium text-[#f5efe0] tabular-nums">
-                                <span className="mr-1.5 font-mono text-[11px] text-[#d9b24c]">
+                            <div className="space-y-0.5 border-t border-[#e3d7be] pt-1.5 dark:border-[#1e170a]">
+                              <p className="font-medium text-[#1e1b14] tabular-nums dark:text-[#f5efe0]">
+                                <span className="mr-1.5 font-mono text-[11px] text-[#8a6010] dark:text-[#d9b24c]">
                                   #{spouse2Code}
                                 </span>
                                 {spouse2Name}
+                                {part && part.meetingsEvaluated > 0 && (
+                                  <span className="ml-2 text-[11px] font-normal text-emerald-700 dark:text-[#72e0a1]">
+                                    · {part.spouse2Pct}% presença
+                                  </span>
+                                )}
                               </p>
-                              <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-[#a69d88] tabular-nums">
+                              <div className="flex flex-wrap items-center gap-x-2.5 text-[11px] text-[#6f6655] tabular-nums dark:text-[#a69d88]">
                                 {spouse2Birth && (
                                   <span>
                                     Nasc.: {spouse2Birth}
@@ -1643,29 +2263,39 @@ export function MembersView({
                                 )}
                                 {spouse2Phone && <span>{spouse2Phone}</span>}
                                 {!spouse2Birth && !spouse2Phone && (
-                                  <span className="text-[#706757]">Sem dados adicionais</span>
+                                  <span className="text-[#9c927d] dark:text-[#706757]">
+                                    Sem dados adicionais
+                                  </span>
                                 )}
                               </div>
                             </div>
                           )}
                         </div>
 
-                        {/* Couple & Home Details */}
+                        {/* Consolidated Couple & Participation Details */}
                         <div className="space-y-1.5">
-                          <p className="text-[11px] font-semibold text-[#d9b24c]">Dados do lar</p>
-                          {couple.address && (
-                            <p className="flex items-start gap-1.5 text-[#cfc6b0]">
-                              <MapPin
-                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#d9b24c]"
-                                aria-hidden="true"
-                              />
-                              <span>{couple.address}</span>
+                          <p className="text-[11px] font-semibold text-[#8a6010] dark:text-[#d9b24c]">
+                            Dados conjuntos e vínculo
+                          </p>
+                          <p className="text-[11px] text-[#5c5342] dark:text-[#c8bfa8]">
+                            Vínculo:{' '}
+                            <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+                              {isLinked ? 'Casal vinculado' : 'Membro individual'}
+                            </strong>{' '}
+                            · Situação:{' '}
+                            <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+                              {COUPLE_STATUS_LABELS[resolvedGroupStatus]}
+                            </strong>
+                          </p>
+                          {couple.joinedDate && (
+                            <p className="text-[#6f6655] tabular-nums dark:text-[#a69d88]">
+                              Início no GP: {formatFullBirthDateBr(couple.joinedDate)}
                             </p>
                           )}
                           {couple.weddingDate && (
-                            <p className="flex items-center gap-1.5 text-[#cfc6b0] tabular-nums">
+                            <p className="flex items-center gap-1.5 text-[#4f483b] tabular-nums dark:text-[#cfc6b0]">
                               <Heart
-                                className="h-3.5 w-3.5 shrink-0 text-[#ffc069]"
+                                className="h-3.5 w-3.5 shrink-0 text-[#b45309] dark:text-[#ffc069]"
                                 aria-hidden="true"
                               />
                               <span>
@@ -1676,29 +2306,61 @@ export function MembersView({
                               </span>
                             </p>
                           )}
-                          {couple.joinedDate && (
-                            <p className="text-[#a69d88] tabular-nums">
-                              Entrada no GP: {formatFullBirthDateBr(couple.joinedDate)}
+                          {couple.address && (
+                            <p className="flex items-start gap-1.5 text-[#4f483b] dark:text-[#cfc6b0]">
+                              <MapPin
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8a6010] dark:text-[#d9b24c]"
+                                aria-hidden="true"
+                              />
+                              <span>{couple.address}</span>
                             </p>
                           )}
                           {couple.notes && (
-                            <p className="italic text-[#a69d88]">Obs.: {couple.notes}</p>
+                            <p className="italic text-[#6f6655] dark:text-[#a69d88]">
+                              Obs.: {couple.notes}
+                            </p>
                           )}
-                          {!couple.address &&
-                            !couple.weddingDate &&
-                            !couple.joinedDate &&
-                            !couple.notes && (
-                              <p className="text-[#706757]">Sem informações adicionais.</p>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                            {onOpenCoupleInFrequency && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenCoupleInFrequency(couple.id)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#d6c39a] bg-white px-2.5 py-1 text-[11px] font-medium text-[#7a540e] transition-colors hover:border-[#8f6f22] dark:border-[#3a2d10] dark:bg-black dark:text-[#f5dc8e]"
+                              >
+                                <span>Histórico em Frequência</span>
+                                <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                              </button>
                             )}
+                            {isLinked && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmUnlinkCouple(couple)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#e3d7be] bg-white px-2.5 py-1 text-[11px] font-medium text-[#6f6655] transition-colors hover:border-[#b45309] hover:text-[#b45309] dark:border-[#2f2510] dark:bg-black dark:text-[#a69d88] dark:hover:border-[#ff9a1f] dark:hover:text-[#ffc069]"
+                              >
+                                <Unlink className="h-3 w-3" aria-hidden="true" />
+                                <span>Desvincular casal</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onToggleCoupleActive(couple.id)}
+                              className="inline-flex items-center rounded-md border border-[#e3d7be] bg-white px-2.5 py-1 text-[11px] font-medium text-[#5c5342] hover:border-[#8f6f22] dark:border-[#2f2510] dark:bg-black dark:text-[#c8bfa8]"
+                            >
+                              {effectiveActive ? 'Marcar como inativo' : 'Reativar no grupo'}
+                            </button>
+                          </div>
                         </div>
 
                         {/* Family Members (no codes) */}
                         <div className="space-y-1.5">
-                          <p className="text-[11px] font-semibold text-[#d9b24c]">
+                          <p className="text-[11px] font-semibold text-[#8a6010] dark:text-[#d9b24c]">
                             Filhos e familiares ({familyCount})
                           </p>
                           {familyCount === 0 ? (
-                            <p className="text-[#706757]">Nenhum familiar cadastrado.</p>
+                            <p className="text-[#9c927d] dark:text-[#706757]">
+                              Nenhum familiar cadastrado.
+                            </p>
                           ) : (
                             <ul className="space-y-1">
                               {(couple.familyMembers ?? []).map((fm) => (
@@ -1706,18 +2368,22 @@ export function MembersView({
                                   key={fm.id}
                                   className="flex flex-wrap items-center gap-x-2 text-[11px] tabular-nums"
                                 >
-                                  <span className="font-medium text-[#f5efe0]">{fm.name}</span>
-                                  <span className="text-[#a69d88]">({fm.relationship})</span>
+                                  <span className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+                                    {fm.name}
+                                  </span>
+                                  <span className="text-[#6f6655] dark:text-[#a69d88]">
+                                    ({fm.relationship})
+                                  </span>
                                   {fm.birthDate && (
-                                    <span className="text-[#cfc6b0]">
+                                    <span className="text-[#4f483b] dark:text-[#cfc6b0]">
                                       {formatFullBirthDateBr(fm.birthDate)}
                                     </span>
                                   )}
                                   <span
                                     className={
                                       fm.showBirthdayInCalendar
-                                        ? 'text-[#72e0a1]'
-                                        : 'text-[#706757]'
+                                        ? 'text-emerald-700 dark:text-[#72e0a1]'
+                                        : 'text-[#9c927d] dark:text-[#706757]'
                                     }
                                   >
                                     {fm.showBirthdayInCalendar ? '· No calendário' : '· Oculto'}
@@ -1736,6 +2402,22 @@ export function MembersView({
           </ul>
         )}
       </section>
+
+      <ConfirmRestoreModal
+        open={Boolean(confirmUnlinkCouple)}
+        eyebrow="Vínculo Conjugal"
+        variant="edit"
+        title={`Desvincular ${confirmUnlinkCouple?.names ?? 'casal'} em 2 membros individuais?`}
+        description="Os dois cadastros individuais, seus códigos numéricos e o histórico individual de frequência serão preservados separadamente."
+        confirmLabel="Sim, desvincular"
+        onCancel={() => setConfirmUnlinkCouple(null)}
+        onConfirm={() => {
+          if (confirmUnlinkCouple) {
+            onUnlinkCouple(confirmUnlinkCouple.id);
+          }
+          setConfirmUnlinkCouple(null);
+        }}
+      />
     </div>
   );
 }

@@ -95,6 +95,10 @@ export function getDaysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
+export function getFirstDayOfWeek(year: number, month: number): number {
+  return new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+}
+
 export function formatShortDate(isoDate: string): string {
   const parsed = parseIsoDate(isoDate);
   if (!parsed) return isoDate;
@@ -1295,6 +1299,62 @@ export function getNextUpcomingBirthdays(
     })
     .sort((a, b) => a.daysUntil - b.daysUntil || a.name.localeCompare(b.name))
     .slice(0, limit);
+}
+
+/**
+ * Picks the current or next upcoming celebration rule relative to `refMonth`.
+ * Prefers a rule covering `refMonth`, otherwise the first rule with `celebrationMonth >= refMonth`,
+ * wrapping around to the earliest non-empty rule in the year.
+ */
+export function pickNextCelebrationRule(
+  rules: BirthdayCelebrationRule[],
+  refMonth: number
+): BirthdayCelebrationRule | null {
+  const active = rules.filter((r) => r.months.length > 0);
+  if (active.length === 0) return null;
+
+  const coveringCurrent = active.find((r) => r.months.includes(refMonth));
+  if (coveringCurrent) return coveringCurrent;
+
+  const upcomingByCelMonth = active.find((r) => r.celebrationMonth >= refMonth);
+  if (upcomingByCelMonth) return upcomingByCelMonth;
+
+  return active[0];
+}
+
+/**
+ * Returns all birthday/anniversary members whose month is included in `months`,
+ * enriched with `daysUntil` relative to (refMonth, refDay, year) and sorted chronologically.
+ */
+export function getBirthdaysForMonths(
+  members: BirthdayMember[],
+  months: number[],
+  refMonth: number,
+  refDay: number,
+  year: number = CALENDAR_YEAR
+): (BirthdayMember & { daysUntil: number })[] {
+  if (members.length === 0 || months.length === 0) return [];
+  const monthSet = new Set(months);
+  const refUtc = Date.UTC(year, refMonth - 1, refDay);
+  const dayMs = 86_400_000;
+
+  return members
+    .filter((m) => monthSet.has(m.month))
+    .map((m) => {
+      const safeDay = Math.min(m.day, getDaysInMonth(year, m.month));
+      let targetUtc = Date.UTC(year, m.month - 1, safeDay);
+      if (targetUtc < refUtc) {
+        const nextYear = year + 1;
+        targetUtc = Date.UTC(
+          nextYear,
+          m.month - 1,
+          Math.min(m.day, getDaysInMonth(nextYear, m.month))
+        );
+      }
+      const daysUntil = Math.round((targetUtc - refUtc) / dayMs);
+      return { ...m, daysUntil };
+    })
+    .sort((a, b) => a.month - b.month || a.day - b.day || a.name.localeCompare(b.name));
 }
 
 export function formatBirthdayGroupWhatsApp(

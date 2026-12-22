@@ -1,24 +1,23 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
-  BookOpen,
+  ArrowRight,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
+  Compass,
   Copy,
   Download,
   ImagePlus,
   KeyRound,
   Link2,
-  RotateCcw,
   Save,
   ShieldCheck,
   Trash2,
   Upload,
   UserPlus,
 } from 'lucide-react';
-import { MONTHS_2027 } from '../data/calendar2027';
-import { AdminSecurityConfig, AppSettings, StudyCadence } from '../types/calendar';
+import { AdminSecurityConfig, AppSettings } from '../types/calendar';
 import { DEFAULT_ADMIN_PIN, hashAdminPin } from '../utils/adminAuth';
 import {
   MAX_CALENDAR_YEAR,
@@ -26,21 +25,19 @@ import {
   clampCalendarYear,
   getYearOverviewInfo,
 } from '../utils/calendarYearMath';
-import { DEFAULT_MONTH_THEMES } from '../utils/storage';
 import {
-  WEEKDAY_FULL_LABELS,
   countAnnualStudiesForSchedule,
-  getRecessSummaryForSchedule,
   getStudyCadenceBadgeLabel,
-  getWeekdayFullLabel,
 } from '../utils/studyScheduleMath';
 import { ConfirmRestoreModal } from './ConfirmRestoreModal';
 import { TabDashboardSummary } from './TabDashboardSummary';
 
-interface PendingRestoreAction {
+interface PendingConfirmAction {
   title: string;
   description: string;
   warningText?: string;
+  eyebrow?: string;
+  variant?: 'edit' | 'warning';
   confirmLabel: string;
   onConfirm: () => void;
 }
@@ -51,13 +48,11 @@ interface SettingsViewProps {
   shareUrl: string;
   onUpdateSettings: (next: AppSettings) => void;
   onChangeCalendarYear: (nextYear: number) => void;
-  onChangeStudySchedule: (cadence: StudyCadence, weekday: number) => void;
   onUpdateAdminSecurity: (next: AdminSecurityConfig) => void;
   onCopyShareLink: () => void;
-  onResetSettings: () => void;
-  onResetEvents: () => void;
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => boolean;
+  onOpenGuidePlanner?: () => void;
 }
 
 function resizeImageToDataUrl(file: File, maxDim = 420): Promise<string> {
@@ -103,23 +98,20 @@ export function SettingsView({
   shareUrl,
   onUpdateSettings,
   onChangeCalendarYear,
-  onChangeStudySchedule,
   onUpdateAdminSecurity,
   onCopyShareLink,
-  onResetSettings,
-  onResetEvents,
   onExportBackup,
   onImportBackup,
+  onOpenGuidePlanner,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [savedBanner, setSavedBanner] = useState(false);
   const [yearSavedBanner, setYearSavedBanner] = useState<string | null>(null);
-  const [scheduleSavedBanner, setScheduleSavedBanner] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [backupMessage, setBackupMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
-  const [pendingRestore, setPendingRestore] = useState<PendingRestoreAction | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingConfirmAction | null>(null);
 
   useEffect(() => {
     setDraft(settings);
@@ -138,40 +130,29 @@ export function SettingsView({
     .filter((y) => y >= MIN_CALENDAR_YEAR && y <= MAX_CALENDAR_YEAR)
     .sort((a, b) => a - b);
 
+  const activeStudyCadence = settings.studyCadence ?? 'biweekly';
+  const activeStudyWeekday = settings.studyWeekday ?? 5;
+  const activeAnnualStudiesCount = countAnnualStudiesForSchedule(
+    activeYear,
+    activeStudyCadence,
+    activeStudyWeekday
+  );
+
   const handleSelectYear = (nextYear: number) => {
     const clamped = clampCalendarYear(nextYear);
     if (clamped === activeYear) return;
-    onChangeCalendarYear(clamped);
-    setYearSavedBanner(`Calendário atualizado automaticamente para ${clamped}.`);
-    window.setTimeout(() => setYearSavedBanner(null), 3200);
-  };
-
-  const activeStudyCadence = settings.studyCadence ?? 'biweekly';
-  const activeStudyWeekday = settings.studyWeekday ?? 5;
-  const biweeklyAnnualCount = countAnnualStudiesForSchedule(
-    activeYear,
-    'biweekly',
-    activeStudyWeekday
-  );
-  const weeklyAnnualCount = countAnnualStudiesForSchedule(
-    activeYear,
-    'weekly',
-    activeStudyWeekday
-  );
-  const activeAnnualStudiesCount =
-    activeStudyCadence === 'weekly' ? weeklyAnnualCount : biweeklyAnnualCount;
-  const recessDates = getRecessSummaryForSchedule(activeYear, activeStudyWeekday);
-
-  const handleSelectStudySchedule = (nextCadence: StudyCadence, nextWeekday: number) => {
-    if (nextCadence === activeStudyCadence && nextWeekday === activeStudyWeekday) return;
-    onChangeStudySchedule(nextCadence, nextWeekday);
-    const nextTotal = countAnnualStudiesForSchedule(activeYear, nextCadence, nextWeekday);
-    setScheduleSavedBanner(
-      `Calendário sincronizado: ${nextTotal} estudos ${
-        nextCadence === 'weekly' ? 'semanais' : 'quinzenais'
-      } (${getWeekdayFullLabel(nextWeekday)}) em ${activeYear}.`
-    );
-    window.setTimeout(() => setScheduleSavedBanner(null), 3600);
+    setPendingAction({
+      eyebrow: 'Confirmação de Edição',
+      variant: 'edit',
+      title: `Alterar o ano do calendário para ${clamped}?`,
+      description: `Todos os 12 meses, encontros do GP, cultos na igreja, feriados e Leitura 365 dias serão ajustados automaticamente para ${clamped}.`,
+      confirmLabel: `Confirmar ano ${clamped}`,
+      onConfirm: () => {
+        onChangeCalendarYear(clamped);
+        setYearSavedBanner(`Calendário atualizado automaticamente para ${clamped}.`);
+        window.setTimeout(() => setYearSavedBanner(null), 3200);
+      },
+    });
   };
 
   // Share link & admin security controls
@@ -228,9 +209,18 @@ export function SettingsView({
   const handleRemoveAdmin = (id: string) => {
     const target = adminSecurity.admins.find((a) => a.id === id);
     if (!target || target.role === 'principal' || adminSecurity.admins.length <= 1) return;
-    onUpdateAdminSecurity({
-      ...adminSecurity,
-      admins: adminSecurity.admins.filter((a) => a.id !== id),
+    setPendingAction({
+      eyebrow: 'Confirmação de Edição',
+      variant: 'warning',
+      title: `Remover administrador ${target.name}?`,
+      description: `O acesso administrativo de ${target.email} será revogado imediatamente.`,
+      confirmLabel: 'Confirmar remoção',
+      onConfirm: () => {
+        onUpdateAdminSecurity({
+          ...adminSecurity,
+          admins: adminSecurity.admins.filter((a) => a.id !== id),
+        });
+      },
     });
   };
 
@@ -246,14 +236,24 @@ export function SettingsView({
       return;
     }
     const nextHash = await hashAdminPin(cleaned);
-    onUpdateAdminSecurity({
-      ...adminSecurity,
-      pinHash: nextHash,
-      isDefaultPin: false,
+    setPendingAction({
+      eyebrow: 'Confirmação de Segurança',
+      variant: 'edit',
+      title: 'Confirmar alteração da senha administrativa?',
+      description:
+        'A nova senha passará a ser exigida para desbloquear o Painel do Guia, Membros e Configurações.',
+      confirmLabel: 'Confirmar nova senha',
+      onConfirm: () => {
+        onUpdateAdminSecurity({
+          ...adminSecurity,
+          pinHash: nextHash,
+          isDefaultPin: false,
+        });
+        setNewPin('');
+        setConfirmPin('');
+        setPinStatus({ type: 'ok', text: 'Senha de administrador atualizada com segurança.' });
+      },
     });
-    setNewPin('');
-    setConfirmPin('');
-    setPinStatus({ type: 'ok', text: 'Senha de administrador atualizada com segurança.' });
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -270,10 +270,21 @@ export function SettingsView({
       defaultLocation: draft.defaultLocation.trim(),
       readingStartDate: draft.readingStartDate || `${activeYear}-01-01`,
     };
-    setDraft(cleaned);
-    onUpdateSettings(cleaned);
-    setSavedBanner(true);
-    window.setTimeout(() => setSavedBanner(false), 2600);
+
+    setPendingAction({
+      eyebrow: 'Confirmação de Edição',
+      variant: 'edit',
+      title: 'Confirmar alterações nas configurações?',
+      description:
+        'As informações editadas (nome do grupo, título, horários padrão, avisos e início da leitura) serão aplicadas em todo o aplicativo e nos PDFs.',
+      confirmLabel: 'Confirmar e salvar',
+      onConfirm: () => {
+        setDraft(cleaned);
+        onUpdateSettings(cleaned);
+        setSavedBanner(true);
+        window.setTimeout(() => setSavedBanner(false), 3000);
+      },
+    });
   };
 
   const handleLogoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -287,29 +298,21 @@ export function SettingsView({
     }
     try {
       const dataUrl = await resizeImageToDataUrl(file);
-      const next = { ...draft, logoUrl: dataUrl };
-      setDraft(next);
-      onUpdateSettings(next);
+      setPendingAction({
+        eyebrow: 'Confirmação de Edição',
+        variant: 'edit',
+        title: 'Confirmar atualização da logo?',
+        description: `A imagem "${file.name}" passará a ser exibida no cabeçalho do sistema e nos documentos em PDF.`,
+        confirmLabel: 'Aplicar nova logo',
+        onConfirm: () => {
+          const next = { ...draft, logoUrl: dataUrl };
+          setDraft(next);
+          onUpdateSettings(next);
+        },
+      });
     } catch {
       setUploadError('Não foi possível processar esta imagem. Tente outro arquivo.');
     }
-  };
-
-  const executeRestoreDefaultLogo = () => {
-    const next = { ...draft, logoUrl: '/logo-gp.jpg' };
-    setDraft(next);
-    onUpdateSettings(next);
-    setUploadError(null);
-  };
-
-  const handleRestoreDefaultLogo = () => {
-    setPendingRestore({
-      title: 'Deseja restaurar a logo original?',
-      description:
-        'A imagem personalizada atual será removida e o sistema voltará a exibir a logo padrão do GP Aliança com Deus.',
-      confirmLabel: 'Sim, restaurar logo',
-      onConfirm: executeRestoreDefaultLogo,
-    });
   };
 
   const handleImportBackupFile = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -318,16 +321,18 @@ export function SettingsView({
     if (!file) return;
     try {
       const text = await file.text();
-      setPendingRestore({
-        title: 'Deseja restaurar o sistema com este backup?',
-        description: `O arquivo "${file.name}" será aplicado ao sistema, restaurando configurações, calendário, membros, frequência e Leitura 365 dias.`,
+      setPendingAction({
+        eyebrow: 'Confirmação de Importação',
+        variant: 'warning',
+        title: 'Confirmar importação deste backup?',
+        description: `O arquivo "${file.name}" será aplicado ao sistema, atualizando configurações, calendário, membros, frequência e Leitura 365 dias.`,
         warningText:
-          'Os dados atualmente salvos neste navegador serão substituídos pelo conteúdo do backup selecionado.',
-        confirmLabel: 'Sim, restaurar backup',
+          'Os dados atualmente salvos neste navegador serão substituídos pelo conteúdo do arquivo selecionado.',
+        confirmLabel: 'Confirmar importação',
         onConfirm: () => {
           const ok = onImportBackup(text);
           if (ok) {
-            setBackupMessage({ type: 'ok', text: 'Backup restaurado com sucesso.' });
+            setBackupMessage({ type: 'ok', text: 'Backup importado com sucesso.' });
           } else {
             setBackupMessage({
               type: 'err',
@@ -340,57 +345,6 @@ export function SettingsView({
       setBackupMessage({ type: 'err', text: 'Erro ao ler o arquivo selecionado.' });
     }
   };
-
-  const handleThemeChange = (month: number, value: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      monthThemes: {
-        ...prev.monthThemes,
-        [month]: value,
-      },
-    }));
-  };
-
-  const handleRestoreMonthThemes = () => {
-    setPendingRestore({
-      title: 'Deseja restaurar os temas mensais padrão?',
-      description:
-        'Os 12 temas espirituais dos meses serão preenchidos novamente com a lista original do GP Aliança com Deus.',
-      warningText: 'Os temas mensais personalizados que você editou serão substituídos.',
-      confirmLabel: 'Sim, restaurar temas',
-      onConfirm: () => {
-        setDraft((prev) => ({
-          ...prev,
-          monthThemes: { ...DEFAULT_MONTH_THEMES },
-        }));
-      },
-    });
-  };
-
-  const handleRequestRestoreSettings = () => {
-    setPendingRestore({
-      title: 'Deseja restaurar as configurações do sistema?',
-      description:
-        'Os textos do cabeçalho, a logo, os horários padrão, o ano do calendário e os temas mensais voltarão às configurações originais.',
-      warningText:
-        'As personalizações de texto, identidade e temas serão substituídas. Os membros, aniversariantes e presenças serão mantidos.',
-      confirmLabel: 'Sim, restaurar configurações',
-      onConfirm: onResetSettings,
-    });
-  };
-
-  const handleRequestRestoreCalendar = () => {
-    setPendingRestore({
-      title: `Deseja restaurar a programação de ${activeYear}?`,
-      description: `Todos os estudos, confraternizações e festas de aniversariantes de ${activeYear} voltarão ao modelo original do sistema.`,
-      warningText:
-        'Alterações manuais e encontros personalizados adicionados ao calendário serão substituídos.',
-      confirmLabel: 'Sim, restaurar calendário',
-      onConfirm: onResetEvents,
-    });
-  };
-
-  const isCustomLogo = draft.logoUrl !== '/logo-gp.jpg';
 
   const readingStartLabel = draft.readingStartDate
     ? draft.readingStartDate.split('-').reverse().join('/')
@@ -422,7 +376,7 @@ export function SettingsView({
           },
           {
             id: 'set-study-cadence',
-            label: 'Ritmo dos estudos',
+            label: 'Ritmo (Painel do Guia)',
             value: getStudyCadenceBadgeLabel(activeStudyCadence, activeStudyWeekday),
             subtext: `${activeAnnualStudiesCount} estudos em ${activeYear}`,
             tone: 'amber',
@@ -437,249 +391,168 @@ export function SettingsView({
         ]}
       />
 
-      {/* Calendar Year Switcher (Past & Future Years) — Prominent Above-the-Fold Control */}
-      <div
-        aria-label="Ano do calendário e atualização automática"
-        data-testid="settings-calendar-year"
-        className="gp-card rounded-2xl border border-[#8f6f22]/75 p-5 sm:p-6"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-medium text-[#d9b24c]">
-              <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Atualização Automática do Calendário</span>
-            </div>
-            <h2 className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e]">
-              Ano do Calendário
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-              Altere para anos anteriores ou posteriores. Todos os 12 meses, encontros do GP,
-              cultos na igreja, feriados, Leitura 365 dias e rodapé são recalculados automaticamente.
-            </p>
-          </div>
-          <span className="rounded-lg border border-[#4a3a14] bg-black px-3.5 py-1.5 font-serif-display text-2xl font-bold leading-none text-[#f5dc8e] tabular-nums">
-            {activeYear}
-          </span>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => handleSelectYear(activeYear - 1)}
-            disabled={activeYear <= MIN_CALENDAR_YEAR}
-            aria-label={`Mudar para o ano anterior (${activeYear - 1})`}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#4a3a14] bg-black px-3.5 py-2 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-40"
-          >
-            <ChevronLeft className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
-            <span className="tabular-nums">{activeYear - 1}</span>
-          </button>
-
-          <div className="flex items-center gap-2">
-            <label htmlFor="setting-calendar-year" className="sr-only">
-              Selecionar ano do calendário
-            </label>
-            <select
-              id="setting-calendar-year"
-              value={activeYear}
-              onChange={(e) => handleSelectYear(Number(e.target.value))}
-              className="min-h-[40px] rounded-lg border border-[#8f6f22] bg-black px-3.5 py-2 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none"
-            >
-              {selectableYears.map((y) => (
-                <option key={y} value={y}>
-                  Ano {y}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => handleSelectYear(activeYear + 1)}
-            disabled={activeYear >= MAX_CALENDAR_YEAR}
-            aria-label={`Mudar para o próximo ano (${activeYear + 1})`}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#4a3a14] bg-black px-3.5 py-2 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-40"
-          >
-            <span className="tabular-nums">{activeYear + 1}</span>
-            <ChevronRight className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
-          </button>
-
-          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-            {[2025, 2026, 2027, 2028, 2029].map((presetYear) => (
-              <button
-                key={presetYear}
-                type="button"
-                onClick={() => handleSelectYear(presetYear)}
-                className={`min-h-[34px] rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
-                  activeYear === presetYear
-                    ? 'border-[#d9b24c] bg-[#d9b24c] font-semibold text-black'
-                    : 'border-[#3e3115] bg-black/70 text-[#c8bfa8] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
-                }`}
-              >
-                {presetYear}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Automatic Year Overview Strip */}
-        <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-[#2a210d] bg-black/75 p-3 text-xs tabular-nums sm:grid-cols-3">
-          <div>
-            <span className="block text-[11px] text-[#a69d88]">Tipo do ano</span>
-            <span className="font-medium text-[#f5efe0]">
-              {yearOverview.isLeap ? 'Bissexto (Fev até 29)' : 'Regular (365 dias)'}
-            </span>
-          </div>
-          <div>
-            <span className="block text-[11px] text-[#a69d88]">Páscoa / Sexta Santa</span>
-            <span className="font-medium text-[#ffc069]">
-              {yearOverview.easterFormatted} · {yearOverview.goodFridayFormatted}
-            </span>
-          </div>
-          <div>
-            <span className="block text-[11px] text-[#a69d88]">Cultos na igreja</span>
-            <span className="font-medium text-[#72e0a1]">
-              {yearOverview.totalChurchServices} ({yearOverview.totalWednesdays} qua ·{' '}
-              {yearOverview.totalSundays} dom)
-            </span>
-          </div>
-        </div>
-
-        {yearSavedBanner && (
-          <p
-            role="status"
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#72e0a1]"
-          >
-            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{yearSavedBanner}</span>
-          </p>
-        )}
-      </div>
-
-      {/* Study Cadence & Weekday Switcher (Quinzenal vs Semanal) */}
-      <div
-        aria-label="Ritmo e dia semanal dos estudos de casais"
-        data-testid="settings-study-schedule"
-        className="gp-card rounded-2xl border border-[#8f6f22]/75 p-5 sm:p-6"
-      >
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#d9b24c]">
-              <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Frequência das Reuniões de Estudo</span>
-            </div>
-            <h2 className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e]">
-              Ritmo e Dia dos Estudos
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-              Escolha se o GP se reúne a cada 15 dias ou todas as semanas, e defina o dia da semana.
-              Os temas extras semanais são preenchidos automaticamente sem perder presenças ou
-              eventos personalizados.
-            </p>
-          </div>
-          <span className="shrink-0 self-start whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs font-semibold text-[#ffc069] tabular-nums">
-            {activeAnnualStudiesCount} estudos em {activeYear}
-          </span>
-        </div>
-
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-12">
-          {/* Cadence Option Cards */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:col-span-8">
-            <button
-              type="button"
-              data-testid="study-cadence-biweekly"
-              aria-pressed={activeStudyCadence === 'biweekly'}
-              onClick={() => handleSelectStudySchedule('biweekly', activeStudyWeekday)}
-              className={`rounded-xl border p-3.5 text-left transition-colors ${
-                activeStudyCadence === 'biweekly'
-                  ? 'border-[#d9b24c] bg-[#d9b24c]/12'
-                  : 'border-[#3a2d10] bg-black/75 hover:border-[#8f6f22]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-[#f5dc8e]">
-                  Quinzenal (15 em 15 dias)
-                </span>
-                <span className="text-xs font-semibold text-[#ffc069] tabular-nums">
-                  {biweeklyAnnualCount}/ano
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-[#c8bfa8]">
-                2 estudos por mês com intervalo quinzenal, mantendo sábados livres para
-                confraternizações.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              data-testid="study-cadence-weekly"
-              aria-pressed={activeStudyCadence === 'weekly'}
-              onClick={() => handleSelectStudySchedule('weekly', activeStudyWeekday)}
-              className={`rounded-xl border p-3.5 text-left transition-colors ${
-                activeStudyCadence === 'weekly'
-                  ? 'border-[#d9b24c] bg-[#d9b24c]/12'
-                  : 'border-[#3a2d10] bg-black/75 hover:border-[#8f6f22]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-[#f5dc8e]">
-                  Semanal (toda semana)
-                </span>
-                <span className="text-xs font-semibold text-[#72e0a1] tabular-nums">
-                  {weeklyAnnualCount}/ano
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-[#c8bfa8]">
-                Estudo bíblico todas as semanas com temas e versículos exclusivos para cada encontro
-                do mês.
-              </p>
-            </button>
-          </div>
-
-          {/* Weekday Selector */}
-          <div className="flex flex-col justify-between rounded-xl border border-[#3a2d10] bg-black/75 p-3.5 md:col-span-4">
+      {/* Calendar Year Switcher + Guide Hub Shortcut */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div
+          aria-label="Ano do calendário e atualização automática"
+          data-testid="settings-calendar-year"
+          className="gp-card rounded-2xl border border-[#8f6f22]/75 p-5 sm:p-6 lg:col-span-8"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <label
-                htmlFor="setting-study-weekday"
-                className="block text-xs font-medium text-[#d9b24c]"
-              >
-                Dia fixo dos estudos
+              <div className="flex items-center gap-2 text-xs font-medium text-[#d9b24c]">
+                <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Atualização Automática do Calendário</span>
+              </div>
+              <h2 className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e]">
+                Ano do Calendário
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
+                Altere para anos anteriores ou posteriores. Meses, encontros, cultos, feriados e
+                Leitura 365 dias são recalculados automaticamente.
+              </p>
+            </div>
+            <span className="rounded-lg border border-[#4a3a14] bg-black px-3.5 py-1.5 font-serif-display text-2xl font-bold leading-none text-[#f5dc8e] tabular-nums">
+              {activeYear}
+            </span>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleSelectYear(activeYear - 1)}
+              disabled={activeYear <= MIN_CALENDAR_YEAR}
+              aria-label={`Mudar para o ano anterior (${activeYear - 1})`}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#4a3a14] bg-black px-3.5 py-2 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
+              <span className="tabular-nums">{activeYear - 1}</span>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="setting-calendar-year" className="sr-only">
+                Selecionar ano do calendário
               </label>
               <select
-                id="setting-study-weekday"
-                value={activeStudyWeekday}
-                onChange={(e) =>
-                  handleSelectStudySchedule(activeStudyCadence, Number(e.target.value))
-                }
-                className="mt-1.5 min-h-[40px] w-full rounded-lg border border-[#8f6f22] bg-black px-3 py-2 text-sm font-semibold text-[#f5dc8e] focus:border-[#d9b24c] focus:outline-none"
+                id="setting-calendar-year"
+                value={activeYear}
+                onChange={(e) => handleSelectYear(Number(e.target.value))}
+                className="min-h-[40px] rounded-lg border border-[#8f6f22] bg-black px-3.5 py-2 text-sm font-semibold text-[#f5dc8e] tabular-nums focus:border-[#d9b24c] focus:outline-none"
               >
-                {WEEKDAY_FULL_LABELS.map((dayLabel, idx) => (
-                  <option key={dayLabel} value={idx}>
-                    {dayLabel}
+                {selectableYears.map((y) => (
+                  <option key={y} value={y}>
+                    Ano {y}
                   </option>
                 ))}
               </select>
             </div>
-            <p className="mt-2 text-[11px] leading-snug text-[#a69d88]">
-              {recessDates.length > 0
-                ? `Recessos pulados em ${activeYear}: ${recessDates.join(', ')}.`
-                : `Nenhum feriado de recesso cai em ${getWeekdayFullLabel(activeStudyWeekday)} em ${activeYear}.`}
-            </p>
+
+            <button
+              type="button"
+              onClick={() => handleSelectYear(activeYear + 1)}
+              disabled={activeYear >= MAX_CALENDAR_YEAR}
+              aria-label={`Mudar para o próximo ano (${activeYear + 1})`}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#4a3a14] bg-black px-3.5 py-2 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-40"
+            >
+              <span className="tabular-nums">{activeYear + 1}</span>
+              <ChevronRight className="h-4 w-4 text-[#d9b24c]" aria-hidden="true" />
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+              {[2025, 2026, 2027, 2028, 2029].map((presetYear) => (
+                <button
+                  key={presetYear}
+                  type="button"
+                  onClick={() => handleSelectYear(presetYear)}
+                  className={`min-h-[34px] rounded-md border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                    activeYear === presetYear
+                      ? 'border-[#d9b24c] bg-[#d9b24c] font-semibold text-black'
+                      : 'border-[#3e3115] bg-black/70 text-[#c8bfa8] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                  }`}
+                >
+                  {presetYear}
+                </button>
+              ))}
+            </div>
           </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl border border-[#2a210d] bg-black/75 p-3 text-xs tabular-nums sm:grid-cols-3">
+            <div>
+              <span className="block text-[11px] text-[#a69d88]">Tipo do ano</span>
+              <span className="font-medium text-[#f5efe0]">
+                {yearOverview.isLeap ? 'Bissexto (Fev até 29)' : 'Regular (365 dias)'}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[11px] text-[#a69d88]">Páscoa / Sexta Santa</span>
+              <span className="font-medium text-[#ffc069]">
+                {yearOverview.easterFormatted} · {yearOverview.goodFridayFormatted}
+              </span>
+            </div>
+            <div>
+              <span className="block text-[11px] text-[#a69d88]">Cultos na igreja</span>
+              <span className="font-medium text-[#72e0a1]">
+                {yearOverview.totalChurchServices} ({yearOverview.totalWednesdays} qua ·{' '}
+                {yearOverview.totalSundays} dom)
+              </span>
+            </div>
+          </div>
+
+          {yearSavedBanner && (
+            <p
+              role="status"
+              className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#72e0a1]"
+            >
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{yearSavedBanner}</span>
+            </p>
+          )}
         </div>
 
-        {scheduleSavedBanner && (
-          <p
-            role="status"
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#72e0a1]"
-          >
-            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{scheduleSavedBanner}</span>
-          </p>
-        )}
+        {/* Shortcut to Painel do Guia for Study Schedule & Monthly Themes */}
+        <div
+          data-testid="settings-guide-planner-redirect"
+          className="gp-card flex flex-col justify-between rounded-2xl border border-[#4a3a14] p-5 sm:p-6 lg:col-span-4"
+        >
+          <div>
+            <div className="flex items-center gap-2 text-xs font-medium text-[#d9b24c]">
+              <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Centralizado no Painel do Guia</span>
+            </div>
+            <h2 className="font-serif-display mt-1 text-xl font-bold text-[#f5dc8e]">
+              Estudos e Temas Mensais
+            </h2>
+            <p className="mt-1.5 text-xs leading-relaxed text-[#c8bfa8]">
+              O <strong>Ritmo e Dia dos Estudos</strong>, o{' '}
+              <strong>Gerador de Periodicidade</strong> e os{' '}
+              <strong>Temas Mensais do Calendário</strong> agora são editados diretamente no{' '}
+              <strong>Painel do Guia</strong>.
+            </p>
+            <div className="mt-3 rounded-xl border border-[#2a210d] bg-black/75 p-3 text-xs">
+              <p className="text-[11px] text-[#a69d88]">Configuração ativa</p>
+              <p className="mt-0.5 font-semibold text-[#ffc069]">
+                {getStudyCadenceBadgeLabel(activeStudyCadence, activeStudyWeekday)} ·{' '}
+                {activeAnnualStudiesCount} estudos
+              </p>
+            </div>
+          </div>
+
+          {onOpenGuidePlanner && (
+            <button
+              type="button"
+              data-testid="settings-open-guide-planner-btn"
+              onClick={onOpenGuidePlanner}
+              className="mt-4 inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg bg-[#d9b24c] px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+            >
+              <span>Abrir no Painel do Guia</span>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Shareable Public Calendar Link & Administrator Security */}
-      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="gp-card rounded-2xl border p-5 sm:p-6 lg:col-span-5">
           <div className="flex items-center gap-2 text-[#d9b24c]">
             <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -691,9 +564,9 @@ export function SettingsView({
             Link para o Grupo
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-            Compartilhe este link no WhatsApp do grupo. Quem abrir visualiza o calendário,
-            agenda, frequência, Leitura 365 dias e impressão — sem acesso às Configurações
-            ou ao cadastro privado.
+            Compartilhe este link no WhatsApp do grupo. Quem abrir visualiza o calendário, agenda,
+            frequência, Leitura 365 dias e impressão — sem acesso às Configurações ou ao cadastro
+            privado.
           </p>
 
           <div className="mt-4 space-y-2.5">
@@ -733,9 +606,7 @@ export function SettingsView({
             <div>
               <div className="flex items-center gap-2 text-[#d9b24c]">
                 <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="text-xs font-medium tracking-wide">
-                  Acesso Restrito
-                </span>
+                <span className="text-xs font-medium tracking-wide">Acesso Restrito</span>
               </div>
               <h2 className="font-serif-display mt-1 text-2xl font-bold text-[#f5dc8e]">
                 Administradores e Senha
@@ -748,7 +619,6 @@ export function SettingsView({
             )}
           </div>
 
-          {/* Admin List */}
           <ul className="mt-4 divide-y divide-[#4a3a14]/60 rounded-lg border border-[#4a3a14]/70 bg-black/40">
             {adminSecurity.admins.map((adm) => (
               <li
@@ -778,7 +648,6 @@ export function SettingsView({
             ))}
           </ul>
 
-          {/* Add Admin Inline Form */}
           <form onSubmit={handleAddAdmin} className="mt-3.5 grid grid-cols-1 gap-2 sm:grid-cols-12">
             <div className="sm:col-span-5">
               <label htmlFor="new-admin-name" className="sr-only">
@@ -822,11 +691,7 @@ export function SettingsView({
             </p>
           )}
 
-          {/* Change Admin PIN Form */}
-          <form
-            onSubmit={handleUpdatePin}
-            className="mt-4 border-t border-[#4a3a14]/70 pt-4"
-          >
+          <form onSubmit={handleUpdatePin} className="mt-4 border-t border-[#4a3a14]/70 pt-4">
             <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-[#d9b24c]">
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Alterar senha de acesso administrativo</span>
@@ -885,7 +750,6 @@ export function SettingsView({
       <form onSubmit={handleSave} className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left column: Identity live preview + Logo uploader + Backup */}
         <div className="space-y-6 lg:col-span-5">
-          {/* Logo & Live Header Preview */}
           <div className="gp-card rounded-2xl border p-5 sm:p-6">
             <h2 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
               Logo e Identidade
@@ -895,7 +759,6 @@ export function SettingsView({
               versões para impressão e PDF.
             </p>
 
-            {/* Live miniature preview */}
             <div className="mt-5 rounded-xl border border-[#4a3a14]/80 bg-black p-5 text-center">
               <img
                 src={draft.logoUrl || '/logo-gp.jpg'}
@@ -923,26 +786,15 @@ export function SettingsView({
               aria-label="Enviar nova imagem de logo"
             />
 
-            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <div className="mt-4">
               <button
                 type="button"
                 onClick={() => logoInputRef.current?.click()}
-                className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#d9b24c]/12 px-4 py-2 text-sm font-medium text-[#f5dc8e] transition-colors hover:bg-[#d9b24c]/22"
+                className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#d9b24c]/12 px-4 py-2 text-sm font-medium text-[#f5dc8e] transition-colors hover:bg-[#d9b24c]/22"
               >
                 <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                <span>Alterar logo</span>
+                <span>Editar logo do grupo</span>
               </button>
-
-              {isCustomLogo && (
-                <button
-                  type="button"
-                  onClick={handleRestoreDefaultLogo}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] px-3.5 py-2 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#8f6f22] hover:text-[#f5efe0]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Logo original</span>
-                </button>
-              )}
             </div>
 
             {uploadError && (
@@ -952,14 +804,14 @@ export function SettingsView({
             )}
           </div>
 
-          {/* Backup & Restore Card */}
+          {/* Backup Card (Export & Import only — no destructive reset buttons) */}
           <div className="gp-card rounded-2xl border p-5 sm:p-6">
             <h2 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
-              Backup e Restauração
+              Cópia de Segurança (Backup)
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-              Exporte uma cópia de segurança com configurações, eventos, aniversariantes e dias
-              lidos do plano de 365 dias.
+              Exporte ou importe um arquivo de segurança com configurações, eventos, membros,
+              aniversariantes e plano de Leitura 365 dias.
             </p>
 
             <input
@@ -1001,41 +853,17 @@ export function SettingsView({
                 {backupMessage.text}
               </p>
             )}
-
-            <div className="mt-5 space-y-2.5 border-t border-[#4a3a14]/70 pt-4">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-[#c8bfa8]">Textos, logo e temas padrão</span>
-                <button
-                  type="button"
-                  onClick={handleRequestRestoreSettings}
-                  className="text-xs font-medium text-[#d9b24c] underline-offset-4 hover:underline"
-                >
-                  Restaurar configurações
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-xs text-[#c8bfa8]">Programação original de {activeYear}</span>
-                <button
-                  type="button"
-                  onClick={handleRequestRestoreCalendar}
-                  className="text-xs font-medium text-[#d9b24c] underline-offset-4 hover:underline"
-                >
-                  Restaurar calendário
-                </button>
-              </div>
-            </div>
           </div>
         </div>
 
-        {/* Right column: General settings + Monthly themes */}
+        {/* Right column: General calendar information */}
         <div className="space-y-6 lg:col-span-7">
           <div className="gp-card rounded-2xl border p-5 sm:p-6">
             <h2 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
               Informações do Calendário
             </h2>
             <p className="mt-1 text-xs text-[#c8bfa8]">
-              Personalize títulos, descrição, horários padrão e avisos exibidos no app e no PDF.
+              Edite títulos, descrição, horários padrão e avisos exibidos no aplicativo e no PDF.
             </p>
 
             <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1170,62 +998,22 @@ export function SettingsView({
             </div>
           </div>
 
-          {/* Monthly Themes Editor */}
-          <div className="gp-card rounded-2xl border p-5 sm:p-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <h2 className="font-serif-display text-2xl font-bold text-[#f5dc8e]">
-                  Temas Mensais do Calendário
-                </h2>
-                <p className="mt-1 text-xs text-[#c8bfa8]">
-                  Edite o tema espiritual exibido em cada cartão de mês e nos PDFs.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleRestoreMonthThemes}
-                className="text-xs font-medium text-[#d9b24c] underline-offset-4 hover:underline"
-              >
-                Restaurar temas padrão
-              </button>
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {MONTHS_2027.map((m) => (
-                <div key={m.month} className="flex items-center gap-2.5">
-                  <label
-                    htmlFor={`month-theme-${m.month}`}
-                    className="w-20 shrink-0 text-xs font-medium text-[#c8bfa8]"
-                  >
-                    {m.name}
-                  </label>
-                  <input
-                    id={`month-theme-${m.month}`}
-                    type="text"
-                    value={draft.monthThemes[m.month] ?? m.theme}
-                    onChange={(e) => handleThemeChange(m.month, e.target.value)}
-                    className="min-h-[38px] flex-1 rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-sm text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
-
           {/* Save bar */}
           <div className="gp-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4">
             <div className="text-xs text-[#c8bfa8]">
               {savedBanner ? (
                 <span className="inline-flex items-center gap-1.5 text-[#72e0a1]">
                   <Check className="h-4 w-4" aria-hidden="true" />
-                  <span>Configurações salvas e aplicadas em todo o calendário.</span>
+                  <span>Configurações editadas e aplicadas em todo o calendário.</span>
                 </span>
               ) : (
-                <span>As alterações são salvas automaticamente neste navegador.</span>
+                <span>Ao salvar, será solicitada confirmação antes de aplicar as edições.</span>
               )}
             </div>
 
             <button
               type="submit"
+              data-testid="settings-save-btn"
               className="inline-flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black transition-colors hover:bg-[#f2d98c]"
             >
               <Save className="h-4 w-4" aria-hidden="true" />
@@ -1236,15 +1024,17 @@ export function SettingsView({
       </form>
 
       <ConfirmRestoreModal
-        open={pendingRestore !== null}
-        title={pendingRestore?.title ?? ''}
-        description={pendingRestore?.description ?? ''}
-        warningText={pendingRestore?.warningText}
-        confirmLabel={pendingRestore?.confirmLabel}
-        onCancel={() => setPendingRestore(null)}
+        open={pendingAction !== null}
+        eyebrow={pendingAction?.eyebrow}
+        variant={pendingAction?.variant}
+        title={pendingAction?.title ?? ''}
+        description={pendingAction?.description ?? ''}
+        warningText={pendingAction?.warningText}
+        confirmLabel={pendingAction?.confirmLabel}
+        onCancel={() => setPendingAction(null)}
         onConfirm={() => {
-          const action = pendingRestore;
-          setPendingRestore(null);
+          const action = pendingAction;
+          setPendingAction(null);
           action?.onConfirm();
         }}
       />

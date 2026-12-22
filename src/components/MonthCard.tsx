@@ -38,13 +38,13 @@ function getDayCellClasses(marker: MonthDayCell['primaryMarker']): string {
     case 'study':
       return 'bg-[#ff9a1f] text-black font-bold hover:brightness-110 cursor-pointer';
     case 'fellowship':
-      return 'border-2 border-[#ff9a1f] text-[#ffd18a] font-bold hover:bg-[#ff9a1f]/15 cursor-pointer';
+      return 'border-2 border-[#d97706] text-[#9a4d06] dark:border-[#ff9a1f] dark:text-[#ffd18a] font-bold hover:bg-[#ff9a1f]/15 cursor-pointer';
     case 'birthday':
       return 'bg-white text-black font-bold ring-[2.5px] ring-inset ring-[#ff9a1f] hover:brightness-95 cursor-pointer';
     case 'church':
       return 'bg-[#1e7f46] text-white font-bold';
     default:
-      return 'text-[#d4cbb5] font-medium';
+      return 'text-[#4a4235] dark:text-[#d4cbb5] font-medium';
   }
 }
 
@@ -136,16 +136,16 @@ export const MonthCard: React.FC<MonthCardProps> = ({
         <div className="mb-3 flex min-h-[54px] items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <h2 className="font-serif-display text-[1.68rem] font-bold leading-none text-[#e0b84f]">
+              <h2 className="font-serif-display text-[1.68rem] font-bold leading-none text-[#7a540e] dark:text-[#e0b84f]">
                 {monthMeta.name}
               </h2>
               {hasBirthdayEvent && (
-                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#d9b24c]">
+                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9a6f18] dark:text-[#d9b24c]">
                   · {cadenceBadgeLabel}
                 </span>
               )}
             </div>
-            <p className="font-serif-display mt-1 text-[1rem] italic leading-snug text-[#f5dc8e] break-words">
+            <p className="font-serif-display mt-1 text-[1rem] italic leading-snug text-[#8c6416] dark:text-[#f5dc8e] break-words">
               {monthMeta.theme}
             </p>
           </div>
@@ -156,7 +156,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               onClick={() => onShareMonth(monthMeta.month)}
               title={`Compartilhar imagem de ${monthMeta.name}`}
               aria-label={`Compartilhar imagem de ${monthMeta.name}`}
-              className="no-print flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#3e3115] text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:bg-[#d9b24c]/10 hover:text-[#f5dc8e]"
+              className="no-print flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
             >
               <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -171,7 +171,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                 {WEEKDAY_INITIALS.map((letter, idx) => (
                   <th
                     key={`${monthMeta.month}-wd-${idx}`}
-                    className="pb-2 text-xs font-semibold tracking-wider text-[#cfc6b0]"
+                    className="pb-2 text-xs font-semibold tracking-wider text-[#6b5f4d] dark:text-[#cfc6b0]"
                   >
                     {letter}
                   </th>
@@ -247,7 +247,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
         {/* Standardized Divider & Top-Aligned Events List */}
         <div
           data-month-divider="true"
-          className="flex-1 border-t border-[#2a2210] pt-3"
+          className="flex-1 border-t border-[#e8dec9] pt-3 dark:border-[#2a2210]"
         >
           <ul
             className={`grid ${
@@ -263,30 +263,47 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                 !evt.location.endsWith('a combinar');
               const checklistDone = evt.checklist.filter((c) => c.done).length;
               const checklistTotal = evt.checklist.length;
+              const isCanceled = evt.status === 'cancelada';
+              const isPostponed = evt.status === 'adiada';
+              const isDone = evt.status === 'realizada';
 
               return (
                 <li key={evt.id}>
                   <button
                     type="button"
                     onClick={() => onSelectEvent(evt)}
-                    className={`group flex w-full items-start gap-2 rounded-lg px-2 text-left transition-colors hover:bg-[#0d0d0d] focus:bg-[#0d0d0d] focus:outline-none focus:ring-1 focus:ring-[#d9b24c]/70 ${
+                    className={`group flex w-full items-start gap-2 rounded-lg px-2 text-left transition-colors hover:bg-[#faf6ee] focus:bg-[#faf6ee] focus:outline-none focus:ring-1 focus:ring-[#9a6f18]/70 dark:hover:bg-[#0d0d0d] dark:focus:bg-[#0d0d0d] dark:focus:ring-[#d9b24c]/70 ${
                       monthEvents.length >= 5 ? 'py-1' : 'py-1.5'
-                    }`}
+                    } ${isCanceled ? 'opacity-70' : ''}`}
                   >
                     <EventDot category={evt.category} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="text-[0.84rem] font-semibold leading-snug text-[#ffc069] tabular-nums break-words group-hover:text-[#ffd696]">
+                        <span
+                          className={`text-[0.84rem] font-semibold leading-snug tabular-nums break-words ${
+                            isCanceled
+                              ? 'text-red-600 line-through dark:text-red-400'
+                              : isPostponed
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-[#b45309] group-hover:text-[#92400e] dark:text-[#ffc069] dark:group-hover:text-[#ffd696]'
+                          }`}
+                        >
                           {formatShortDate(evt.date)} · {evt.label}
+                          {isCanceled ? ' (Cancelada)' : isPostponed ? ' (Adiada)' : isDone ? ' (Realizada)' : ''}
                         </span>
                         {evt.time && (
-                          <span className="mt-0.5 shrink-0 text-[0.78rem] font-medium tabular-nums text-[#cfc6b0]">
+                          <span className="mt-0.5 shrink-0 text-[0.78rem] font-medium tabular-nums text-[#5c503e] dark:text-[#cfc6b0]">
                             {evt.time}
+                            {evt.endTime ? `–${evt.endTime}` : ''}
                           </span>
                         )}
                       </div>
                       <p
-                        className={`mt-0.5 text-[#f5efe0] break-words ${
+                        className={`mt-0.5 break-words ${
+                          isCanceled
+                            ? 'text-[#7a6f5d] line-through dark:text-[#a69d88]'
+                            : 'text-[#1e1b14] dark:text-[#f5efe0]'
+                        } ${
                           monthEvents.length >= 5
                             ? 'text-[0.75rem] leading-[1.34]'
                             : 'text-[0.79rem] leading-[1.4]'
@@ -295,18 +312,18 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                         {evt.title}
                       </p>
                       {(evt.host || hasLocation || checklistDone > 0) && (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[0.71rem] leading-snug text-[#c8bfa8] break-words">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[0.71rem] leading-snug text-[#5c503e] dark:text-[#c8bfa8] break-words">
                           {evt.host && <span>Resp.: {evt.host}</span>}
                           {hasLocation && <span>{evt.location}</span>}
                           {checklistDone > 0 && (
-                            <span className="shrink-0 font-medium text-[#72e0a1]">
+                            <span className="shrink-0 font-medium text-emerald-700 dark:text-[#72e0a1]">
                               ✓ {checklistDone}/{checklistTotal}
                             </span>
                           )}
                         </div>
                       )}
                       {evt.category === 'birthday' && quarterlyBirthdayMembers.length > 0 && (
-                        <p className="mt-1 text-[0.72rem] font-medium leading-snug text-[#f5dc8e] break-words">
+                        <p className="mt-1 text-[0.72rem] font-medium leading-snug text-[#7a540e] dark:text-[#f5dc8e] break-words">
                           Aniv.:{' '}
                           {quarterlyBirthdayMembers
                             .map((m) => formatBirthdayMemberShort(m))
@@ -320,7 +337,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             })}
 
             {monthEvents.length === 0 && (
-              <li className="px-2 py-2 text-xs italic text-[#a69d88]">
+              <li className="px-2 py-2 text-xs italic text-[#6b5f4d] dark:text-[#a69d88]">
                 Nenhum encontro do GP corresponde ao filtro atual.
               </li>
             )}
@@ -332,34 +349,34 @@ export const MonthCard: React.FC<MonthCardProps> = ({
       {showChurchServices ? (
         <div
           data-church-footer="true"
-          className="mt-auto border-t border-[#1e7f46]/35 bg-[#070707] px-5 py-3.5"
+          className="mt-auto border-t border-[#1e7f46]/25 bg-[#f4f8f5] px-5 py-3.5 dark:border-[#1e7f46]/35 dark:bg-[#070707]"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <EventDot category="church" />
-              <strong className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#72e0a1]">
+              <strong className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#156536] dark:text-[#72e0a1]">
                 Cultos na igreja
               </strong>
             </div>
-            <span className="rounded-md border border-[#1e7f46]/45 bg-black px-2 py-0.5 text-[10.5px] font-medium text-[#c8bfa8] tabular-nums">
+            <span className="rounded-md border border-[#1e7f46]/35 bg-white px-2 py-0.5 text-[10.5px] font-medium text-[#2c4a38] tabular-nums dark:border-[#1e7f46]/45 dark:bg-black dark:text-[#c8bfa8]">
               {totalChurchServices} cultos
             </span>
           </div>
 
-          <div className="mt-2.5 grid grid-cols-2 divide-x divide-[#1f1f1f] border-t border-[#171717] pt-2.5">
+          <div className="mt-2.5 grid grid-cols-2 divide-x divide-[#dce9e0] border-t border-[#dce9e0] pt-2.5 dark:divide-[#1f1f1f] dark:border-[#171717]">
             <div className="pr-2.5">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#a69d88]">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#557060] dark:text-[#a69d88]">
                 Quartas
               </span>
-              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#f5efe0] tabular-nums">
+              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#1c2b22] tabular-nums dark:text-[#f5efe0]">
                 {churchServices.wednesdays.join(', ')}
               </span>
             </div>
             <div className="pl-2.5">
-              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#a69d88]">
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#557060] dark:text-[#a69d88]">
                 Domingos
               </span>
-              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#f5efe0] tabular-nums">
+              <span className="mt-0.5 block text-[13px] font-semibold leading-snug text-[#1c2b22] tabular-nums dark:text-[#f5efe0]">
                 {churchServices.sundays.join(', ')}
               </span>
             </div>
@@ -368,9 +385,9 @@ export const MonthCard: React.FC<MonthCardProps> = ({
       ) : (
         <div
           data-church-footer="true"
-          className="mt-auto flex items-center justify-between border-t border-[#261e0c] bg-[#070707] px-5 py-2.5 text-[11px] text-[#c8bfa8] tabular-nums"
+          className="mt-auto flex items-center justify-between border-t border-[#e8dec9] bg-[#faf7f0] px-5 py-2.5 text-[11px] text-[#5c503e] tabular-nums dark:border-[#261e0c] dark:bg-[#070707] dark:text-[#c8bfa8]"
         >
-          <span className="font-medium text-[#d9b24c]">{monthMeta.shortName} · {year}</span>
+          <span className="font-medium text-[#7a540e] dark:text-[#d9b24c]">{monthMeta.shortName} · {year}</span>
           <span>
             {monthEvents.length}{' '}
             {monthEvents.length === 1 ? 'encontro listado' : 'encontros listados'}

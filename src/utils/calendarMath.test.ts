@@ -14,6 +14,7 @@ import {
   formatWhatsAppInvite,
   generateIcsContent,
   getBirthdayMembersForCelebrationMonth,
+  getBirthdaysForMonths,
   getChurchServicesForMonth,
   getLockedBirthdayMonthsMap,
   getNextUpcomingBirthdays,
@@ -25,6 +26,7 @@ import {
   isCalendarSyncedWithCadence,
   isCalendarSyncedWithSchedule,
   lockCelebrationRule,
+  pickNextCelebrationRule,
   removeCelebrationRule,
   syncEventsWithBirthdayCadence,
   syncEventsWithBirthdaySchedule,
@@ -360,5 +362,36 @@ test('lockCelebrationRule and unlockCelebrationRule protect locked months and ke
   assert.deepEqual(unlocked.nextRules[0].months, [4, 5, 6]);
   assert.deepEqual(getUnassignedBirthdayMonths(unlocked.nextRules), [1, 2, 3, 7, 8, 9, 10, 11, 12]);
 });
+
+test('pickNextCelebrationRule and getBirthdaysForMonths filter upcoming birthdays by marked or locked months', () => {
+  const sampleMembers = [
+    { id: 'm1', name: 'Ana', day: 20, month: 1 },
+    { id: 'm2', name: 'Bruno', day: 5, month: 3 },
+    { id: 'm3', name: 'Carla', day: 12, month: 4 },
+    { id: 'm4', name: 'Daniel', day: 25, month: 12 },
+  ];
+
+  // Marking Jan and Mar returns only Ana (Jan) and Bruno (Mar) in chronological order
+  const markedJanMar = getBirthdaysForMonths(sampleMembers, [3, 1], 1, 10, 2027);
+  assert.deepEqual(
+    markedJanMar.map((m) => m.name),
+    ['Ana', 'Bruno']
+  );
+  assert.equal(markedJanMar[0].daysUntil, 10);
+
+  // Empty marked months returns empty array
+  assert.deepEqual(getBirthdaysForMonths(sampleMembers, [], 1, 10, 2027), []);
+
+  // pickNextCelebrationRule picks rule covering current month, or wraps around when only earlier months are locked
+  const partialRules = lockCelebrationRule([], [1, 2, 3], 3);
+  const pickedInDec = pickNextCelebrationRule(partialRules, 12);
+  assert.deepEqual(pickedInDec?.months, [1, 2, 3]);
+
+  const twoRules = lockCelebrationRule(partialRules, [4, 5, 6], 6);
+  assert.deepEqual(pickNextCelebrationRule(twoRules, 5)?.months, [4, 5, 6]);
+  assert.deepEqual(pickNextCelebrationRule(twoRules, 11)?.months, [1, 2, 3]);
+  assert.equal(pickNextCelebrationRule([], 12), null);
+});
+
 
 

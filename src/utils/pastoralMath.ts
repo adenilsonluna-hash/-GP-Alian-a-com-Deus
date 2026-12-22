@@ -191,30 +191,70 @@ export function syncBirthdaysFromCouples(
 export function countMembersAndFamily(couples: GroupCouple[]): {
   couplesCount: number;
   activeCouplesCount: number;
+  inactiveCouplesCount: number;
+  linkedCouplesCount: number;
+  activeLinkedCouplesCount: number;
+  individualMembersCount: number;
   spousesCount: number;
+  activeMembersCount: number;
+  inactiveMembersCount: number;
   familyMembersCount: number;
   totalPeopleCount: number;
 } {
   let spousesCount = 0;
+  let activeMembersCount = 0;
+  let inactiveMembersCount = 0;
   let familyMembersCount = 0;
+  let activeCouplesCount = 0;
+  let linkedCouplesCount = 0;
+  let activeLinkedCouplesCount = 0;
+  let individualMembersCount = 0;
 
   for (const couple of couples) {
-    if (couple.spouse1?.name && couple.spouse2?.name) {
-      spousesCount += 2;
-    } else if (couple.spouse1?.name || couple.spouse2?.name) {
-      spousesCount += 1;
+    const isEffectiveActive = couple.active && couple.groupStatus !== 'afastado';
+    if (isEffectiveActive) {
+      activeCouplesCount += 1;
+    }
+
+    let memberCountInRecord = 1;
+    let isLinked = false;
+    if (couple.spouse1?.name?.trim() && couple.spouse2?.name?.trim()) {
+      memberCountInRecord = 2;
+      isLinked = true;
+    } else if (couple.spouse1?.name?.trim() || couple.spouse2?.name?.trim()) {
+      memberCountInRecord = 1;
+      isLinked = false;
     } else if (couple.names.includes(' e ') || couple.names.includes('&')) {
-      spousesCount += 2;
+      memberCountInRecord = 2;
+      isLinked = true;
+    }
+
+    if (isLinked) {
+      linkedCouplesCount += 1;
+      if (isEffectiveActive) activeLinkedCouplesCount += 1;
     } else {
-      spousesCount += 1;
+      individualMembersCount += 1;
+    }
+
+    spousesCount += memberCountInRecord;
+    if (isEffectiveActive) {
+      activeMembersCount += memberCountInRecord;
+    } else {
+      inactiveMembersCount += memberCountInRecord;
     }
     familyMembersCount += couple.familyMembers?.length ?? 0;
   }
 
   return {
     couplesCount: couples.length,
-    activeCouplesCount: couples.filter((c) => c.active).length,
+    activeCouplesCount,
+    inactiveCouplesCount: couples.length - activeCouplesCount,
+    linkedCouplesCount,
+    activeLinkedCouplesCount,
+    individualMembersCount,
     spousesCount,
+    activeMembersCount,
+    inactiveMembersCount,
     familyMembersCount,
     totalPeopleCount: spousesCount + familyMembersCount,
   };
@@ -246,6 +286,7 @@ export function computeCoupleAttendanceInsights(
 ): CoupleAttendanceInsight[] {
   const sortedCompletedEvents = [...events]
     .filter((evt) => {
+      if (evt.status === 'cancelada') return false;
       const rec = attendance[evt.id];
       if (!rec?.completed) return false;
       const parsed = parseIsoDate(evt.date);
@@ -260,7 +301,7 @@ export function computeCoupleAttendanceInsights(
     .sort((a, b) => a.date.localeCompare(b.date));
 
   return couples
-    .filter((c) => c.active)
+    .filter((c) => c.active && c.groupStatus !== 'afastado')
     .map((couple) => {
       let presentCount = 0;
       let partialCount = 0;

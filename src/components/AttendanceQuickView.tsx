@@ -1,10 +1,10 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
-  ClipboardCheck,
   FastForward,
   Lock,
   MapPin,
@@ -12,14 +12,18 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
+  Unlock,
   UserCheck,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
   AttendanceMap,
+  AttendanceMetaPatch,
   CalendarEvent,
   EventCategory,
   GroupCouple,
@@ -46,8 +50,21 @@ import {
   getDisplayRegistrationCode,
   sortCouplesByRegistrationCode,
 } from '../utils/memberCode';
+import { isCoupleEffectivelyActive, isCoupleRecordLinked } from '../utils/memberSync';
 import { getCoupleSpouseFirstNames } from '../utils/nameFormat';
+import {
+  buildCloseMeetingSummary,
+  formatLockTimestamp,
+  getPresenceChangeGuard,
+  isMeetingAttendanceLocked,
+  isMeetingPersistedClosed,
+  PRESENCE_STATUS_LABELS,
+} from '../utils/attendanceLockMath';
 import { PresenceStatusFilter } from '../utils/presenceMatrixMath';
+import {
+  AttendanceConfirmModal,
+  AttendanceConfirmModalProps,
+} from './AttendanceConfirmModal';
 import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface AttendanceQuickViewProps {
@@ -69,10 +86,7 @@ interface AttendanceQuickViewProps {
   onAddMeetingGuest: (eventId: string, guest: Omit<MeetingGuest, 'id'>) => void;
   onToggleMeetingGuestAttended: (eventId: string, guestId: string) => void;
   onRemoveMeetingGuest: (eventId: string, guestId: string) => void;
-  onUpdateEventAttendance: (
-    eventId: string,
-    patch: { visitorsCount?: number; completed?: boolean; presentCoupleIds?: string[] }
-  ) => void;
+  onUpdateEventAttendance: (eventId: string, patch: AttendanceMetaPatch) => void;
   onOpenEventWhatsApp: (event: CalendarEvent) => void;
   onSetIndividualSpousePresence?: (
     eventId: string,
@@ -126,6 +140,7 @@ export function AttendanceQuickView({
   const [coupleQuery, setCoupleQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<PresenceStatusFilter>('all');
   const [guestRowCoupleId, setGuestRowCoupleId] = useState<string | null>(null);
+  const [individualRowCoupleId, setIndividualRowCoupleId] = useState<string | null>(null);
   const [rowGuestName, setRowGuestName] = useState('');
   const [rowGuestGroup, setRowGuestGroup] = useState(groupName);
   const [rowGuestError, setRowGuestError] = useState('');
@@ -135,6 +150,13 @@ export function AttendanceQuickView({
   const [unlinkedGuestName, setUnlinkedGuestName] = useState('');
   const [unlinkedGuestGroup, setUnlinkedGuestGroup] = useState(groupName);
   const [unlinkedGuestError, setUnlinkedGuestError] = useState('');
+
+  // Safety lock & confirmation state
+  const [unlockedEventId, setUnlockedEventId] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<Omit<
+    AttendanceConfirmModalProps,
+    'open' | 'onCancel'
+  > | null>(null);
 
   const effectiveSelectedEventId = useMemo(() => {
     if (sortedEvents.some((e) => e.id === selectedEventId)) return selectedEventId;
@@ -147,7 +169,7 @@ export function AttendanceQuickView({
   );
 
   const activeCouples = useMemo(
-    () => sortCouplesByRegistrationCode(couples.filter((c) => c.active)),
+    () => sortCouplesByRegistrationCode(couples.filter((c) => isCoupleEffectivelyActive(c))),
     [couples]
   );
 
@@ -195,10 +217,20 @@ export function AttendanceQuickView({
     () => structuredGuests.filter((g) => !isGuestConfirmedPresent(g)).length,
     [structuredGuests]
   );
-  const isCompleted = Boolean(record?.completed);
+  const isClosedPersisted = isMeetingPersistedClosed(record);
+  const isMeetingLocked = isMeetingAttendanceLocked(record, unlockedEventId);
+  const isTempUnlocked = isClosedPersisted && !isMeetingLocked;
+  const closedAtFormatted = useMemo(
+    () => formatLockTimestamp(record?.closedAt),
+    [record?.closedAt]
+  );
 
+  // Auto re-lock temporary edit sessions and close open forms whenever switching meetings
   useEffect(() => {
+    setUnlockedEventId(null);
+    setPendingConfirm(null);
     setGuestRowCoupleId(null);
+    setIndividualRowCoupleId(null);
     setRowGuestName('');
     setRowGuestError('');
     setShowUnlinkedGuestForm(false);
@@ -332,36 +364,283 @@ export function AttendanceQuickView({
     );
   }
 
-  const handleMarkAllPresent = () => {
+  const requestCloseAndLockMeeting = () => {
+    const summary = buildCloseMeetingSummary(activeCouples, record);
+    const warnings: string[] = [];
+    if (summary.unmarked > 0) {
+      warnings.push(
+        `${summary.unmarked} ${summary.unmarked === 1 ? 'casal ainda está sem marcação' : 'casais ainda estão sem marcação'}.`
+      );
+    }
+    if (summary.pendingGuests > 0) {
+      warnings.push(
+        `${summary.pendingGuests} ${summary.pendingGuests === 1 ? 'convidado ainda aguarda confirmação' : 'convidados ainda aguardam confirmação'}.`
+      );
+    }
+
+    setPendingConfirm({
+      title: 'Fechar e travar encontro?',
+      description:
+        'Ao fechar o encontro, toda a lista de frequência ficará travada contra cliques ou desmarcações acidentais. Caso precise ajustar depois, será possível desbloquear com confirmação.',
+      tone: 'emerald',
+      icon: 'lock',
+      summaryItems: [
+        { label: 'Presentes', value: summary.present, accent: 'emerald' },
+        { label: 'Faltas', value: summary.absent, accent: 'amber' },
+        { label: 'Justif.', value: summary.partial, accent: 'gold' },
+        { label: 'Pendentes', value: summary.unmarked, accent: 'neutral' },
+        { label: 'Convidados', value: summary.confirmedGuests, accent: 'gold' },
+        { label: 'Preenchidos', value: `${summary.totalFilled}/${summary.totalActive}`, accent: 'neutral' },
+      ],
+      warningNote: warnings.length > 0 ? warnings.join(' ') : undefined,
+      confirmLabel: 'Confirmar e travar encontro',
+      cancelLabel: 'Continuar editando',
+      onConfirm: () => {
+        onUpdateEventAttendance(selectedEvent.id, {
+          completed: true,
+          locked: true,
+          closedAt: new Date().toISOString(),
+        });
+        setUnlockedEventId(null);
+        setGuestRowCoupleId(null);
+        setShowUnlinkedGuestForm(false);
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const requestUnlockForEdit = () => {
+    setPendingConfirm({
+      title: 'Desbloquear encontro fechado?',
+      description:
+        'Este encontro já foi encerrado e travado. Libere a edição temporária somente se precisar corrigir alguma presença, falta, justificativa ou convidado.',
+      tone: 'amber',
+      icon: 'unlock',
+      warningNote:
+        'A edição será liberada apenas nesta tela. Ao concluir, clique em Travar novamente (trocar de encontro ou atualizar a página trava automaticamente).',
+      requireCheckboxLabel: 'Confirmo que preciso editar os registros deste encontro fechado.',
+      confirmLabel: 'Liberar edição',
+      cancelLabel: 'Manter travado',
+      onConfirm: () => {
+        setUnlockedEventId(selectedEvent.id);
+        onUpdateEventAttendance(selectedEvent.id, {
+          lastUnlockedAt: new Date().toISOString(),
+        });
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const handleRelockMeeting = () => {
     onUpdateEventAttendance(selectedEvent.id, {
-      presentCoupleIds: activeCouples.map((c) => c.id),
       completed: true,
+      locked: true,
+      closedAt: new Date().toISOString(),
+    });
+    setUnlockedEventId(null);
+    setGuestRowCoupleId(null);
+    setShowUnlinkedGuestForm(false);
+  };
+
+  const requestReopenMeeting = () => {
+    setPendingConfirm({
+      title: 'Reabrir encontro permanentemente?',
+      description:
+        'O encontro deixará de ficar travado automaticamente até que você clique novamente em Fechar e travar encontro.',
+      tone: 'amber',
+      icon: 'unlock',
+      requireCheckboxLabel: 'Confirmo que desejo reabrir este encontro e remover a trava.',
+      confirmLabel: 'Reabrir encontro',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        onUpdateEventAttendance(selectedEvent.id, {
+          locked: false,
+        });
+        setUnlockedEventId(null);
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const handleMarkAllPresent = () => {
+    if (isMeetingLocked) return;
+    const overwriteCount = meetingCounts.absent + meetingCounts.partial;
+    setPendingConfirm({
+      title: 'Marcar todos os casais como presentes?',
+      description: `Todos os ${activeCouples.length} casais ativos serão marcados como Presente neste encontro.`,
+      tone: 'gold',
+      icon: 'shield',
+      warningNote:
+        overwriteCount > 0
+          ? `Atenção: ${overwriteCount} ${overwriteCount === 1 ? 'casal marcado com Falta ou Justif. será substituído' : 'casais marcados com Falta ou Justif. serão substituídos'} por Presente.`
+          : undefined,
+      confirmLabel: 'Marcar todos presentes',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        onUpdateEventAttendance(selectedEvent.id, {
+          presentCoupleIds: activeCouples.map((c) => c.id),
+          completed: true,
+        });
+        setPendingConfirm(null);
+      },
     });
   };
 
   const handleClearMeeting = () => {
-    if (onClearMeetingAttendance) {
-      onClearMeetingAttendance(selectedEvent.id);
-    } else {
-      onUpdateEventAttendance(selectedEvent.id, {
-        presentCoupleIds: [],
-        visitorsCount: 0,
-        completed: false,
-      });
-    }
+    if (isMeetingLocked) return;
+    const hasData = meetingCounts.filled > 0 || structuredGuests.length > 0;
+    setPendingConfirm({
+      title: 'Limpar toda a chamada deste encontro?',
+      description:
+        'Todas as marcações de presença, faltas, justificativas e convidados registrados neste encontro serão removidas.',
+      tone: 'danger',
+      icon: 'warning',
+      warningNote: hasData
+        ? `Serão apagados ${meetingCounts.filled} ${meetingCounts.filled === 1 ? 'registro de casal' : 'registros de casais'}${structuredGuests.length > 0 ? ` e ${structuredGuests.length} ${structuredGuests.length === 1 ? 'convidado' : 'convidados'}` : ''}. Esta ação não pode ser desfeita.`
+        : 'Este encontro já está sem marcações.',
+      requireCheckboxLabel: hasData
+        ? 'Confirmo que desejo zerar toda a chamada deste encontro.'
+        : undefined,
+      confirmLabel: 'Sim, zerar chamada',
+      cancelLabel: 'Manter chamada',
+      onConfirm: () => {
+        if (onClearMeetingAttendance) {
+          onClearMeetingAttendance(selectedEvent.id);
+        } else {
+          onUpdateEventAttendance(selectedEvent.id, {
+            presentCoupleIds: [],
+            visitorsCount: 0,
+            completed: false,
+            locked: false,
+          });
+        }
+        setUnlockedEventId(null);
+        setPendingConfirm(null);
+      },
+    });
   };
 
   const handleToggleStatus = (
-    coupleId: string,
+    couple: GroupCouple,
     targetStatus: PresenceStatus,
     currentStatus: PresenceStatus | null,
     partialNote?: string
   ) => {
-    if (currentStatus === targetStatus && onClearCouplePresence) {
-      onClearCouplePresence(selectedEvent.id, coupleId);
+    if (isMeetingLocked) return;
+
+    const guard = getPresenceChangeGuard(currentStatus, targetStatus);
+    if (guard === 'direct') {
+      onSetCouplePresence(selectedEvent.id, couple.id, targetStatus, partialNote);
       return;
     }
-    onSetCouplePresence(selectedEvent.id, coupleId, targetStatus, partialNote);
+
+    if (guard === 'confirm-unmark' && onClearCouplePresence && currentStatus) {
+      setPendingConfirm({
+        title: 'Confirmar desmarcação?',
+        description:
+          'Para evitar cliques acidentais, confirme se realmente deseja remover a marcação deste casal.',
+        tone: 'amber',
+        icon: 'shield',
+        statusTransition: {
+          coupleName: couple.names,
+          fromLabel: PRESENCE_STATUS_LABELS[currentStatus],
+          toLabel: 'Sem marcação (Pendente)',
+        },
+        confirmLabel: 'Sim, desmarcar',
+        cancelLabel: 'Manter como está',
+        onConfirm: () => {
+          onClearCouplePresence(selectedEvent.id, couple.id);
+          setPendingConfirm(null);
+        },
+      });
+      return;
+    }
+
+    if (guard === 'confirm-change' && currentStatus) {
+      setPendingConfirm({
+        title: 'Confirmar alteração de status?',
+        description:
+          'Este casal já possui uma marcação registrada. Confirme para alterar o status com segurança.',
+        tone: 'gold',
+        icon: 'shield',
+        statusTransition: {
+          coupleName: couple.names,
+          fromLabel: PRESENCE_STATUS_LABELS[currentStatus],
+          toLabel: PRESENCE_STATUS_LABELS[targetStatus],
+        },
+        confirmLabel: 'Confirmar alteração',
+        cancelLabel: 'Manter como está',
+        onConfirm: () => {
+          onSetCouplePresence(selectedEvent.id, couple.id, targetStatus, partialNote);
+          setPendingConfirm(null);
+        },
+      });
+      return;
+    }
+
+    onSetCouplePresence(selectedEvent.id, couple.id, targetStatus, partialNote);
+  };
+
+  const handleToggleSpouseCheckbox = (
+    couple: GroupCouple,
+    spouseName: string,
+    nextChecked: boolean,
+    patch: IndividualSpousePresence
+  ) => {
+    if (isMeetingLocked || !onSetIndividualSpousePresence) return;
+    if (nextChecked) {
+      onSetIndividualSpousePresence(selectedEvent.id, couple.id, patch);
+      return;
+    }
+    setPendingConfirm({
+      title: 'Desmarcar presença do cônjuge?',
+      description: `Confirme se deseja remover a presença individual de ${spouseName} (${couple.names}).`,
+      tone: 'amber',
+      icon: 'shield',
+      confirmLabel: 'Sim, desmarcar',
+      cancelLabel: 'Manter marcado',
+      onConfirm: () => {
+        onSetIndividualSpousePresence(selectedEvent.id, couple.id, patch);
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const handleToggleGuestAttendedSafe = (guest: MeetingGuest) => {
+    if (isMeetingLocked) return;
+    const confirmed = isGuestConfirmedPresent(guest);
+    if (!confirmed) {
+      onToggleMeetingGuestAttended(selectedEvent.id, guest.id);
+      return;
+    }
+    setPendingConfirm({
+      title: 'Desconfirmar comparecimento do convidado?',
+      description: `O convidado "${guest.name}" voltará para o status de previsto e deixará de contar nos totais confirmados.`,
+      tone: 'amber',
+      icon: 'shield',
+      confirmLabel: 'Desconfirmar',
+      cancelLabel: 'Manter confirmado',
+      onConfirm: () => {
+        onToggleMeetingGuestAttended(selectedEvent.id, guest.id);
+        setPendingConfirm(null);
+      },
+    });
+  };
+
+  const handleRemoveGuestSafe = (guest: MeetingGuest) => {
+    if (isMeetingLocked) return;
+    setPendingConfirm({
+      title: 'Remover convidado do encontro?',
+      description: `Deseja realmente excluir "${guest.name}" da lista de convidados deste encontro?`,
+      tone: 'danger',
+      icon: 'warning',
+      confirmLabel: 'Remover convidado',
+      cancelLabel: 'Manter convidado',
+      onConfirm: () => {
+        onRemoveMeetingGuest(selectedEvent.id, guest.id);
+        setPendingConfirm(null);
+      },
+    });
   };
 
   const handleStepMeeting = (delta: -1 | 1) => {
@@ -371,6 +650,7 @@ export function AttendanceQuickView({
 
   const handleAddRowGuest = (e: FormEvent, coupleId: string) => {
     e.preventDefault();
+    if (isMeetingLocked) return;
     const cleaned = rowGuestName.trim();
     if (cleaned.length < 2) {
       setRowGuestError('Informe o nome do convidado.');
@@ -389,6 +669,7 @@ export function AttendanceQuickView({
 
   const handleAddUnlinkedGuest = (e: FormEvent) => {
     e.preventDefault();
+    if (isMeetingLocked) return;
     const cleaned = unlinkedGuestName.trim();
     if (cleaned.length < 2) {
       setUnlinkedGuestError('Informe o nome do convidado.');
@@ -641,21 +922,37 @@ export function AttendanceQuickView({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateEventAttendance(selectedEvent.id, { completed: !isCompleted })
-              }
-              aria-pressed={isCompleted}
-              className={`inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-semibold transition-colors ${
-                isCompleted
-                  ? 'border-[#1e7f46] bg-[#081a0f] text-[#72e0a1] hover:border-[#72e0a1]'
-                  : 'border-[#d9b24c] bg-[#d9b24c] text-black hover:bg-[#f2d98c]'
-              }`}
-            >
-              <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isCompleted ? 'Encontro realizado' : 'Marcar realizado'}</span>
-            </button>
+            {isMeetingLocked ? (
+              <button
+                type="button"
+                data-testid="header-unlock-meeting-btn"
+                onClick={requestUnlockForEdit}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46] bg-[#081a0f] px-3 text-xs font-semibold text-[#72e0a1] transition-colors hover:border-[#72e0a1]"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Fechado e travado · Editar</span>
+              </button>
+            ) : isTempUnlocked ? (
+              <button
+                type="button"
+                data-testid="header-relock-meeting-btn"
+                onClick={handleRelockMeeting}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#d9b24c] px-3 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Travar encontro novamente</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="close-lock-meeting-btn"
+                onClick={requestCloseAndLockMeeting}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#d9b24c] px-3 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+              >
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Fechar e travar encontro</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -714,11 +1011,18 @@ export function AttendanceQuickView({
                       <span className="max-w-[140px] truncate">
                         {evt.label || CATEGORY_TEXT[evt.category]}
                       </span>
-                      {done && (
-                        <Check
+                      {attendance[evt.id]?.locked ? (
+                        <Lock
                           className={`h-3 w-3 shrink-0 ${active ? 'text-black' : 'text-[#72e0a1]'}`}
-                          aria-label="Realizado"
+                          aria-label="Fechado e travado"
                         />
+                      ) : (
+                        done && (
+                          <Check
+                            className={`h-3 w-3 shrink-0 ${active ? 'text-black' : 'text-[#72e0a1]'}`}
+                            aria-label="Realizado"
+                          />
+                        )
                       )}
                     </button>
                   );
@@ -738,9 +1042,121 @@ export function AttendanceQuickView({
         )}
       </section>
 
+      {/* Canceled Meeting Alert Banner */}
+      {selectedEvent.status === 'cancelada' && (
+        <div
+          role="alert"
+          data-testid="canceled-meeting-banner"
+          className="flex items-start gap-2.5 rounded-[14px] border border-red-700/70 bg-[#1a0808] px-4 py-3 text-xs text-red-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" aria-hidden="true" />
+          <p>
+            <strong>Reunião marcada como cancelada.</strong> Ela não entra nas médias de frequência
+            do grupo, preservando o histórico real dos encontros realizados.
+          </p>
+        </div>
+      )}
+
+      {/* Lock Protection Status Banner */}
+      {isMeetingLocked ? (
+        <section
+          role="status"
+          aria-live="polite"
+          data-testid="attendance-locked-banner"
+          className="flex flex-col gap-3 rounded-[14px] border border-[#1e7f46]/70 bg-[#06140c] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#1e7f46] bg-[#0a2415] text-[#72e0a1]"
+              aria-hidden="true"
+            >
+              <Lock className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-[#72e0a1]">
+                Encontro fechado e travado
+              </p>
+              <p className="mt-0.5 text-xs text-[#c8e6d5]">
+                A chamada está protegida contra cliques e desmarcações acidentais
+                {closedAtFormatted ? ` · Fechado em ${closedAtFormatted}` : ''}.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            data-testid="unlock-meeting-btn"
+            onClick={requestUnlockForEdit}
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#161205] px-3.5 text-xs font-semibold text-[#f5dc8e] transition-colors hover:bg-[#d9b24c] hover:text-black"
+          >
+            <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Desbloquear para editar</span>
+          </button>
+        </section>
+      ) : isTempUnlocked ? (
+        <section
+          role="status"
+          aria-live="polite"
+          data-testid="attendance-temp-edit-banner"
+          className="flex flex-col gap-3 rounded-[14px] border border-[#d9b24c]/80 bg-[#1a1305] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#d9b24c]/70 bg-[#261c07] text-[#f5dc8e]"
+              aria-hidden="true"
+            >
+              <Unlock className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-[#f5dc8e]">
+                Modo de edição temporária ativo
+              </p>
+              <p className="mt-0.5 text-xs text-[#e0d2b0]">
+                Alterações liberadas com confirmação neste encontro fechado. Ao concluir, trave
+                novamente (trocar de data trava automaticamente).
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="reopen-meeting-btn"
+              onClick={requestReopenMeeting}
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black px-3 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#ffc069] hover:text-[#ffc069]"
+            >
+              <span>Reabrir encontro</span>
+            </button>
+            <button
+              type="button"
+              data-testid="relock-meeting-btn"
+              onClick={handleRelockMeeting}
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#d9b24c] px-3.5 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Concluir e travar novamente</span>
+            </button>
+          </div>
+        </section>
+      ) : (
+        <div
+          data-testid="attendance-safety-hint"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#32270f] bg-[#080704] px-4 py-2.5 text-xs text-[#c8bfa8]"
+        >
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#d9b24c]" aria-hidden="true" />
+            <span>
+              Trava ativa: casais já marcados exigem confirmação para alterar ou desmarcar. Ao
+              finalizar, clique em <strong className="text-[#f5dc8e]">Fechar e travar encontro</strong>.
+            </span>
+          </span>
+        </div>
+      )}
+
       {/* Main Unified Attendance & Guests Table */}
       <section
         aria-label="Lista de frequência dos casais"
+        data-locked={isMeetingLocked ? 'true' : 'false'}
         className="overflow-hidden rounded-[14px] border border-[#4a3a14] bg-black"
       >
         {/* List Toolbar: Row 1 Quick Filters, Row 2 Search + Bulk Actions */}
@@ -795,16 +1211,28 @@ export function AttendanceQuickView({
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={isMeetingLocked}
+                title={
+                  isMeetingLocked
+                    ? 'Encontro travado · desbloqueie para editar'
+                    : 'Marcar todos os casais ativos como presentes (com confirmação)'
+                }
                 onClick={handleMarkAllPresent}
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46]/70 bg-black px-3 text-xs font-medium text-[#72e0a1] transition-colors hover:border-[#72e0a1]"
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46]/70 bg-black px-3 text-xs font-medium text-[#72e0a1] transition-colors hover:border-[#72e0a1] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Todos presentes</span>
               </button>
               <button
                 type="button"
+                disabled={isMeetingLocked}
+                title={
+                  isMeetingLocked
+                    ? 'Encontro travado · desbloqueie para editar'
+                    : 'Limpar todas as marcações deste encontro (com confirmação)'
+                }
                 onClick={handleClearMeeting}
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#ff9a1f] hover:text-[#ffc069]"
+                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#ff9a1f] hover:text-[#ffc069] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Limpar chamada</span>
@@ -857,6 +1285,13 @@ export function AttendanceQuickView({
               const spouseNames = getCoupleSpouseFirstNames(couple);
               const indPresence = record?.individualPresence?.[couple.id];
               const partialNote = record?.partialNotes?.[couple.id] ?? '';
+              const isLinkedCouple = isCoupleRecordLinked(couple);
+              const isIndividualPanelOpen =
+                isPartial || individualRowCoupleId === couple.id;
+              const effectiveSpouse1Present =
+                indPresence?.spouse1 !== undefined ? Boolean(indPresence.spouse1) : isPresent;
+              const effectiveSpouse2Present =
+                indPresence?.spouse2 !== undefined ? Boolean(indPresence.spouse2) : isPresent;
 
               return (
                 <li
@@ -893,14 +1328,39 @@ export function AttendanceQuickView({
                       </span>
 
                       <div className="min-w-0 flex-1">
-                        <p className="font-serif-display truncate text-lg font-bold leading-tight text-[#f5dc8e]">
-                          {couple.names}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-serif-display truncate text-lg font-bold leading-tight text-[#f5dc8e]">
+                            {couple.names}
+                          </p>
+                          <span className="rounded border border-[#3a2d10] bg-[#0b0904] px-1.5 py-0.5 text-[10px] font-medium text-[#c8bfa8]">
+                            {isLinkedCouple ? 'Casal' : 'Individual'}
+                          </span>
+                          {couple.groupStatus === 'visitante' && (
+                            <span className="rounded border border-[#2d4a7a] bg-[#091324] px-1.5 py-0.5 text-[10px] font-medium text-[#93c5fd]">
+                              Visitante
+                            </span>
+                          )}
+                          {couple.groupStatus === 'novo' && (
+                            <span className="rounded border border-[#8f6f22]/70 bg-[#1a1406] px-1.5 py-0.5 text-[10px] font-medium text-[#ffc069]">
+                              Novo
+                            </span>
+                          )}
+                        </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#a69d88] tabular-nums">
                           {shortNames.toLowerCase() !== couple.names.trim().toLowerCase() && (
                             <span>{shortNames}</span>
                           )}
                           {isUnmarked && <span className="text-[#8a816e]">Sem marcação</span>}
+                          {isLinkedCouple && isPartial && spouseNames && (
+                            <span className="text-[#f5dc8e]">
+                              ·{' '}
+                              {effectiveSpouse1Present && !effectiveSpouse2Present
+                                ? `Só ${spouseNames[0]}`
+                                : !effectiveSpouse1Present && effectiveSpouse2Present
+                                  ? `Só ${spouseNames[1]}`
+                                  : 'Justificado'}
+                            </span>
+                          )}
                           {confirmedCoupleGuests > 0 && (
                             <span className="font-medium text-[#72e0a1]">
                               · {confirmedCoupleGuests}{' '}
@@ -911,10 +1371,7 @@ export function AttendanceQuickView({
                           )}
                           {pendingCoupleGuests > 0 && (
                             <span className="text-[#ffc069]">
-                              · {pendingCoupleGuests}{' '}
-                              {pendingCoupleGuests === 1
-                                ? 'aguardando confirmação'
-                                : 'aguardando confirmação'}
+                              · {pendingCoupleGuests} aguardando confirmação
                             </span>
                           )}
                         </div>
@@ -930,13 +1387,22 @@ export function AttendanceQuickView({
                       >
                         <button
                           type="button"
+                          disabled={isMeetingLocked}
                           aria-pressed={isPresent}
-                          title={isPresent ? 'Clique novamente para desmarcar' : 'Marcar presença'}
-                          onClick={() => handleToggleStatus(couple.id, 'present', status)}
-                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                          title={
+                            isMeetingLocked
+                              ? 'Encontro travado · desbloqueie para alterar'
+                              : isPresent
+                                ? 'Marcado como presente · clique para desmarcar (com confirmação)'
+                                : status
+                                  ? 'Alterar para presente (com confirmação)'
+                                  : 'Marcar presença'
+                          }
+                          onClick={() => handleToggleStatus(couple, 'present', status)}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
                             isPresent
-                              ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
-                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#72e0a1] hover:text-[#72e0a1]'
+                              ? 'border-[#1e7f46] bg-[#1e7f46] text-white disabled:opacity-90'
+                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#72e0a1] hover:text-[#72e0a1] disabled:opacity-35'
                           }`}
                         >
                           <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -945,13 +1411,22 @@ export function AttendanceQuickView({
 
                         <button
                           type="button"
+                          disabled={isMeetingLocked}
                           aria-pressed={isAbsent}
-                          title={isAbsent ? 'Clique novamente para desmarcar' : 'Marcar falta'}
-                          onClick={() => handleToggleStatus(couple.id, 'absent', status)}
-                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                          title={
+                            isMeetingLocked
+                              ? 'Encontro travado · desbloqueie para alterar'
+                              : isAbsent
+                                ? 'Marcado como falta · clique para desmarcar (com confirmação)'
+                                : status
+                                  ? 'Alterar para falta (com confirmação)'
+                                  : 'Marcar falta'
+                          }
+                          onClick={() => handleToggleStatus(couple, 'absent', status)}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
                             isAbsent
-                              ? 'border-[#b84a14] bg-[#2a1106] text-[#ffc069]'
-                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#ff9a1f] hover:text-[#ffc069]'
+                              ? 'border-[#b84a14] bg-[#2a1106] text-[#ffc069] disabled:opacity-90'
+                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#ff9a1f] hover:text-[#ffc069] disabled:opacity-35'
                           }`}
                         >
                           <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -960,24 +1435,50 @@ export function AttendanceQuickView({
 
                         <button
                           type="button"
+                          disabled={isMeetingLocked}
                           aria-pressed={isPartial}
                           title={
-                            isPartial
-                              ? 'Clique novamente para desmarcar'
-                              : 'Presença parcial ou falta justificada'
+                            isMeetingLocked
+                              ? 'Encontro travado · desbloqueie para alterar'
+                              : isPartial
+                                ? 'Marcado como justificado · clique para desmarcar (com confirmação)'
+                                : status
+                                  ? 'Alterar para justificado (com confirmação)'
+                                  : 'Presença parcial ou falta justificada'
                           }
                           onClick={() =>
-                            handleToggleStatus(couple.id, 'partial', status, partialNote)
+                            handleToggleStatus(couple, 'partial', status, partialNote)
                           }
-                          className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                          className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
                             isPartial
-                              ? 'border-[#d9b24c] bg-[#1a1406] text-[#f5dc8e]'
-                              : 'border-[#2f2510] bg-black text-[#a69d88] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                              ? 'border-[#d9b24c] bg-[#1a1406] text-[#f5dc8e] disabled:opacity-90'
+                              : 'border-[#2f2510] bg-black text-[#a69d88] hover:border-[#8f6f22] hover:text-[#f5dc8e] disabled:opacity-35'
                           }`}
                         >
                           <Minus className="h-3 w-3" aria-hidden="true" />
                           <span>Justif.</span>
                         </button>
+
+                        {isLinkedCouple && onSetIndividualSpousePresence && spouseNames && (
+                          <button
+                            type="button"
+                            aria-expanded={isIndividualPanelOpen}
+                            title="Registrar presença individual de cada cônjuge sem duplicar registros"
+                            onClick={() =>
+                              setIndividualRowCoupleId((prev) =>
+                                prev === couple.id ? null : couple.id
+                              )
+                            }
+                            className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+                              isIndividualPanelOpen
+                                ? 'border-[#d9b24c] bg-[#1a1406] text-[#f5dc8e]'
+                                : 'border-[#2f2510] bg-black text-[#a69d88] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                            }`}
+                          >
+                            <Users className="h-3 w-3" aria-hidden="true" />
+                            <span>Individual</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -995,9 +1496,16 @@ export function AttendanceQuickView({
 
                       <button
                         type="button"
+                        disabled={isMeetingLocked}
                         aria-expanded={isGuestFormOpen}
                         aria-label={`Convidados trazidos por ${couple.names}`}
+                        title={
+                          isMeetingLocked
+                            ? 'Encontro travado · desbloqueie para gerenciar convidados'
+                            : undefined
+                        }
                         onClick={() => {
+                          if (isMeetingLocked) return;
                           if (isGuestFormOpen) {
                             setGuestRowCoupleId(null);
                             setRowGuestError('');
@@ -1008,7 +1516,7 @@ export function AttendanceQuickView({
                             setRowGuestError('');
                           }
                         }}
-                        className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors ${
+                        className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                           isGuestFormOpen || coupleGuests.length > 0
                             ? 'border-[#d9b24c]/75 bg-[#120e05] text-[#f5dc8e] hover:border-[#d9b24c]'
                             : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#d9b24c] hover:text-[#f5dc8e]'
@@ -1026,38 +1534,58 @@ export function AttendanceQuickView({
                     </div>
                   </div>
 
-                  {/* Inline Partial / Justified Details (only when Justif. is selected) */}
-                  {isPartial && (
+                  {/* Inline Individual Spouse & Justified Details (zero duplicate records) */}
+                  {isIndividualPanelOpen && (
                     <div className="border-t border-[#261e0c] bg-[#070603] px-4 py-2.5 sm:px-5 lg:pl-[74px]">
                       <div className="flex flex-wrap items-center gap-3">
-                        {onSetIndividualSpousePresence && spouseNames && (
+                        {isLinkedCouple && onSetIndividualSpousePresence && spouseNames && (
                           <div className="flex flex-wrap items-center gap-3 text-xs text-[#cfc6b0]">
-                            <span className="text-[11px] font-medium text-[#a69d88]">
-                              Compareceu:
+                            <span className="text-[11px] font-medium text-[#d9b24c]">
+                              Presença individual (consolidada no casal):
                             </span>
-                            <label className="inline-flex cursor-pointer items-center gap-1.5">
+                            <label
+                              className={`inline-flex items-center gap-1.5 ${
+                                isMeetingLocked ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
+                              }`}
+                            >
                               <input
                                 type="checkbox"
-                                checked={Boolean(indPresence?.spouse1)}
+                                disabled={isMeetingLocked}
+                                checked={effectiveSpouse1Present}
                                 onChange={(e) =>
-                                  onSetIndividualSpousePresence(selectedEvent.id, couple.id, {
-                                    spouse1: e.target.checked,
-                                    spouse2: Boolean(indPresence?.spouse2),
-                                  })
+                                  handleToggleSpouseCheckbox(
+                                    couple,
+                                    spouseNames[0],
+                                    e.target.checked,
+                                    {
+                                      spouse1: e.target.checked,
+                                      spouse2: effectiveSpouse2Present,
+                                    }
+                                  )
                                 }
                                 className="h-3.5 w-3.5 accent-[#d9b24c]"
                               />
                               <span>{spouseNames[0]}</span>
                             </label>
-                            <label className="inline-flex cursor-pointer items-center gap-1.5">
+                            <label
+                              className={`inline-flex items-center gap-1.5 ${
+                                isMeetingLocked ? 'cursor-not-allowed opacity-75' : 'cursor-pointer'
+                              }`}
+                            >
                               <input
                                 type="checkbox"
-                                checked={Boolean(indPresence?.spouse2)}
+                                disabled={isMeetingLocked}
+                                checked={effectiveSpouse2Present}
                                 onChange={(e) =>
-                                  onSetIndividualSpousePresence(selectedEvent.id, couple.id, {
-                                    spouse1: Boolean(indPresence?.spouse1),
-                                    spouse2: e.target.checked,
-                                  })
+                                  handleToggleSpouseCheckbox(
+                                    couple,
+                                    spouseNames[1],
+                                    e.target.checked,
+                                    {
+                                      spouse1: effectiveSpouse1Present,
+                                      spouse2: e.target.checked,
+                                    }
+                                  )
                                 }
                                 className="h-3.5 w-3.5 accent-[#d9b24c]"
                               />
@@ -1066,21 +1594,25 @@ export function AttendanceQuickView({
                           </div>
                         )}
 
-                        <input
-                          type="text"
-                          aria-label={`Justificativa de ${couple.names}`}
-                          value={partialNote}
-                          onChange={(e) =>
-                            onSetCouplePresence(
-                              selectedEvent.id,
-                              couple.id,
-                              'partial',
-                              e.target.value
-                            )
-                          }
-                          placeholder="Motivo ou observação (ex.: viagem, trabalho, apenas um cônjuge)..."
-                          className="h-8 min-w-[220px] flex-1 rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
-                        />
+                        {isPartial && (
+                          <input
+                            type="text"
+                            disabled={isMeetingLocked}
+                            aria-label={`Justificativa de ${couple.names}`}
+                            value={partialNote}
+                            onChange={(e) => {
+                              if (isMeetingLocked) return;
+                              onSetCouplePresence(
+                                selectedEvent.id,
+                                couple.id,
+                                'partial',
+                                e.target.value
+                              );
+                            }}
+                            placeholder="Motivo ou observação (ex.: viagem, trabalho, apenas um cônjuge)..."
+                            className="h-8 min-w-[220px] flex-1 rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+                          />
+                        )}
                       </div>
                     </div>
                   )}
@@ -1112,16 +1644,15 @@ export function AttendanceQuickView({
                                 )}
                                 <button
                                   type="button"
+                                  disabled={isMeetingLocked}
                                   aria-pressed={confirmed}
                                   aria-label={
                                     confirmed
                                       ? `Desconfirmar comparecimento do convidado ${guest.name}`
                                       : `Confirmar comparecimento do convidado ${guest.name}`
                                   }
-                                  onClick={() =>
-                                    onToggleMeetingGuestAttended(selectedEvent.id, guest.id)
-                                  }
-                                  className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors ${
+                                  onClick={() => handleToggleGuestAttendedSafe(guest)}
+                                  className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                                     confirmed
                                       ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
                                       : 'border-[#d9b24c]/70 bg-[#141005] text-[#f5dc8e] hover:bg-[#d9b24c] hover:text-black'
@@ -1132,9 +1663,10 @@ export function AttendanceQuickView({
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={isMeetingLocked}
                                   aria-label={`Remover convidado ${guest.name}`}
-                                  onClick={() => onRemoveMeetingGuest(selectedEvent.id, guest.id)}
-                                  className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] transition-colors hover:text-[#ffc069]"
+                                  onClick={() => handleRemoveGuestSafe(guest)}
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] transition-colors hover:text-[#ffc069] disabled:cursor-not-allowed disabled:opacity-35"
                                 >
                                   <Trash2 className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -1144,7 +1676,7 @@ export function AttendanceQuickView({
                         </div>
                       )}
 
-                      {isGuestFormOpen && (
+                      {isGuestFormOpen && !isMeetingLocked && (
                         <div className="space-y-1.5">
                           <form
                             onSubmit={(e) => handleAddRowGuest(e, couple.id)}
@@ -1226,14 +1758,15 @@ export function AttendanceQuickView({
                     <span>{guest.name}</span>
                     <button
                       type="button"
+                      disabled={isMeetingLocked}
                       aria-pressed={confirmed}
                       aria-label={
                         confirmed
                           ? `Desconfirmar comparecimento do convidado avulso ${guest.name}`
                           : `Confirmar comparecimento do convidado avulso ${guest.name}`
                       }
-                      onClick={() => onToggleMeetingGuestAttended(selectedEvent.id, guest.id)}
-                      className={`inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-semibold transition-colors ${
+                      onClick={() => handleToggleGuestAttendedSafe(guest)}
+                      className={`inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                         confirmed
                           ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
                           : 'border-[#d9b24c]/70 bg-[#141005] text-[#f5dc8e] hover:bg-[#d9b24c] hover:text-black'
@@ -1243,9 +1776,10 @@ export function AttendanceQuickView({
                     </button>
                     <button
                       type="button"
+                      disabled={isMeetingLocked}
                       aria-label={`Remover convidado avulso ${guest.name}`}
-                      onClick={() => onRemoveMeetingGuest(selectedEvent.id, guest.id)}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] hover:text-[#ffc069]"
+                      onClick={() => handleRemoveGuestSafe(guest)}
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] hover:text-[#ffc069] disabled:cursor-not-allowed disabled:opacity-35"
                     >
                       <Trash2 className="h-3 w-3" aria-hidden="true" />
                     </button>
@@ -1256,18 +1790,25 @@ export function AttendanceQuickView({
 
             <button
               type="button"
+              disabled={isMeetingLocked}
+              title={
+                isMeetingLocked
+                  ? 'Encontro travado · desbloqueie para registrar convidados'
+                  : undefined
+              }
               onClick={() => {
+                if (isMeetingLocked) return;
                 setShowUnlinkedGuestForm((prev) => !prev);
                 setUnlinkedGuestError('');
               }}
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{showUnlinkedGuestForm ? 'Cancelar' : 'Convidado avulso'}</span>
             </button>
           </div>
 
-          {showUnlinkedGuestForm && (
+          {showUnlinkedGuestForm && !isMeetingLocked && (
             <form
               onSubmit={handleAddUnlinkedGuest}
               className="mt-2.5 flex flex-wrap items-center gap-2"
@@ -1307,6 +1848,22 @@ export function AttendanceQuickView({
           )}
         </div>
       </section>
+
+      <AttendanceConfirmModal
+        open={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title ?? ''}
+        description={pendingConfirm?.description ?? ''}
+        tone={pendingConfirm?.tone}
+        icon={pendingConfirm?.icon}
+        statusTransition={pendingConfirm?.statusTransition}
+        summaryItems={pendingConfirm?.summaryItems}
+        warningNote={pendingConfirm?.warningNote}
+        requireCheckboxLabel={pendingConfirm?.requireCheckboxLabel}
+        confirmLabel={pendingConfirm?.confirmLabel ?? 'Confirmar'}
+        cancelLabel={pendingConfirm?.cancelLabel}
+        onConfirm={() => pendingConfirm?.onConfirm()}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }

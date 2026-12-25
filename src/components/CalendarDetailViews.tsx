@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  LayoutGrid,
   MapPin,
   Plus,
   Users,
@@ -54,6 +55,7 @@ interface CalendarDetailViewsProps {
   onSelectEvent: (event: CalendarEvent) => void;
   onAddEventOnDate?: (isoDate: string) => void;
   onOpenDayView: (isoDate: string) => void;
+  onReturnToAnnual?: () => void;
 }
 
 export function CalendarDetailViews({
@@ -73,6 +75,7 @@ export function CalendarDetailViews({
   onSelectEvent,
   onAddEventOnDate,
   onOpenDayView,
+  onReturnToAnnual,
 }: CalendarDetailViewsProps) {
   const parsedFocused = parseIsoDate(focusedDate) ?? {
     year,
@@ -162,7 +165,17 @@ export function CalendarDetailViews({
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onReturnToAnnual && (
+              <button
+                type="button"
+                onClick={onReturnToAnnual}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d6c39a] bg-[#faf6ee] px-3 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#8a6212] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ver 12 meses</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => stepMonth(-1)}
@@ -466,7 +479,17 @@ export function CalendarDetailViews({
             </h2>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onReturnToAnnual && (
+              <button
+                type="button"
+                onClick={onReturnToAnnual}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d6c39a] bg-[#faf6ee] px-3 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#8a6212] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+              >
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Ver 12 meses</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => stepWeek(-1)}
@@ -661,6 +684,16 @@ export function CalendarDetailViews({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {onReturnToAnnual && (
+            <button
+              type="button"
+              onClick={onReturnToAnnual}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#d6c39a] bg-[#faf6ee] px-3 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#8a6212] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Ver 12 meses</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => stepDay(-1)}

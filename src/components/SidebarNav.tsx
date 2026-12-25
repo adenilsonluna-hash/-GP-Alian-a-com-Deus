@@ -2,9 +2,7 @@ import { useState } from 'react';
 import {
   BookMarked,
   BookOpen,
-  Cake,
   CalendarDays,
-  ClipboardCheck,
   Compass,
   Disc3,
   HelpCircle,
@@ -18,7 +16,6 @@ import {
   Settings,
   Sparkles,
   Sun,
-  Users,
   X,
 } from 'lucide-react';
 import { ViewMode } from '../types/calendar';
@@ -77,30 +74,9 @@ const PRIMARY_ITEMS: NavEntry[] = [
     label: 'Painel do Guia',
     icon: Compass,
     target: { view: 'guide' },
-    isActive: (v) => v === 'guide',
+    isActive: (v) =>
+      v === 'guide' || v === 'members' || v === 'analytics' || v === 'birthdays',
     adminOnly: true,
-  },
-  {
-    key: 'members',
-    label: 'Membros',
-    icon: Users,
-    target: { view: 'members' },
-    isActive: (v) => v === 'members',
-    adminOnly: true,
-  },
-  {
-    key: 'chamada',
-    label: 'Frequência',
-    icon: ClipboardCheck,
-    target: { view: 'analytics', presenceTab: 'chamada' },
-    isActive: (v) => v === 'analytics',
-  },
-  {
-    key: 'birthdays',
-    label: 'Aniversariantes',
-    icon: Cake,
-    target: { view: 'birthdays' },
-    isActive: (v) => v === 'birthdays',
   },
   {
     key: 'bible',

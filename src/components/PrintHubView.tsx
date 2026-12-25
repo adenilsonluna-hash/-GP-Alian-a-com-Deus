@@ -883,31 +883,33 @@ export function PrintHubView({
                                 }`}
                               >
                                 <div className="flex flex-1 flex-col p-3">
-                                  <div className="flex items-baseline justify-between">
-                                    <p
-                                      className={`font-serif-display text-lg font-bold leading-none ${
-                                        isLight ? 'text-[#7a560b]' : 'text-[#d9b24c]'
-                                      }`}
-                                    >
-                                      {monthMeta.name}
-                                    </p>
-                                    {monthMeta.isQuarterlyCelebration && (
-                                      <span
-                                        className={`text-[9px] font-medium ${
-                                          isLight ? 'text-[#4a4336]' : 'text-[#c8bfa8]'
+                                  <div className="text-center">
+                                    <div className="flex flex-wrap items-baseline justify-center gap-x-1.5">
+                                      <p
+                                        className={`font-serif-display text-lg font-bold leading-none ${
+                                          isLight ? 'text-[#7a560b]' : 'text-[#d9b24c]'
                                         }`}
                                       >
-                                        {monthMeta.quarter}º tri
-                                      </span>
-                                    )}
+                                        {monthMeta.name}
+                                      </p>
+                                      {monthMeta.isQuarterlyCelebration && (
+                                        <span
+                                          className={`text-[9px] font-medium ${
+                                            isLight ? 'text-[#4a4336]' : 'text-[#c8bfa8]'
+                                          }`}
+                                        >
+                                          · {monthMeta.quarter}º tri
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p
+                                      className={`font-serif-display mb-2 mt-0.5 text-xs italic ${
+                                        isLight ? 'text-[#5c3e05]' : 'text-[#f5dc8e]'
+                                      }`}
+                                    >
+                                      {monthMeta.theme}
+                                    </p>
                                   </div>
-                                  <p
-                                    className={`font-serif-display mb-2 text-xs italic ${
-                                      isLight ? 'text-[#5c3e05]' : 'text-[#f5dc8e]'
-                                    }`}
-                                  >
-                                    {monthMeta.theme}
-                                  </p>
 
                                   <table className="mb-2.5 w-full table-fixed text-center text-[11.5px] tabular-nums">
                                     <thead>

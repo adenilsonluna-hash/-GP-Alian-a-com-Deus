@@ -459,31 +459,27 @@ function drawMonthCard(
   const innerWidth = width - typo.cardPadX * 2;
   let cursorY = y + typo.cardPadY;
 
-  // Month name + quarter tag
+  // Month name + quarter tag (centered)
+  const cardCenterX = x + width / 2;
   ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
+  ctx.textAlign = 'center';
   ctx.fillStyle = palette.monthTitle;
   ctx.font = `700 ${typo.monthFontSize}px "Cormorant Garamond", Georgia, serif`;
-  ctx.fillText(entry.month.name, innerX, cursorY + typo.monthFontSize * 0.82);
-
-  if (measured.hasBirthdayEvent) {
-    ctx.textAlign = 'right';
-    ctx.fillStyle = palette.subtleText;
-    ctx.font = `500 ${typo.metaFontSize}px "Jost", system-ui, sans-serif`;
-    const tag = entry.month.isQuarterlyCelebration
-      ? `${entry.month.quarter}º trimestre`
-      : 'Festa do mês';
-    ctx.fillText(tag, innerRight, cursorY + typo.monthFontSize * 0.72);
-  }
+  const headingLabel = measured.hasBirthdayEvent
+    ? `${entry.month.name} · ${
+        entry.month.isQuarterlyCelebration ? `${entry.month.quarter}º tri` : 'Aniv.'
+      }`
+    : entry.month.name;
+  ctx.fillText(headingLabel, cardCenterX, cursorY + typo.monthFontSize * 0.82);
 
   cursorY += typo.monthFontSize + 8;
 
-  // Month theme
-  ctx.textAlign = 'left';
+  // Month theme (centered)
+  ctx.textAlign = 'center';
   ctx.fillStyle = palette.monthTheme;
   ctx.font = `italic 600 ${typo.themeFontSize}px "Cormorant Garamond", Georgia, serif`;
   for (const line of measured.themeLines) {
-    ctx.fillText(line, innerX, cursorY + typo.themeFontSize * 0.82);
+    ctx.fillText(line, cardCenterX, cursorY + typo.themeFontSize * 0.82);
     cursorY += typo.themeLineHeight;
   }
 

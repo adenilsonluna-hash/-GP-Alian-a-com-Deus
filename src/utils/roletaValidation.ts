@@ -164,7 +164,16 @@ export function validateRoletaQuestion(
   }
 
   if (question.alternatives && question.alternatives.length > 0) {
-    const cleanAlts = question.alternatives.map((a) => a.trim()).filter(Boolean);
+    const hasBlankAlternative = question.alternatives.some((a) => !String(a ?? '').trim());
+    const cleanAlts = question.alternatives.map((a) => String(a ?? '').trim()).filter(Boolean);
+    if (hasBlankAlternative || cleanAlts.length < 2) {
+      step2AnswerAlignment = false;
+      issues.push({
+        code: 'ALTERNATIVES_MISMATCH',
+        severity: 'error',
+        message: 'Informe pelo menos 2 alternativas preenchidas (sem opções em branco).',
+      });
+    }
     const normAnswer = normalizeCompareText(answer);
     const hasMatchingAlt = cleanAlts.some((alt) => {
       const normAlt = normalizeCompareText(alt);

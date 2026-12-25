@@ -511,6 +511,12 @@ export interface CalendarEvent {
   notes: string;
   /** Preparation checklist */
   checklist: ChecklistItem[];
+  /** Optional link to an AnnualMonthStudyItem when distributed from Planejamento Anual */
+  annualPlanStudyId?: string;
+  /** Reference planning year for an event distributed from Planejamento Anual */
+  annualPlanYear?: number;
+  /** Reference planning month (1..12) for an event distributed from Planejamento Anual */
+  annualPlanMonth?: number;
   /** Whether the user created this event manually */
   isCustom?: boolean;
   /** Whether the original default event was modified */
@@ -526,6 +532,120 @@ export interface MonthMeta {
   quarter: 1 | 2 | 3 | 4;
   isQuarterlyCelebration: boolean;
   specialNote?: string;
+  /** Synced primary study title from Painel do Guia -> Planejamento Anual */
+  studyTitle?: string;
+  /** Synced Bible reference from Painel do Guia -> Planejamento Anual */
+  studyBibleRef?: string;
+  /** Synced brief description from Painel do Guia -> Planejamento Anual */
+  studyDescription?: string;
+  /** Synced spiritual objective from Painel do Guia -> Planejamento Anual */
+  studyObjective?: string;
+  /** Total number of filled studies planned for this month */
+  plannedStudiesCount?: number;
+}
+
+export interface AnnualStudySuggestion {
+  id: string;
+  title: string;
+  bibleRef: string;
+  description: string;
+  objective: string;
+  isCustom?: boolean;
+}
+
+export interface AnnualThemeLibraryItem {
+  id: string;
+  /** Sequential display number (1..50+) */
+  number: number;
+  title: string;
+  isCustom?: boolean;
+  studies: AnnualStudySuggestion[];
+}
+
+export type MonthlyStudyFrequency =
+  | 'diario'
+  | 'semanal'
+  | 'quinzenal'
+  | 'trimestral'
+  | 'personalizado';
+
+export type AnnualItemActivityType = 'study' | 'birthday' | 'fellowship' | 'other';
+
+export type AnnualBirthdayCelebrationScope =
+  | 'mensal'
+  | 'bimestral'
+  | 'trimestral'
+  | 'personalizado';
+
+export interface AnnualMonthStudyItem {
+  id: string;
+  /** Sequential 1-based position within the month (Estudo/Atividade 01, 02, ...) */
+  order: number;
+  /** Kind of scheduled activity on this date (defaults to 'study') */
+  activityType?: AnnualItemActivityType;
+  /** Celebration grouping when activityType === 'birthday' */
+  birthdayScope?: AnnualBirthdayCelebrationScope;
+  /** Selected month numbers (1..12) when birthdayScope === 'personalizado' */
+  birthdayMonths?: number[];
+  /** Optional custom calendar category ID when activityType === 'other' */
+  customCategoryId?: string;
+  /** Optional custom activity label when activityType === 'other' */
+  customActivityLabel?: string;
+  /** Optional link to a suggestion ID inside the month's theme library */
+  suggestionId?: string;
+  /** Study or celebration/activity title (can be left blank for partial planning) */
+  title: string;
+  /** Biblical reference */
+  bibleRef: string;
+  /** Short description */
+  description: string;
+  /** Spiritual objective */
+  objective: string;
+  /** Optional ISO date YYYY-MM-DD (calculated automatically from frequency or customized) */
+  scheduledDate?: string;
+}
+
+export interface AnnualMonthAssignment {
+  /** Month identifier 1..12 (Janeiro - 01 .. Dezembro - 12) */
+  month: number;
+  /** Selected principal theme ID */
+  themeId: string;
+  /** Optional month-specific theme label override (does not alter other months) */
+  customThemeTitle?: string;
+  /** Selected study suggestion ID inside the chosen theme (synced with primary study) */
+  studyId: string;
+  /** Month-specific study title (synced with primary study) */
+  studyTitle: string;
+  /** Month-specific Bible reference (synced with primary study) */
+  bibleRef: string;
+  /** Month-specific brief description (synced with primary study) */
+  description: string;
+  /** Month-specific spiritual objective (synced with primary study) */
+  objective: string;
+  /** Frequency chosen for this month's study list */
+  studyFrequency?: MonthlyStudyFrequency;
+  /** Manual count used when studyFrequency === 'personalizado' */
+  customStudyCount?: number;
+  /** Dynamic list of one or more studies planned for this month */
+  studies?: AnnualMonthStudyItem[];
+  /** Preserved extra study entries when switching temporarily to a smaller frequency */
+  preservedStudies?: AnnualMonthStudyItem[];
+  updatedAt?: string;
+}
+
+export interface AnnualYearPlan {
+  year: number;
+  /** Keyed by month 1..12 */
+  months: Record<number, AnnualMonthAssignment>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AnnualPlanningState {
+  version: 1;
+  themes: AnnualThemeLibraryItem[];
+  /** Multi-year plans keyed by year string (e.g. '2027', '2028', '2029') */
+  years: Record<string, AnnualYearPlan>;
 }
 
 export interface BirthdayMember {
@@ -550,6 +670,13 @@ export interface CalendarFilterState {
   quarter: QuarterFilter;
   /** 1..12, used when quarter === 'monthly' */
   month?: number;
+}
+
+export interface CalendarAdminFilterConfig extends CalendarFilterState {
+  /** When false (default), the public Calendário tab automatically displays all authorized events */
+  enabled: boolean;
+  /** Default display mode for the public Calendário tab ('annual' by default) */
+  displayMode: CalendarDisplayMode;
 }
 
 export interface AppSettings {
@@ -578,6 +705,8 @@ export interface AppSettings {
   monthThemes: Record<number, string>;
   /** Customizable calendar legend & event categories */
   calendarCategories?: CalendarCategoryConfig[];
+  /** Centralized administrative display & filter configuration managed in Painel do Guia */
+  calendarAdminFilter?: CalendarAdminFilterConfig;
 }
 
 export type BiblicalEraId =
@@ -619,3 +748,34 @@ export interface ReadingProgressState {
   /** Optional personal devotional note per day number */
   notes: Record<number, string>;
 }
+
+export type CalendarPublishPeriodType = 'month' | 'quarter' | 'semester' | 'year' | 'custom';
+
+export interface CalendarPublishPeriodFilter {
+  periodType: CalendarPublishPeriodType;
+  year: number;
+  /** 1..12 */
+  month?: number;
+  quarter?: 1 | 2 | 3 | 4;
+  semester?: 1 | 2;
+  /** ISO YYYY-MM-DD */
+  startDate?: string;
+  /** ISO YYYY-MM-DD */
+  endDate?: string;
+}
+
+export interface CalendarPublishHistoryEntry {
+  id: string;
+  publishedAt: string;
+  publishedBy: string;
+  periodLabel: string;
+  periodFilter: CalendarPublishPeriodFilter;
+  addedCount: number;
+  modifiedCount: number;
+  removedCount: number;
+  unchangedCount: number;
+  protectedCompletedCount: number;
+  /** Snapshot of official events in the period prior to applying this publication */
+  previousOfficialSnapshot: CalendarEvent[];
+}
+

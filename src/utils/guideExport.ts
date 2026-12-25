@@ -5,6 +5,7 @@ import {
   MEETING_STATUS_LABELS,
 } from './guidePlannerMath';
 import { formatShortDate } from './calendarMath';
+import type { CoupleDetailProfile, GuideUnifiedIntelligence } from './guideIntelligenceMath';
 
 function sanitizeCsvCell(value: string | number | undefined): string {
   const str = String(value ?? '').replace(/\r?\n/g, ' ').trim();
@@ -234,3 +235,366 @@ export function exportGuideReportPdf(groupName: string, dataset: GuideReportData
   doc.save(filename);
   return filename;
 }
+
+function formatNullableMetric(value: number | null, suffix = ''): string {
+  return value === null ? 'Sem registro' : `${value}${suffix}`;
+}
+
+export function buildUnifiedOverviewExcelCsv(
+  groupName: string,
+  intel: GuideUnifiedIntelligence
+): string {
+  const lines: string[] = [];
+  lines.push(`Visão Geral e Relatório Consolidado — ${groupName}`);
+  lines.push(`Período;${sanitizeCsvCell(intel.range.label)}`);
+  lines.push(`Casais cadastrados;${intel.kpis.totalCouplesRegistered}`);
+  lines.push(`Casais ativos;${intel.kpis.activeCouplesRegistered}`);
+  lines.push(`Integrantes cadastrados;${intel.kpis.totalMembersRegistered}`);
+  lines.push(`Filhos e familiares cadastrados;${intel.kpis.totalFamilyMembers}`);
+  lines.push(`Reuniões realizadas;${intel.kpis.meetingsHeldCount}`);
+  lines.push(`Atividades planejadas;${intel.kpis.plannedActivitiesCount}`);
+  lines.push(`Média geral de presença;${formatNullableMetric(intel.kpis.averagePresencePct, '%')}`);
+  lines.push(`Percentual de participação;${formatNullableMetric(intel.kpis.participationRatePct, '%')}`);
+  lines.push(`Pontuação acumulada Roleta da Verdade;${formatNullableMetric(intel.kpis.roletaAccumulatedPoints, ' pts')}`);
+  lines.push(`Projetos bíblicos;${formatNullableMetric(intel.kpis.biblicalProjectsParticipationPct, '%')}`);
+  lines.push(`Convidados recebidos;${intel.kpis.guestsReceivedCount}`);
+  lines.push('');
+
+  lines.push('EVOLUÇÃO DOS CASAIS');
+  lines.push(
+    'Casal;Situação;Presenças;Reuniões Avaliadas;Frequência (%);Roleta Rodadas;Roleta Pontos;Acerto Roleta (%);Projetos;Convidados Trazidos;Evolução (%)'
+  );
+  for (const row of intel.coupleEvolutionSeries) {
+    lines.push(
+      [
+        row.fullName,
+        row.statusLabel,
+        row.presencaCount,
+        row.meetingsEvaluated,
+        formatNullableMetric(row.frequenciaPct, '%'),
+        row.roletaRounds,
+        row.roletaPoints,
+        formatNullableMetric(row.roletaAccuracyPct, '%'),
+        row.projetosCount,
+        row.guestsBrought,
+        row.evolucaoDeltaPct === null
+          ? 'Sem base anterior'
+          : `${row.evolucaoDeltaPct > 0 ? '+' : ''}${row.evolucaoDeltaPct}%`,
+      ]
+        .map(sanitizeCsvCell)
+        .join(';')
+    );
+  }
+  lines.push('');
+
+  lines.push('EVOLUÇÃO POR INTEGRANTE');
+  lines.push('Integrante;Casal;Vínculo;Presenças;Frequência (%);Roleta Pontos');
+  for (const m of intel.memberEvolutionSeries) {
+    lines.push(
+      [
+        m.memberName,
+        m.coupleShortName,
+        m.roleLabel,
+        m.presencaCount,
+        formatNullableMetric(m.frequenciaPct, '%'),
+        m.roletaPoints,
+      ]
+        .map(sanitizeCsvCell)
+        .join(';')
+    );
+  }
+
+  return '\uFEFF' + lines.join('\r\n');
+}
+
+export function exportUnifiedOverviewExcel(
+  groupName: string,
+  intel: GuideUnifiedIntelligence
+): string {
+  const csv = buildUnifiedOverviewExcelCsv(groupName, intel);
+  const slug = intel.range.label.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+  const filename = `visao-geral-${slug || 'periodo'}.csv`;
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
+export function exportUnifiedOverviewPdf(
+  groupName: string,
+  intel: GuideUnifiedIntelligence
+): string {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const margin = 14;
+  let y = 18;
+
+  const ensurePage = (needed = 14) => {
+    if (y + needed > 282) {
+      doc.addPage();
+      y = 18;
+    }
+  };
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(35, 28, 12);
+  doc.text(`Painel do Guia · Visão Geral — ${groupName}`, margin, y);
+  y += 6;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(90, 82, 65);
+  doc.text(
+    `Período: ${intel.range.label} · Gerado em ${new Date().toLocaleDateString('pt-BR')}`,
+    margin,
+    y
+  );
+  y += 7;
+
+  doc.setDrawColor(190, 155, 65);
+  doc.setFillColor(250, 246, 236);
+  doc.roundedRect(margin, y, 182, 34, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(40, 32, 14);
+  doc.text(
+    `Casais: ${intel.kpis.totalCouplesRegistered} (${intel.kpis.activeCouplesRegistered} ativos) · Integrantes: ${intel.kpis.totalMembersRegistered} · Filhos/Familiares: ${intel.kpis.totalFamilyMembers}`,
+    margin + 4,
+    y + 7
+  );
+  doc.text(
+    `Reuniões realizadas: ${intel.kpis.meetingsHeldCount} · Planejadas: ${intel.kpis.plannedActivitiesCount} · Convidados: ${intel.kpis.guestsReceivedCount}`,
+    margin + 4,
+    y + 14
+  );
+  doc.text(
+    `Presença média: ${formatNullableMetric(intel.kpis.averagePresencePct, '%')} · Participação: ${formatNullableMetric(intel.kpis.participationRatePct, '%')} · Roleta: ${formatNullableMetric(intel.kpis.roletaAccumulatedPoints, ' pts')}`,
+    margin + 4,
+    y + 21
+  );
+  doc.text(
+    `Projetos bíblicos: ${formatNullableMetric(intel.kpis.biblicalProjectsParticipationPct, '%')} · Leitura 365 dias: ${intel.biblicalProjectsSummary.readingCompletedDays}/365 (${intel.biblicalProjectsSummary.readingPct}%)`,
+    margin + 4,
+    y + 28
+  );
+  y += 42;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text('1. Evolução Comparativa dos Casais', margin, y);
+  y += 6;
+
+  doc.setFontSize(8.2);
+  doc.setTextColor(90, 82, 65);
+  doc.text('Casal', margin, y);
+  doc.text('Pres.', margin + 74, y);
+  doc.text('Freq.', margin + 94, y);
+  doc.text('Roleta', margin + 116, y);
+  doc.text('Proj.', margin + 142, y);
+  doc.text('Evolução', margin + 162, y);
+  y += 3;
+  doc.line(margin, y, 196, y);
+  y += 4.5;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(35, 32, 25);
+  for (const row of intel.coupleEvolutionSeries) {
+    ensurePage(6.5);
+    doc.text(row.shortName.slice(0, 36), margin, y);
+    doc.text(`${row.presencaCount}/${row.meetingsEvaluated}`, margin + 74, y);
+    doc.text(formatNullableMetric(row.frequenciaPct, '%'), margin + 94, y);
+    doc.text(`${row.roletaPoints} pts`, margin + 116, y);
+    doc.text(String(row.projetosCount), margin + 142, y);
+    const evoStr =
+      row.evolucaoDeltaPct === null
+        ? '—'
+        : `${row.evolucaoDeltaPct > 0 ? '+' : ''}${row.evolucaoDeltaPct}%`;
+    doc.text(evoStr, margin + 162, y);
+    y += 5.5;
+  }
+
+  y += 6;
+  ensurePage(20);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(40, 32, 14);
+  doc.text('2. Roleta da Verdade e Projetos Bíblicos', margin, y);
+  y += 6;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(
+    `Rodadas registradas: ${intel.roletaSummary.roundsCount} · Perguntas respondidas: ${intel.roletaSummary.questionsAnswered} · Aproveitamento: ${formatNullableMetric(intel.roletaSummary.accuracyPct, '%')}`,
+    margin,
+    y
+  );
+  y += 5.5;
+  doc.text(
+    `Estudos publicados: ${intel.biblicalProjectsSummary.studiesPublished} · Ações realizadas: ${intel.biblicalProjectsSummary.actionsCompleted} · Pendentes: ${intel.biblicalProjectsSummary.actionsPending}`,
+    margin,
+    y
+  );
+
+  const slug = intel.range.label.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+  const filename = `visao-geral-${slug || 'periodo'}.pdf`;
+  doc.save(filename);
+  return filename;
+}
+
+export function exportCoupleIndividualPdf(
+  groupName: string,
+  profile: CoupleDetailProfile,
+  periodLabel: string
+): string {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const margin = 14;
+  let y = 18;
+
+  const ensurePage = (needed = 12) => {
+    if (y + needed > 282) {
+      doc.addPage();
+      y = 18;
+    }
+  };
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.setTextColor(35, 28, 12);
+  doc.text(`Relatório Individual do Casal — ${groupName}`, margin, y);
+  y += 6;
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(90, 82, 65);
+  doc.text(
+    `Período: ${periodLabel} · Gerado em ${new Date().toLocaleDateString('pt-BR')}`,
+    margin,
+    y
+  );
+  y += 8;
+
+  // Identity card
+  doc.setDrawColor(190, 155, 65);
+  doc.setFillColor(250, 246, 236);
+  doc.roundedRect(margin, y, 182, 30, 2, 2, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(35, 28, 12);
+  doc.text(profile.couple.names.slice(0, 75), margin + 4, y + 7);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(
+    `Situação: ${profile.statusLabel} · Cadastro: ${profile.couple.registrationCode || '—'} · Telefone: ${profile.couple.phone || 'Não informado'}`,
+    margin + 4,
+    y + 14
+  );
+  doc.text(
+    `Casamento: ${profile.couple.weddingDate || 'Não informado'} · Filhos/Familiares: ${profile.familyMembers.length}`,
+    margin + 4,
+    y + 21
+  );
+  doc.text(
+    `Frequência: ${formatNullableMetric(profile.evolution?.frequenciaPct ?? null, '%')} · Roleta: ${profile.roletaPoints} pts (${profile.roletaRoundsParticipated} rodadas)`,
+    margin + 4,
+    y + 27
+  );
+  y += 37;
+
+  if (profile.familyMembers.length > 0) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('1. Filhos e Familiares Vinculados', margin, y);
+    y += 5.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    for (const fm of profile.familyMembers) {
+      ensurePage(6);
+      doc.text(
+        `• ${fm.name} (${fm.relationship})${fm.birthDate ? ` — Nasc.: ${fm.birthDate}` : ''}`,
+        margin + 2,
+        y
+      );
+      y += 5;
+    }
+    y += 4;
+  }
+
+  ensurePage(16);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('2. Histórico de Presença nas Reuniões', margin, y);
+  y += 5.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  if (profile.meetingHistory.length === 0) {
+    doc.text('Sem reuniões avaliadas neste período.', margin + 2, y);
+    y += 6;
+  } else {
+    for (const item of profile.meetingHistory.slice(0, 30)) {
+      ensurePage(6);
+      const statusTxt =
+        item.status === 'present'
+          ? 'Presente'
+          : item.status === 'partial'
+            ? 'Parcial'
+            : item.status === 'absent'
+              ? 'Ausente'
+              : 'Sem registro';
+      doc.text(
+        `${formatShortDate(item.date)} · ${item.title.slice(0, 46)} — ${statusTxt}${item.guestsConfirmed > 0 ? ` (+${item.guestsConfirmed} conv.)` : ''}`,
+        margin + 2,
+        y
+      );
+      y += 5;
+    }
+  }
+
+  y += 4;
+  ensurePage(16);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('3. Roleta da Verdade e Projetos Bíblicos', margin, y);
+  y += 5.5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(
+    `Rodadas: ${profile.roletaRoundsParticipated} · Perguntas: ${profile.roletaQuestionsAnswered} · Acertos: ${profile.roletaHits} (${formatNullableMetric(profile.roletaAccuracyPct, '%')}) · Pontuação: ${profile.roletaPoints} pts`,
+    margin + 2,
+    y
+  );
+  y += 5.5;
+  doc.text(
+    `Leitura Bíblica 365 Dias (grupo): ${profile.biblicalProjects.groupReadingCompletedDays}/365 dias (${profile.biblicalProjects.groupReadingPct}%)`,
+    margin + 2,
+    y
+  );
+  y += 6;
+
+  if (profile.pastoralNotes) {
+    ensurePage(16);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('4. Observações Pastorais', margin, y);
+    y += 5.5;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    const wrapped = doc.splitTextToSize(profile.pastoralNotes, 178) as string[];
+    for (const line of wrapped) {
+      ensurePage(5.5);
+      doc.text(line, margin + 2, y);
+      y += 5;
+    }
+  }
+
+  const slug = profile.shortName.toLowerCase().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
+  const filename = `relatorio-casal-${slug || 'individual'}.pdf`;
+  doc.save(filename);
+  return filename;
+}
+

@@ -4,6 +4,8 @@ import type { Request, Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { prepareShuffledAlternatives } from './src/utils/roletaShuffle.ts';
+import { PublishAuthStore } from './src/utils/publishAuthServer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -248,6 +250,85 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '128kb' }));
 
+  // --- Server-Side Calendar Publication Password Protection ---
+  const publishAuthStore = new PublishAuthStore(path.resolve(__dirname, '.data'));
+
+  app.get('/api/calendar/publish-auth/status', (_req: Request, res: Response) => {
+    res.json(publishAuthStore.getStatus());
+  });
+
+  app.post('/api/calendar/publish-auth/setup', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Corpo da requisição inválido.' });
+      return;
+    }
+    const password = typeof body.password === 'string' ? body.password : '';
+    const recoveryPhrase = typeof body.recoveryPhrase === 'string' ? body.recoveryPhrase : '';
+    const updatedBy = sanitizeString(body.updatedBy, 80);
+
+    const result = publishAuthStore.setupInitialPassword({
+      password,
+      recoveryPhrase,
+      updatedBy,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ ok: true, status: result.status });
+  });
+
+  app.post('/api/calendar/publish-auth/verify', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Corpo da requisição inválido.' });
+      return;
+    }
+    const password = typeof body.password === 'string' ? body.password : '';
+    const clientKey = req.ip || 'local';
+    const result = publishAuthStore.verifyPassword(password, clientKey);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ ok: false, authorized: false, error: result.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      authorized: true,
+      verifiedAt: result.verifiedAt,
+      source: result.source,
+    });
+  });
+
+  app.post('/api/calendar/publish-auth/change', (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Corpo da requisição inválido.' });
+      return;
+    }
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const recoveryPhrase = typeof body.recoveryPhrase === 'string' ? body.recoveryPhrase : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const newRecoveryPhrase =
+      typeof body.newRecoveryPhrase === 'string' ? body.newRecoveryPhrase : '';
+    const updatedBy = sanitizeString(body.updatedBy, 80);
+    const clientKey = req.ip || 'local';
+
+    const result = publishAuthStore.changePassword({
+      currentPassword,
+      recoveryPhrase,
+      newPassword,
+      newRecoveryPhrase,
+      updatedBy,
+      clientKey,
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, status: result.status });
+  });
+
   app.post('/api/whatsapp/generate', async (req: Request, res: Response) => {
     const validated = validateGeneratePayload(req.body);
     if (!validated.ok) {
@@ -374,8 +455,8 @@ async function startServer() {
       '1. NUNCA invente capítulos, versículos ou citações literais.',
       '2. Cada pergunta deve citar livro (em português oficial), capítulo real existente e versículo(s) quando aplicável.',
       '3. Evite temas doutrinários polêmicos ou extrabíblicos; priorize clareza, edificação de casais, família e fidelidade ao texto sagrado.',
-      '4. Forneça sempre 4 alternativas claras (ou 2 para Verdadeiro/Falso) onde a resposta correta coincide exatamente com uma das alternativas.',
-      '5. Forneça de 2 a 3 pistas progressivas (da mais sutil para a mais direta) e uma explicação bíblica concisa.',
+      '4. Forneça sempre 4 alternativas claras, distintas e plausíveis (ou 2 para Verdadeiro/Falso) onde a resposta correta coincide exatamente com uma das alternativas. Varie a posição da alternativa correta entre A, B, C e D (nunca repita sempre na primeira opção).',
+      '5. Forneça de 2 a 3 pistas progressivas (da mais sutil para a mais direta), uma explicação bíblica concisa e uma aplicação prática cristã para o casamento/família (practicalApplication).',
       '6. Use português brasileiro natural, elegante e pronto para leitura em voz alta na reunião presencial.',
     ].join('\n');
 
@@ -388,7 +469,7 @@ async function startServer() {
       `Solicitação do líder: ${promptText}`,
       `Quantidade exata de perguntas: ${count}`,
       `Modo: ${mainMode === 'leitura365' ? 'Leitura Bíblica 365 Dias' : 'Conhecimento Bíblico Geral'}`,
-      categoryId ? `Categoria sugerida (id): ${categoryId}` : 'Escolha o id de categoria mais adequado entre: casamento_biblico, familia_crista, relacionamento_conjugal, comunicacao_casal, educacao_filhos, fidelidade_amor_respeito, perdao_reconciliacao, vida_crista_pratica, conhecimento_biblico_geral, antigo_testamento, novo_testamento, personagens_biblicos, mulheres_biblia, historias_biblicas, ensinamentos_jesus, parabolas, milagres, oracao_fe, igreja_comunhao, curiosidades_biblicas.',
+      categoryId ? `Categoria sugerida (id): ${categoryId}` : 'Escolha o id de categoria mais adequado entre: casamento, familia, amor_respeito, marido_esposa, filhos_educacao, pais_filhos, relacionamento, perdao_reconciliacao, fe_vida_crista, conhecimento_biblico, personagens_biblicos, mulheres_biblia, homens_biblia, historias_biblicas, proverbios_sabedoria, mandamentos, promessas_deus, oracao, igreja_comunhao, livros_biblia, vida_cotidiana, perguntas_surpresa, antigo_testamento, novo_testamento, frutos_espirito, principios_valores.',
       `Modalidade principal (id): ${modalityId}`,
       `Dificuldade desejada: ${difficulty === 'mista' ? 'variada entre facil, intermediaria e dificil' : difficulty}`,
       `Versão bíblica: ${bibleVersion}`,
@@ -413,6 +494,7 @@ async function startServer() {
               verseStart: { type: 'integer' },
               verseEnd: { type: 'integer' },
               explanation: { type: 'string' },
+              practicalApplication: { type: 'string' },
               categoryId: { type: 'string' },
               modalityId: { type: 'string' },
               difficulty: { type: 'string', enum: ['facil', 'intermediaria', 'dificil'] },
@@ -425,6 +507,7 @@ async function startServer() {
               'bookName',
               'chapter',
               'explanation',
+              'practicalApplication',
               'categoryId',
               'modalityId',
               'difficulty',
@@ -468,15 +551,27 @@ async function startServer() {
         return;
       }
 
+      const recentCorrectPositions: number[] = [];
       const sanitized = rawQuestions.slice(0, 30).map((item) => {
         const q = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
-        const alts = Array.isArray(q.alternatives)
+        const rawAlts = Array.isArray(q.alternatives)
           ? q.alternatives
               .filter((a): a is string => typeof a === 'string')
               .map((a) => a.trim().slice(0, 180))
               .filter(Boolean)
               .slice(0, 4)
           : [];
+        const answerClean = sanitizeString(q.answer, 220);
+        const shuffled =
+          rawAlts.length >= 2 && answerClean
+            ? prepareShuffledAlternatives(
+                { answer: answerClean, alternatives: rawAlts },
+                recentCorrectPositions
+              )
+            : null;
+        if (shuffled && shuffled.correctIndex >= 0) {
+          recentCorrectPositions.push(shuffled.correctIndex);
+        }
         const hints = Array.isArray(q.hints)
           ? q.hints
               .filter((h): h is string => typeof h === 'string')
@@ -494,15 +589,19 @@ async function startServer() {
 
         return {
           prompt: sanitizeString(q.prompt, 420),
-          answer: sanitizeString(q.answer, 220),
-          alternatives: alts,
+          answer:
+            shuffled && shuffled.correctIndex >= 0
+              ? shuffled.shuffledAlternatives[shuffled.correctIndex]
+              : answerClean,
+          alternatives: shuffled ? shuffled.shuffledAlternatives : rawAlts,
           hints,
           bookName: sanitizeString(q.bookName, 60),
           chapter: Number.isInteger(Number(q.chapter)) ? Number(q.chapter) : 1,
           verseStart: Number.isInteger(Number(q.verseStart)) && Number(q.verseStart) > 0 ? Number(q.verseStart) : undefined,
           verseEnd: Number.isInteger(Number(q.verseEnd)) && Number(q.verseEnd) > 0 ? Number(q.verseEnd) : undefined,
           explanation: sanitizeString(q.explanation, 500),
-          categoryId: categoryId || sanitizeString(q.categoryId, 64) || 'conhecimento_biblico_geral',
+          practicalApplication: sanitizeString(q.practicalApplication, 320),
+          categoryId: categoryId || sanitizeString(q.categoryId, 64) || 'conhecimento_biblico',
           modalityId: sanitizeString(q.modalityId, 64) || modalityId,
           difficulty: diffSafe,
           bibleVersion,

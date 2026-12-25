@@ -19,6 +19,7 @@ interface RoletaBattlePanelProps {
     balancedDifficulty: boolean;
     questionsPerMatch: number;
     mainMode: RoletaMainMode;
+    coupleAnswerMode: 'conjunto' | 'individual';
   }) => void;
 }
 
@@ -37,6 +38,7 @@ export const RoletaBattlePanel: React.FC<RoletaBattlePanelProps> = ({
   const [balancedDifficulty, setBalancedDifficulty] = useState(true);
   const [questionsPerMatch, setQuestionsPerMatch] = useState(4);
   const [mainMode, setMainMode] = useState<RoletaMainMode>('conhecimento_geral');
+  const [coupleAnswerMode, setCoupleAnswerMode] = useState<'conjunto' | 'individual'>('conjunto');
 
   const selectedParticipants = useMemo<RoletaParticipant[]>(() => {
     return selectedIds
@@ -84,14 +86,14 @@ export const RoletaBattlePanel: React.FC<RoletaBattlePanelProps> = ({
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.2em] text-[#d9b24c]">
               <Swords className="h-4 w-4" />
-              <span>Competição Saudável e Integrada</span>
+              <span>Disputa Saudável e Integrada</span>
             </div>
             <h2 className="font-serif-display text-2xl font-bold text-[#f7f2e7]">
-              Batalha dos Casais
+              Desafio entre Equipes
             </h2>
             <p className="max-w-2xl text-sm text-[#c8bda6]">
-              Monte duelos diretos (2 casais) ou chaveamento eliminatório com semifinais e grande
-              final (3 a 8 casais), utilizando os casais já cadastrados no grupo.
+              Monte duelos diretos (2 casais) ou chaveamento eliminatório com semifinais e desafio de
+              encerramento (3 a 8 casais), utilizando os casais já cadastrados no grupo.
             </p>
           </div>
           <button
@@ -104,12 +106,13 @@ export const RoletaBattlePanel: React.FC<RoletaBattlePanelProps> = ({
                 balancedDifficulty,
                 questionsPerMatch,
                 mainMode,
+                coupleAnswerMode,
               })
             }
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#d9b24c] to-[#b88928] px-5 py-3 text-sm font-bold text-[#0e0c08] shadow-lg shadow-[#d9b24c]/15 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Play className="h-4 w-4 fill-current" />
-            <span>Iniciar Batalha ({selectedParticipants.length} casais)</span>
+            <span>Iniciar Desafio entre Equipes ({selectedParticipants.length} casais)</span>
           </button>
         </div>
       </div>
@@ -181,6 +184,45 @@ export const RoletaBattlePanel: React.FC<RoletaBattlePanelProps> = ({
             </div>
           )}
 
+          {/* Dinâmica de Resposta do Casal */}
+          <div className="border-t border-[#2c2416] pt-4">
+            <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#b9ae98]">
+              Dinâmica de Resposta do Casal
+            </span>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                data-testid="roleta-battle-mode-conjunto"
+                onClick={() => setCoupleAnswerMode('conjunto')}
+                className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                  coupleAnswerMode === 'conjunto'
+                    ? 'border-[#d9b24c] bg-[#211a0e] text-[#f5dc8e]'
+                    : 'border-[#2c2416] bg-[#0e0c08] text-[#b9ae98] hover:border-[#4a3a14]'
+                }`}
+              >
+                <div className="text-xs font-bold">Resposta em conjunto do casal</div>
+                <div className="mt-0.5 text-[11px] opacity-80">
+                  Esposo e esposa dialogam e decidem juntos a resposta.
+                </div>
+              </button>
+              <button
+                type="button"
+                data-testid="roleta-battle-mode-individual"
+                onClick={() => setCoupleAnswerMode('individual')}
+                className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
+                  coupleAnswerMode === 'individual'
+                    ? 'border-[#d9b24c] bg-[#211a0e] text-[#f5dc8e]'
+                    : 'border-[#2c2416] bg-[#0e0c08] text-[#b9ae98] hover:border-[#4a3a14]'
+                }`}
+              >
+                <div className="text-xs font-bold">Resposta individual</div>
+                <div className="mt-0.5 text-[11px] opacity-80">
+                  A cada rodada o sistema sorteia qual cônjuge responde pelo casal.
+                </div>
+              </button>
+            </div>
+          </div>
+
           {/* Match Rules */}
           <div className="grid grid-cols-1 gap-3 border-t border-[#2c2416] pt-4 sm:grid-cols-3">
             <div>
@@ -242,7 +284,7 @@ export const RoletaBattlePanel: React.FC<RoletaBattlePanelProps> = ({
 
           {!previewBracket ? (
             <div className="rounded-xl border border-[#2c2416] bg-[#0e0c08] p-4 text-xs text-[#b9ae98]">
-              Selecione pelo menos 2 casais para gerar o chaveamento da batalha.
+              Selecione pelo menos 2 casais para gerar o chaveamento do desafio entre equipes.
             </div>
           ) : (
             <div className="space-y-3">
@@ -268,7 +310,7 @@ export const RoletaBattlePanel: React.FC<RoletaBattlePanelProps> = ({
               ))}
               {previewBracket.matches.length > 1 && (
                 <div className="rounded-xl border border-dashed border-[#4a3a14] bg-[#1a150c] p-3 text-center text-xs text-[#f5dc8e]">
-                  Os vencedores avançam automaticamente até a <strong>Grande Final</strong>!
+                  Os vencedores avançam automaticamente até o <strong>Desafio de Encerramento</strong>!
                 </div>
               )}
             </div>

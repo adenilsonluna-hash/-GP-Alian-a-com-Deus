@@ -198,7 +198,10 @@ export function formatBirthdayMemberShort(
   member: Pick<BirthdayMember, 'name' | 'day' | 'month'>,
   includeDate = true
 ): string {
-  const shortName = formatFirstNamesDisplay(member.name);
+  const cleanedName = (member.name ?? '')
+    .replace(/\s*\(\d{1,2}(?:\/\d{1,2}(?:\/\d{2,4})?)?\)\s*/g, ' ')
+    .trim();
+  const shortName = formatFirstNamesDisplay(cleanedName);
   if (!includeDate) return shortName;
   const dd = String(member.day).padStart(2, '0');
   const mm = String(member.month).padStart(2, '0');

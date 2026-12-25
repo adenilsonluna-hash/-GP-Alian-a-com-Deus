@@ -33,16 +33,20 @@ import { MONTHS_2027 } from './data/calendar2027';
 import {
   ActionStatus,
   AdminSecurityConfig,
+  AnnualPlanningState,
   AppSettings,
   AttendanceMap,
   AttendanceMetaPatch,
   BirthdayCadence,
   BirthdayCelebrationRule,
   BirthdayMember,
+  CalendarAdminFilterConfig,
   CalendarCategoryConfig,
   CalendarDisplayMode,
   CalendarEvent,
   CalendarFilterState,
+  CalendarPublishHistoryEntry,
+  CalendarPublishPeriodFilter,
   CoupleGroupStatus,
   GroupAction,
   GroupCouple,
@@ -62,8 +66,10 @@ import { BibleQaBibleTarget } from './types/bibleQa';
 import { RoletaScoreLedgerEntry } from './types/roleta';
 import {
   clampIsoDateToYear,
+  normalizeCalendarAdminFilter,
   normalizeCalendarCategories,
   resolveCategoryConfig,
+  resolveEffectiveCalendarFilter,
 } from './utils/calendarCategories';
 import {
   buildPublicShareCalendarUrl,
@@ -71,12 +77,19 @@ import {
 } from './utils/adminAuth';
 import { updateEventAttendanceMeta } from './utils/analyticsMath';
 import {
+  ANNUAL_MONTH_NAMES,
+  buildCalendarSyncFromAnnualPlan,
+  distributeAnnualStudiesToCalendarDraft,
+  ensureAnnualYearPlan,
+  extractMonthThemesMapForYear,
+  resolveAnnualMonthDisplay,
+} from './utils/annualPlanningMath';
+import {
   detectBirthdaySchedulePreset,
   filterEvents,
   filterMonthsForGrid,
   generateIcsContent,
   getBirthdayMembersForCelebrationMonth,
-  getNextUpcomingEvent,
   resolveEffectiveBirthdaySchedule,
   syncEventsWithBirthdaySchedule,
   toIsoDate,
@@ -88,9 +101,7 @@ import {
   updateSettingsForYear,
 } from './utils/calendarYearMath';
 import {
-  buildDynamicCalendarDescription,
   getWeekdayFullLabel,
-  isStandardCalendarDescription,
   normalizeStudyCadence,
   normalizeStudyWeekday,
   syncEventsWithStudySchedule,
@@ -120,6 +131,7 @@ import {
   setIndividualSpousePresence,
   syncBirthdaysFromCouples,
 } from './utils/pastoralMath';
+import { stripRoletaLedgersFromAttendance } from './utils/roletaStorage';
 import {
   applySettingsToMonths,
   setDaysCompleted,
@@ -134,8 +146,13 @@ import {
   updateCalendarMeetingWithSync,
 } from './utils/guidePlannerMath';
 import {
+  applyCalendarPublishPlan,
+  isProtectedCompletedActivity,
+} from './utils/calendarPlanningPublish';
+import {
   buildWorkspaceBackup,
   loadAdminSecurity,
+  loadAnnualPlanning,
   loadAttendance,
   loadBirthdays,
   loadCouples,
@@ -144,11 +161,14 @@ import {
   loadLeadership,
   loadLoyaltyConfig,
   loadMonthlyThemePlans,
+  loadPlannerDraftEvents,
+  loadPublishHistory,
   loadReadingProgress,
   loadSettings,
   loadStudyPlans,
   parseWorkspaceBackup,
   saveAdminSecurity,
+  saveAnnualPlanning,
   saveAttendance,
   saveBirthdays,
   saveCouples,
@@ -157,6 +177,8 @@ import {
   saveLeadership,
   saveLoyaltyConfig,
   saveMonthlyThemePlans,
+  savePlannerDraftEvents,
+  savePublishHistory,
   saveReadingProgress,
   saveSettings,
   saveStudyPlans,
@@ -181,6 +203,12 @@ function triggerDownload(filename: string, content: string, mimeType: string): v
 export default function App() {
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
   const [events, setEvents] = useState<CalendarEvent[]>(() => loadEvents());
+  const [calendarDraftEvents, setCalendarDraftEvents] = useState<CalendarEvent[]>(() =>
+    loadPlannerDraftEvents(loadEvents())
+  );
+  const [publishHistory, setPublishHistory] = useState<CalendarPublishHistoryEntry[]>(() =>
+    loadPublishHistory()
+  );
   const [couples, setCouples] = useState<GroupCouple[]>(() => loadCouples());
   const [birthdays, setBirthdays] = useState<BirthdayMember[]>(() =>
     syncBirthdaysFromCouples(loadBirthdays(), loadCouples())
@@ -195,6 +223,9 @@ export default function App() {
   const [groupActions, setGroupActions] = useState<GroupAction[]>(() => loadGroupActions());
   const [monthlyThemePlans, setMonthlyThemePlans] = useState<Record<string, MonthlyThemePlan>>(() =>
     loadMonthlyThemePlans(settings.calendarYear ?? 2027, settings.monthThemes)
+  );
+  const [annualPlanning, setAnnualPlanning] = useState<AnnualPlanningState>(() =>
+    loadAnnualPlanning(settings.calendarYear ?? 2027, settings.monthThemes)
   );
   const [studyPlans, setStudyPlans] = useState<MeetingStudyPlan[]>(() => loadStudyPlans(events));
 
@@ -232,7 +263,9 @@ export default function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [newEventModalOpen, setNewEventModalOpen] = useState(false);
   const [legendConfigOpen, setLegendConfigOpen] = useState(false);
-  const [calendarDisplayMode, setCalendarDisplayMode] = useState<CalendarDisplayMode>('annual');
+  const [calendarDisplayMode, setCalendarDisplayMode] = useState<CalendarDisplayMode>(
+    () => normalizeCalendarAdminFilter(settings.calendarAdminFilter).displayMode
+  );
   const [focusedDate, setFocusedDate] = useState<string>(() => {
     const now = new Date();
     const yr = clampCalendarYear(settings.calendarYear ?? 2027);
@@ -261,6 +294,14 @@ export default function App() {
   useEffect(() => {
     saveEvents(events);
   }, [events]);
+
+  useEffect(() => {
+    savePlannerDraftEvents(calendarDraftEvents);
+  }, [calendarDraftEvents]);
+
+  useEffect(() => {
+    savePublishHistory(publishHistory);
+  }, [publishHistory]);
 
   useEffect(() => {
     saveBirthdays(birthdays);
@@ -302,6 +343,10 @@ export default function App() {
     saveStudyPlans(studyPlans);
   }, [studyPlans]);
 
+  useEffect(() => {
+    saveAnnualPlanning(annualPlanning);
+  }, [annualPlanning]);
+
   const showNotice = (message: string) => {
     setFeedbackNotice(message);
     window.setTimeout(() => {
@@ -315,20 +360,31 @@ export default function App() {
     document.title = `${settings.groupName} · ${settings.calendarTitle}`;
   }, [settings.groupName, settings.calendarTitle]);
 
-  const monthsWithThemes = useMemo(
-    () => applySettingsToMonths(MONTHS_2027, settings),
-    [settings]
-  );
+  const monthsWithThemes = useMemo(() => {
+    const baseMonths = applySettingsToMonths(MONTHS_2027, settings);
+    return baseMonths.map((monthMeta) => {
+      const resolved = resolveAnnualMonthDisplay(
+        annualPlanning,
+        activeYear,
+        monthMeta.month,
+        monthMeta.theme
+      );
+      return {
+        ...monthMeta,
+        theme: resolved.themeTitle,
+        studyTitle: resolved.studyTitle || undefined,
+        studyBibleRef: resolved.bibleRef || undefined,
+        studyDescription: resolved.description || undefined,
+        studyObjective: resolved.objective || undefined,
+        plannedStudiesCount: resolved.filledStudiesCount,
+      };
+    });
+  }, [settings, annualPlanning, activeYear]);
 
   const todayIso = useMemo(() => {
     const now = new Date();
     return toIsoDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
   }, []);
-
-  const nextEvent = useMemo(
-    () => getNextUpcomingEvent(events, todayIso),
-    [events, todayIso]
-  );
 
   const calendarCategories = useMemo(
     () => normalizeCalendarCategories(settings.calendarCategories),
@@ -352,23 +408,38 @@ export default function App() {
     return { study, fellowship, birthday };
   }, [events]);
 
+  const adminCalendarFilter = useMemo(
+    () => normalizeCalendarAdminFilter(settings.calendarAdminFilter),
+    [settings.calendarAdminFilter]
+  );
+
+  const effectiveGridFilter = useMemo(
+    () => resolveEffectiveCalendarFilter(adminCalendarFilter),
+    [adminCalendarFilter]
+  );
+
   const filteredEvents = useMemo(
-    () => filterEvents(events, filter),
-    [events, filter]
+    () => filterEvents(events, activeView === 'grid' ? effectiveGridFilter : filter),
+    [events, activeView, effectiveGridFilter, filter]
+  );
+
+  const gridFilteredEvents = useMemo(
+    () => filterEvents(events, effectiveGridFilter),
+    [events, effectiveGridFilter]
   );
 
   const detailViewEvents = useMemo(
     () =>
       filterEvents(events, {
-        ...filter,
+        ...effectiveGridFilter,
         quarter: 'all',
       }),
-    [events, filter]
+    [events, effectiveGridFilter]
   );
 
   const filteredMonths = useMemo(
-    () => filterMonthsForGrid(monthsWithThemes, events, filter),
-    [monthsWithThemes, events, filter]
+    () => filterMonthsForGrid(monthsWithThemes, events, effectiveGridFilter),
+    [monthsWithThemes, events, effectiveGridFilter]
   );
 
   const selectedEvent = useMemo(
@@ -392,9 +463,9 @@ export default function App() {
     showNotice('Encontro atualizado e sincronizado no calendário.');
   };
 
-  const handleSaveMeetingFromGuide = (meeting: CalendarEvent, isNew: boolean) => {
+  const handleSaveDraftMeetingFromGuide = (meeting: CalendarEvent, isNew: boolean) => {
     if (isNew) {
-      setEvents((prev) =>
+      setCalendarDraftEvents((prev) =>
         [...prev, meeting].sort((a, b) => a.date.localeCompare(b.date))
       );
       if (meeting.studyId) {
@@ -412,18 +483,86 @@ export default function App() {
           )
         );
       }
-      showNotice('Nova reunião cadastrada no calendário principal.');
+      showNotice(
+        'Atividade salva no rascunho. Use "Aplicar Planejamento no Calendário" quando estiver pronto para publicar.'
+      );
       return;
     }
 
     const synced = updateCalendarMeetingWithSync({
-      events,
+      events: calendarDraftEvents,
       studies: studyPlans,
       updatedEvent: meeting,
     });
-    setEvents(synced.events.sort((a, b) => a.date.localeCompare(b.date)));
+    setCalendarDraftEvents(synced.events.sort((a, b) => a.date.localeCompare(b.date)));
     setStudyPlans(synced.studies);
-    showNotice('Reunião atualizada e sincronizada com o calendário.');
+    showNotice('Alteração salva no rascunho do planejamento (o Calendário oficial permanece preservado até a publicação).');
+  };
+
+  const handleDuplicateDraftMeetingFromGuide = (meeting: CalendarEvent) => {
+    const duplicate: CalendarEvent = {
+      ...meeting,
+      id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${meeting.title} (Cópia)`,
+      status: 'planejada',
+      isCustom: true,
+      isModified: true,
+      checklist: meeting.checklist.map((item) => ({ ...item, done: false })),
+      changeLog: undefined,
+      rescheduledFrom: undefined,
+    };
+    setCalendarDraftEvents((prev) =>
+      [...prev, duplicate].sort((a, b) => a.date.localeCompare(b.date))
+    );
+    showNotice('Atividade duplicada no rascunho do planejamento.');
+  };
+
+  const handleDeleteDraftMeetingFromGuide = (eventId: string) => {
+    const target =
+      calendarDraftEvents.find((e) => e.id === eventId) ??
+      events.find((e) => e.id === eventId);
+    if (target && isProtectedCompletedActivity(target, attendance)) {
+      showNotice(
+        'Atividades já realizadas com registro de presença ou Roleta são protegidas e não podem ser excluídas.'
+      );
+      return;
+    }
+    setCalendarDraftEvents((prev) => prev.filter((e) => e.id !== eventId));
+    showNotice('Atividade removida do rascunho (só sairá do Calendário oficial após publicação).');
+  };
+
+  const handleAddGeneratedDraftEvents = (createdEvents: CalendarEvent[]) => {
+    if (createdEvents.length === 0) return;
+    setCalendarDraftEvents((prev) =>
+      [...prev, ...createdEvents].sort((a, b) => a.date.localeCompare(b.date))
+    );
+    showNotice(
+      `${createdEvents.length} atividade(s) adicionada(s) ao rascunho do planejamento.`
+    );
+  };
+
+  const handleSaveDraftExplicitly = () => {
+    savePlannerDraftEvents(calendarDraftEvents);
+    showNotice('Rascunho do planejamento salvo com segurança.');
+  };
+
+  const handlePublishCalendarPlan = (params: {
+    periodFilter: CalendarPublishPeriodFilter;
+    publishedBy: string;
+  }) => {
+    const result = applyCalendarPublishPlan({
+      draftEvents: calendarDraftEvents,
+      officialEvents: events,
+      attendance,
+      periodFilter: params.periodFilter,
+      publishedBy: params.publishedBy,
+    });
+    setEvents(result.nextOfficialEvents);
+    setCalendarDraftEvents(result.nextDraftEvents);
+    setPublishHistory((prev) => [result.historyEntry, ...prev].slice(0, 50));
+    showNotice(
+      `Planejamento de ${result.historyEntry.periodLabel} aplicado ao Calendário oficial (+${result.historyEntry.addedCount} novas, ${result.historyEntry.modifiedCount} alteradas, ${result.historyEntry.removedCount} removidas).`
+    );
   };
 
   const handleSaveMonthlyTheme = (plan: MonthlyThemePlan) => {
@@ -561,10 +700,152 @@ export default function App() {
     );
   };
 
+  const handleUpdateAnnualPlanning = (next: AnnualPlanningState) => {
+    setAnnualPlanning(next);
+    const nextThemesMap = extractMonthThemesMapForYear(next, activeYear);
+    setSettings((prev) => ({
+      ...prev,
+      monthThemes: nextThemesMap,
+    }));
+    setMonthlyThemePlans((prev) => {
+      const result = applyBatchMonthThemes(activeYear, nextThemesMap, settings.monthThemes, prev);
+      return result.monthlyThemePlans;
+    });
+  };
+
+  const handleDistributeAnnualStudiesToCalendar = (targetYear: number, targetMonth?: number) => {
+    const result = distributeAnnualStudiesToCalendarDraft({
+      annualPlanning,
+      year: targetYear,
+      month: targetMonth,
+      draftEvents: calendarDraftEvents,
+      defaultStudyTime: settings.defaultStudyTime,
+      defaultLocation: settings.defaultLocation,
+      studyWeekday: settings.studyWeekday,
+      calendarCategories,
+    });
+    setCalendarDraftEvents(result.nextDraftEvents);
+    const scopeLabel = targetMonth
+      ? `${ANNUAL_MONTH_NAMES[targetMonth - 1]?.name ?? `Mês ${targetMonth}`}/${targetYear}`
+      : `ano ${targetYear}`;
+    if (result.addedCount === 0 && result.updatedCount === 0) {
+      showNotice(
+        `Os estudos preenchidos de ${scopeLabel} já estão atualizados no rascunho do calendário (sem duplicações).`
+      );
+      return;
+    }
+    const parts: string[] = [];
+    if (result.addedCount > 0) {
+      parts.push(
+        `${result.addedCount} ${result.addedCount === 1 ? 'novo estudo adicionado' : 'novos estudos adicionados'}`
+      );
+    }
+    if (result.updatedCount > 0) {
+      parts.push(
+        `${result.updatedCount} ${result.updatedCount === 1 ? 'atualizado' : 'atualizados'}`
+      );
+    }
+    showNotice(
+      `Estudos de ${scopeLabel} enviados ao rascunho do calendário (${parts.join(' · ')}). Revise e publique quando desejar.`
+    );
+  };
+
+  const handleSavePlanningChanges = (targetYear: number) => {
+    const safeYear = clampCalendarYear(targetYear);
+    const result = distributeAnnualStudiesToCalendarDraft({
+      annualPlanning,
+      year: safeYear,
+      draftEvents: calendarDraftEvents,
+      defaultStudyTime: settings.defaultStudyTime,
+      defaultLocation: settings.defaultLocation,
+      studyWeekday: settings.studyWeekday,
+      calendarCategories,
+      pruneRemovedAnnualEvents: true,
+      attendance,
+    });
+    saveAnnualPlanning(annualPlanning);
+    setCalendarDraftEvents(result.nextDraftEvents);
+    savePlannerDraftEvents(result.nextDraftEvents);
+    showNotice(`Planejamento de ${safeYear} salvo.`);
+  };
+
+  const handleSendPlanningToCalendar = (targetYear: number) => {
+    const safeYear = clampCalendarYear(targetYear);
+    const ensuredPlan = ensureAnnualYearPlan(annualPlanning, safeYear);
+    const synced = buildCalendarSyncFromAnnualPlan({
+      annualPlanning: ensuredPlan,
+      year: safeYear,
+      currentEvents: events,
+      defaultStudyTime: settings.defaultStudyTime,
+      defaultLocation: settings.defaultLocation,
+      studyWeekday: settings.studyWeekday,
+      calendarCategories,
+      attendance,
+    });
+
+    const yearThemesMap = extractMonthThemesMapForYear(ensuredPlan, safeYear);
+    if (safeYear !== activeYear) {
+      setSettings((prev) => ({
+        ...updateSettingsForYear(prev, safeYear),
+        monthThemes: yearThemesMap,
+      }));
+    } else {
+      setSettings((prev) => ({
+        ...prev,
+        monthThemes: yearThemesMap,
+      }));
+    }
+
+    setEvents(synced.nextEvents);
+    saveEvents(synced.nextEvents);
+    setCalendarDraftEvents(synced.nextEvents);
+    savePlannerDraftEvents(synced.nextEvents);
+    saveAnnualPlanning(ensuredPlan);
+
+    const historyEntry: CalendarPublishHistoryEntry = {
+      id: `pub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      publishedAt: new Date().toISOString(),
+      publishedBy: 'Guia',
+      periodLabel: `Ano completo ${safeYear}`,
+      periodFilter: {
+        periodType: 'year',
+        year: safeYear,
+      },
+      addedCount: synced.addedCount,
+      modifiedCount: synced.updatedCount,
+      removedCount: synced.removedCount,
+      unchangedCount: Math.max(0, synced.totalInYear - synced.addedCount - synced.updatedCount),
+      protectedCompletedCount: 0,
+      previousOfficialSnapshot: [],
+    };
+    setPublishHistory((prev) => [historyEntry, ...prev].slice(0, 50));
+
+    showNotice(
+      `Calendário de ${safeYear} atualizado com ${synced.totalInYear} ${
+        synced.totalInYear === 1 ? 'atividade' : 'atividades'
+      } do planejamento.`
+    );
+  };
+
+  const handleClearAllCalendarEvents = () => {
+    setEvents([]);
+    saveEvents([]);
+    setCalendarDraftEvents([]);
+    savePlannerDraftEvents([]);
+    showNotice(
+      'Todos os eventos do calendário foram zerados. Use Salvar e Enviar para o Calendário no planejamento quando quiser preenchê-lo novamente.'
+    );
+  };
+
   const handleChangeCalendarYear = (nextYear: number) => {
     const targetYear = clampCalendarYear(nextYear);
     if (targetYear === activeYear) return;
-    const nextSettings = updateSettingsForYear(settings, targetYear);
+    const nextAnnualPlanning = ensureAnnualYearPlan(annualPlanning, targetYear);
+    const yearThemesMap = extractMonthThemesMapForYear(nextAnnualPlanning, targetYear);
+    const nextSettings: AppSettings = {
+      ...updateSettingsForYear(settings, targetYear),
+      monthThemes: yearThemesMap,
+    };
     const remapped = remapEventsToYear(events, activeYear, targetYear);
     const synced = syncEventsWithStudySchedule(remapped, {
       year: targetYear,
@@ -573,8 +854,10 @@ export default function App() {
       defaultStudyTime: nextSettings.defaultStudyTime,
       defaultLocation: nextSettings.defaultLocation,
     });
+    setAnnualPlanning(nextAnnualPlanning);
     setSettings(nextSettings);
     setEvents(synced);
+    setCalendarDraftEvents(synced);
     setFocusedDate((prev) => clampIsoDateToYear(prev, targetYear));
     setMonthlyThemePlans((prev) =>
       seedMonthlyThemePlans(targetYear, nextSettings.monthThemes, prev)
@@ -648,9 +931,6 @@ export default function App() {
       ...settings,
       studyCadence: safeCadence,
       studyWeekday: safeWeekday,
-      description: isStandardCalendarDescription(settings.description)
-        ? buildDynamicCalendarDescription(safeCadence, safeWeekday, settings.birthdayCadence)
-        : settings.description,
       footerNotice: isDefaultNotice
         ? buildDefaultFooterNoticeForYear(activeYear, safeWeekday)
         : settings.footerNotice,
@@ -659,6 +939,7 @@ export default function App() {
     const nextStudyCount = syncedEvents.filter((e) => e.category === 'study').length;
     setSettings(nextSettings);
     setEvents(syncedEvents);
+    setCalendarDraftEvents(syncedEvents);
     showNotice(
       `Estudos atualizados para ${safeCadence === 'weekly' ? 'semanal' : 'quinzenal'} (${getWeekdayFullLabel(safeWeekday)}): ${nextStudyCount} encontros em ${activeYear}.`
     );
@@ -690,7 +971,10 @@ export default function App() {
       leadership,
       groupActions,
       monthlyThemePlans,
-      studyPlans
+      studyPlans,
+      annualPlanning,
+      calendarDraftEvents,
+      publishHistory
     );
     triggerDownload(`gp-alianca-backup-${activeYear}.json`, json, 'application/json;charset=utf-8');
     showNotice('Backup completo exportado em .json.');
@@ -702,6 +986,8 @@ export default function App() {
     setSettings(parsed.settings);
     setSettingsVersion((v) => v + 1);
     setEvents(parsed.events);
+    setCalendarDraftEvents(parsed.plannerDraftEvents ?? parsed.events);
+    if (parsed.publishHistory) setPublishHistory(parsed.publishHistory);
     setBirthdays(parsed.birthdays);
     setReadingProgress(parsed.readingProgress);
     if (parsed.couples) setCouples(sortCouplesByRegistrationCode(parsed.couples));
@@ -711,6 +997,7 @@ export default function App() {
     if (parsed.groupActions) setGroupActions(parsed.groupActions);
     if (parsed.monthlyThemePlans) setMonthlyThemePlans(parsed.monthlyThemePlans);
     if (parsed.studyPlans) setStudyPlans(parsed.studyPlans);
+    if (parsed.annualPlanning) setAnnualPlanning(parsed.annualPlanning);
     showNotice('Backup restaurado com sucesso.');
     return true;
   };
@@ -728,14 +1015,12 @@ export default function App() {
       ...prev,
       birthdayCadence: derivedCadence,
       birthdaySchedule: nextSchedule,
-      description: isStandardCalendarDescription(prev.description)
-        ? buildDynamicCalendarDescription(prev.studyCadence, prev.studyWeekday, derivedCadence)
-        : prev.description,
     }));
   };
 
   const handleSyncCalendarWithSchedule = (nextSchedule: BirthdayCelebrationRule[]) => {
     setEvents((prev) => syncEventsWithBirthdaySchedule(prev, nextSchedule));
+    setCalendarDraftEvents((prev) => syncEventsWithBirthdaySchedule(prev, nextSchedule));
     const totalParties = nextSchedule.filter((r) => r.months.length > 0).length;
     showNotice(
       `Calendário ${activeYear} atualizado para ${totalParties} ${totalParties === 1 ? 'festa' : 'festas'} de aniversariantes.`
@@ -789,12 +1074,6 @@ export default function App() {
     const ics = generateIcsContent([evt], `${settings.groupName} · ${evt.title}`, activeYear);
     triggerDownload(`gp-alianca-${evt.date}.ics`, ics, 'text/calendar;charset=utf-8');
     showNotice(`Evento ${evt.date} exportado em .ics.`);
-  };
-
-  const handleOpenAddForDate = (isoDate: string) => {
-    if (!isAdmin) return;
-    setPrefillDate(isoDate);
-    setNewEventModalOpen(true);
   };
 
   const handleSetCouplePresence = (
@@ -918,6 +1197,10 @@ export default function App() {
       };
     });
     showNotice('Pontuação da Roleta corrigida e auditada no Ranking do GP.');
+  };
+
+  const handleClearAllRoletaLedgers = () => {
+    setAttendance((prev) => stripRoletaLedgersFromAttendance(prev));
   };
 
   const applyMemberSync = (
@@ -1128,7 +1411,12 @@ export default function App() {
   const handleOpenAttendanceForEvent = (evt: CalendarEvent) => {
     setAttendanceTargetEventId(evt.id);
     setPresenceTab('chamada');
-    setActiveView('analytics');
+    if (isAdmin) {
+      setGuideInitialTab('frequencia');
+      setActiveView('guide');
+    } else {
+      setActiveView('analytics');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1142,11 +1430,12 @@ export default function App() {
   const handleOpenMembersTab = (coupleId?: string, statusFilter?: MemberListFilter) => {
     setMemberEditTargetId(coupleId ?? null);
     setMemberStatusFilter(statusFilter ?? null);
+    setGuideInitialTab('membros');
     if (!isAdmin) {
-      handleRequestAdminLogin('members');
+      handleRequestAdminLogin('guide');
       return;
     }
-    setActiveView('members');
+    setActiveView('guide');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1160,7 +1449,22 @@ export default function App() {
     if (options?.coupleId) setAttendanceTargetCoupleId(options.coupleId);
     if (options?.statusFilter) setAttendanceTargetStatusFilter(options.statusFilter);
     setPresenceTab(options?.mode ?? 'chamada');
-    setActiveView('analytics');
+    if (isAdmin) {
+      setGuideInitialTab('frequencia');
+      setActiveView('guide');
+    } else {
+      setActiveView('analytics');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenBirthdaysTab = () => {
+    setGuideInitialTab('aniversariantes');
+    if (!isAdmin) {
+      handleRequestAdminLogin('guide');
+      return;
+    }
+    setActiveView('guide');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1187,7 +1491,7 @@ export default function App() {
 
   const handleLogoutAdmin = () => {
     setIsAdmin(false);
-    setPresenceTab('painel');
+    setPresenceTab('chamada');
     try {
       window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
     } catch {
@@ -1200,12 +1504,21 @@ export default function App() {
   };
 
   const handleChangeView = (view: ViewMode) => {
-    if (!isAdmin && ADMIN_ONLY_VIEWS.includes(view)) {
-      handleRequestAdminLogin(view);
+    if (view === 'members') {
+      handleOpenMembersTab();
+      return;
+    }
+    if (view === 'birthdays') {
+      handleOpenBirthdaysTab();
       return;
     }
     if (view === 'analytics') {
-      setPresenceTab('chamada');
+      handleOpenAttendanceTab({ mode: 'chamada' });
+      return;
+    }
+    if (!isAdmin && ADMIN_ONLY_VIEWS.includes(view)) {
+      handleRequestAdminLogin(view);
+      return;
     }
     setActiveView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1213,16 +1526,29 @@ export default function App() {
 
   const handleNavigateSidebar = (target: SidebarNavTarget) => {
     if (target.view === 'analytics') {
-      setPresenceTab('chamada');
-      setActiveView('analytics');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      handleOpenAttendanceTab({ mode: target.presenceTab });
       return;
     }
     handleChangeView(target.view);
   };
 
-  const isCalendarSection =
-    activeView === 'grid' || activeView === 'agenda' || activeView === 'church';
+  const handleUpdateCalendarAdminFilter = (nextConfig: CalendarAdminFilterConfig) => {
+    const normalized = normalizeCalendarAdminFilter(nextConfig);
+    setSettings((prev) => ({
+      ...prev,
+      calendarAdminFilter: normalized,
+    }));
+    setCalendarDisplayMode(normalized.displayMode);
+    if (normalized.displayMode !== 'annual' && normalized.enabled && normalized.quarter !== 'all') {
+      const targetMonth =
+        normalized.quarter === 'monthly'
+          ? (normalized.month ?? 1)
+          : (normalized.quarter - 1) * 3 + 1;
+      setFocusedDate(toIsoDate(activeYear, targetMonth, 1));
+    }
+  };
+
+  const isSecondaryCalendarSubView = activeView === 'agenda' || activeView === 'church';
 
   const subViewHeading: Record<Exclude<ViewMode, 'grid'>, { title: string; subtitle: string }> = {
     agenda: {
@@ -1231,7 +1557,7 @@ export default function App() {
     },
     guide: {
       title: `Painel do Guia · ${settings.groupName}`,
-      subtitle: 'Indicadores estratégicos, planejamento do calendário e relatórios integrados',
+      subtitle: 'Planejamento, visão geral, membros, frequência e aniversariantes',
     },
     analytics: {
       title: `Frequência · ${settings.groupName}`,
@@ -1267,7 +1593,7 @@ export default function App() {
     },
     roleta: {
       title: 'Roleta da Verdade',
-      subtitle: 'Plataforma interativa de conhecimento bíblico, Leitura 365 dias e Batalha dos Casais',
+      subtitle: 'Plataforma interativa de conhecimento bíblico, Leitura 365 dias e Desafio entre equipes',
     },
     birthdays: {
       title: `Aniversariantes · ${settings.groupName}`,
@@ -1305,20 +1631,7 @@ export default function App() {
 
       <div className="min-w-0 flex-1">
       {activeView === 'grid' ? (
-        <HeroHeader
-          settings={settings}
-          nextEvent={nextEvent}
-          events={events}
-          birthdaysCount={birthdays.length}
-          activeCategory={filter.category}
-          onSelectCategory={(category) => {
-            setFilter((prev) => ({ ...prev, category }));
-          }}
-          isAdmin={isAdmin}
-          onChangeStudySchedule={handleChangeStudySchedule}
-          onOpenLegendConfig={isAdmin ? () => setLegendConfigOpen(true) : undefined}
-          onSelectEvent={(evt) => setSelectedEventId(evt.id)}
-        />
+        <HeroHeader settings={settings} activeYear={activeYear} />
       ) : (
         <div className="hero-glow px-4 pb-4 pt-6 sm:px-6 sm:pt-8">
           <div className="mx-auto flex max-w-[1200px] flex-wrap items-baseline justify-between gap-2 border-b border-[#dfd2b5] pb-4 dark:border-[#4a3a14]/80">
@@ -1332,21 +1645,15 @@ export default function App() {
         </div>
       )}
 
-      {/* Unified Calendar Navigation & Filter Bar */}
-      {isCalendarSection && (
+      {/* Navigation & Filter Bar only on secondary views (Agenda / Escala de Cultos); never on Calendário */}
+      {isSecondaryCalendarSubView && (
         <FilterToolbar
           activeSubView={activeView}
           onChangeSubView={handleChangeView}
           displayMode={calendarDisplayMode}
           onChangeDisplayMode={(mode) => {
             setCalendarDisplayMode(mode);
-            if (mode !== 'annual' && filter.quarter !== 'all') {
-              const targetMonth =
-                filter.quarter === 'monthly'
-                  ? (filter.month ?? 1)
-                  : ((filter.quarter - 1) * 3 + 1);
-              setFocusedDate(toIsoDate(activeYear, targetMonth, 1));
-            }
+            handleChangeView('grid');
           }}
           activeYear={activeYear}
           onChangeYear={handleChangeCalendarYear}
@@ -1354,30 +1661,7 @@ export default function App() {
           categories={calendarCategories}
           filter={filter}
           onChangeFilter={setFilter}
-          onOpenNewEvent={
-            isAdmin
-              ? () => {
-                  setPrefillDate(null);
-                  setNewEventModalOpen(true);
-                }
-              : undefined
-          }
-          onOpenLegendConfig={isAdmin ? () => setLegendConfigOpen(true) : undefined}
-          onShareSelectedMonths={
-            activeView === 'grid'
-              ? () => setShareModalMonths(filteredMonths.map((item) => item.month.month))
-              : undefined
-          }
-          onCopyShareLink={activeView === 'grid' ? handleCopyShareLink : undefined}
           visibleMonthCount={filteredMonths.length}
-          onOpenGuidePlanner={
-            isAdmin
-              ? () => {
-                  setGuideInitialTab('planejamento');
-                  handleChangeView('guide');
-                }
-              : undefined
-          }
           totalVisibleEvents={filteredEvents.length}
         />
       )}
@@ -1435,7 +1719,6 @@ export default function App() {
                         setFocusedDate(toIsoDate(activeYear, monthNum, 1));
                         setCalendarDisplayMode('monthly');
                       }}
-                      onAddEventOnDate={isAdmin ? handleOpenAddForDate : undefined}
                       onShareMonth={(monthNum) => setShareModalMonths([monthNum])}
                     />
                   );
@@ -1455,17 +1738,17 @@ export default function App() {
             events={detailViewEvents}
             birthdays={birthdays}
             categories={calendarCategories}
-            activeCategoryFilter={filter.category}
+            activeCategoryFilter={effectiveGridFilter.category}
             churchNotice={settings.churchNotice}
-            isAdmin={isAdmin}
+            isAdmin={false}
             onChangeFocusedDate={setFocusedDate}
             onJumpToToday={handleJumpToToday}
             onSelectEvent={(evt) => setSelectedEventId(evt.id)}
-            onAddEventOnDate={isAdmin ? handleOpenAddForDate : undefined}
             onOpenDayView={(isoDate) => {
               setFocusedDate(isoDate);
               setCalendarDisplayMode('daily');
             }}
+            onReturnToAnnual={() => setCalendarDisplayMode('annual')}
           />
         )}
 
@@ -1490,10 +1773,15 @@ export default function App() {
               groupName={settings.groupName}
               studyCadence={settings.studyCadence}
               studyWeekday={settings.studyWeekday}
+              settings={settings}
+              annualPlanning={annualPlanning}
               couples={couples}
               events={events}
+              draftEvents={calendarDraftEvents}
+              publishHistory={publishHistory}
               calendarCategories={calendarCategories}
               birthdays={birthdays}
+              effectiveBirthdaySchedule={effectiveBirthdaySchedule}
               attendance={attendance}
               readingProgress={readingProgress}
               loyaltyConfig={loyaltyConfig}
@@ -1504,13 +1792,66 @@ export default function App() {
               defaultStudyTime={settings.defaultStudyTime}
               defaultLocation={settings.defaultLocation}
               todayIso={todayIso}
+              isAdmin={isAdmin}
               initialTab={guideInitialTab}
               initialMeetingIdToConfigure={guideMeetingIdToConfigure}
               onClearInitialTab={() => setGuideInitialTab(null)}
               onClearInitialMeetingId={() => setGuideMeetingIdToConfigure(null)}
-              onOpenBirthdays={() => handleChangeView('birthdays')}
+              onOpenBirthdays={handleOpenBirthdaysTab}
+              onOpenRoleta={() => handleChangeView('roleta')}
               onOpenMembersTab={handleOpenMembersTab}
               onOpenAttendanceTab={handleOpenAttendanceTab}
+              onNavigateView={handleChangeView}
+              onSelectEvent={(evt) => setSelectedEventId(evt.id)}
+              memberEditTargetId={memberEditTargetId}
+              onClearMemberEditTargetId={() => setMemberEditTargetId(null)}
+              memberStatusFilter={memberStatusFilter}
+              onClearMemberStatusFilter={() => setMemberStatusFilter(null)}
+              onSaveCouple={handleSaveCouple}
+              onToggleCoupleActive={handleToggleCoupleActive}
+              onUpdateCoupleGroupStatus={handleUpdateCoupleGroupStatus}
+              onLinkMembersAsCouple={handleLinkMembersAsCouple}
+              onUnlinkCouple={handleUnlinkCouple}
+              onRemoveCouple={handleRemoveCouple}
+              presenceTab={presenceTab}
+              onSwitchPresenceTab={setPresenceTab}
+              attendanceTargetEventId={attendanceTargetEventId}
+              onClearAttendanceTargetEventId={() => setAttendanceTargetEventId(null)}
+              attendanceTargetCoupleId={attendanceTargetCoupleId}
+              onClearAttendanceTargetCoupleId={() => setAttendanceTargetCoupleId(null)}
+              attendanceTargetStatusFilter={attendanceTargetStatusFilter}
+              onClearAttendanceTargetStatusFilter={() => setAttendanceTargetStatusFilter(null)}
+              onRequestAdminLogin={() => handleRequestAdminLogin('guide')}
+              onSetCouplePresence={handleSetCouplePresence}
+              onClearCouplePresence={handleClearCouplePresence}
+              onClearMeetingAttendance={handleClearMeetingAttendance}
+              onSetIndividualSpousePresence={handleSetIndividualSpousePresence}
+              onAddMeetingGuest={handleAddMeetingGuest}
+              onToggleMeetingGuestAttended={handleToggleMeetingGuestAttended}
+              onRemoveMeetingGuest={handleRemoveMeetingGuest}
+              onUpdateEventAttendance={handleUpdateEventAttendance}
+              onOpenEventWhatsApp={handleOpenEventWhatsApp}
+              onUpdateAnnualPlanning={handleUpdateAnnualPlanning}
+              onDistributeAnnualStudiesToCalendar={handleDistributeAnnualStudiesToCalendar}
+              onUpdateSettings={handleUpdateSettings}
+              onUpdateCalendarAdminFilter={handleUpdateCalendarAdminFilter}
+              onChangeCalendarYear={handleChangeCalendarYear}
+              onOpenLegendConfig={() => setLegendConfigOpen(true)}
+              onOpenNewEvent={() => {
+                setPrefillDate(null);
+                setNewEventModalOpen(true);
+              }}
+              onShareCalendarImage={() =>
+                setShareModalMonths(filteredMonths.map((item) => item.month.month))
+              }
+              onCopyShareLink={handleCopyShareLink}
+              onOpenAgendaView={() => handleChangeView('agenda')}
+              onOpenChurchView={() => handleChangeView('church')}
+              visibleCalendarMonthCount={filteredMonths.length}
+              visibleCalendarEventCount={gridFilteredEvents.length}
+              onChangeBirthdaySchedule={handleChangeBirthdaySchedule}
+              onSyncCalendarWithSchedule={handleSyncCalendarWithSchedule}
+              onNotify={showNotice}
               onSaveMonthlyTheme={handleSaveMonthlyTheme}
               onSaveAllMonthThemes={handleSaveAllMonthThemes}
               onChangeStudySchedule={handleChangeStudySchedule}
@@ -1518,9 +1859,15 @@ export default function App() {
               onDeleteStudy={handleDeleteStudyPlan}
               onReorderStudy={handleReorderStudyPlans}
               onDuplicateStudy={handleDuplicateStudyPlan}
-              onSaveMeeting={handleSaveMeetingFromGuide}
-              onDeleteMeeting={handleDeleteEvent}
-              onAddGeneratedEvents={handleCreateEvents}
+              onSaveDraftMeeting={handleSaveDraftMeetingFromGuide}
+              onDuplicateDraftMeeting={handleDuplicateDraftMeetingFromGuide}
+              onDeleteDraftMeeting={handleDeleteDraftMeetingFromGuide}
+              onAddGeneratedDraftEvents={handleAddGeneratedDraftEvents}
+              onSaveDraftExplicitly={handleSaveDraftExplicitly}
+              onPublishCalendarPlan={handlePublishCalendarPlan}
+              onSavePlanning={handleSavePlanningChanges}
+              onSendPlanningToCalendar={handleSendPlanningToCalendar}
+              onClearAllCalendarEvents={handleClearAllCalendarEvents}
               onSaveAction={handleSaveAction}
               onUpdateActionStatus={handleUpdateActionStatus}
               onDeleteAction={handleDeleteAction}
@@ -1581,6 +1928,13 @@ export default function App() {
             onRemoveMeetingGuest={handleRemoveMeetingGuest}
             onUpdateEventAttendance={handleUpdateEventAttendance}
             onOpenEventWhatsApp={handleOpenEventWhatsApp}
+            leadership={leadership}
+            birthdays={birthdays}
+            monthlyThemes={monthlyThemePlans}
+            studies={studyPlans}
+            annualPlanning={annualPlanning}
+            actions={groupActions}
+            onNotify={showNotice}
           />
         )}
 
@@ -1596,7 +1950,7 @@ export default function App() {
               onClearInitialStatusFilter={() => setMemberStatusFilter(null)}
               onNavigateTab={handleChangeView}
               onOpenCoupleInFrequency={(coupleId) =>
-                handleOpenAttendanceTab({ mode: 'historico', coupleId })
+                handleOpenAttendanceTab({ mode: 'chamada', coupleId })
               }
               onSaveCouple={handleSaveCouple}
               onToggleCoupleActive={handleToggleCoupleActive}
@@ -1726,6 +2080,7 @@ export default function App() {
               todayIso={todayIso}
               onApplyRoletaLedger={handleApplyRoletaLedger}
               onCorrectRoletaLedger={handleCorrectRoletaLedger}
+              onClearAllRoletaLedgers={handleClearAllRoletaLedgers}
               onOpenBibleTarget={(target) => {
                 const bookMeta = BIBLE_BOOK_BY_ID[target.bookId];
                 setBibleJumpTarget({
@@ -1737,9 +2092,7 @@ export default function App() {
                 handleChangeView('bible');
               }}
               onOpenRanking={() => {
-                setPresenceTab('painel');
-                setActiveView('analytics');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                handleOpenAttendanceTab({ mode: 'chamada' });
               }}
               onNotify={showNotice}
             />
@@ -1843,14 +2196,26 @@ export default function App() {
         studies={studyPlans}
         couples={couples}
         leadership={leadership}
-        readOnly={!isAdmin}
+        readOnly={activeView === 'grid' || activeView === 'agenda' || !isAdmin}
         onClose={() => setSelectedEventId(null)}
         onSaveEvent={handleSaveEvent}
         onDeleteEvent={handleDeleteEvent}
         onExportEventIcs={handleExportEventIcs}
-        onOpenWhatsAppStudio={isAdmin ? handleOpenEventWhatsApp : undefined}
-        onOpenAttendance={isAdmin ? handleOpenAttendanceForEvent : undefined}
-        onConfigureInGuide={isAdmin ? handleConfigureMeetingInGuide : undefined}
+        onOpenWhatsAppStudio={
+          isAdmin && activeView !== 'grid' && activeView !== 'agenda'
+            ? handleOpenEventWhatsApp
+            : undefined
+        }
+        onOpenAttendance={
+          isAdmin && activeView !== 'grid' && activeView !== 'agenda'
+            ? handleOpenAttendanceForEvent
+            : undefined
+        }
+        onConfigureInGuide={
+          isAdmin && activeView !== 'grid' && activeView !== 'agenda'
+            ? handleConfigureMeetingInGuide
+            : undefined
+        }
       />
 
       {isAdmin && (
@@ -1884,7 +2249,7 @@ export default function App() {
         initialSelectedMonths={shareModalMonths ?? [1]}
         filteredMonthsPreset={filteredMonths.map((item) => item.month.month)}
         initialIncludeChurchServices={
-          filter.category === 'all' || filter.category === 'church'
+          effectiveGridFilter.category === 'all' || effectiveGridFilter.category === 'church'
         }
         settings={settings}
         months={monthsWithThemes}

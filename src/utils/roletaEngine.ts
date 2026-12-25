@@ -3,6 +3,8 @@ import {
   BattleMatch,
   BattleState,
   CooperativeState,
+  MenVsWomenState,
+  MenVsWomenTeamId,
   Reading365FilterConfig,
   RepetitionPolicy,
   ResolvedReading365Scope,
@@ -18,20 +20,54 @@ import {
   RoletaSettings,
   RoletaTurnOutcome,
   RoletaTurnRecord,
+  RoundSpecialResourceState,
   WheelDrawMode,
 } from '../types/roleta';
 import { isQuestionInReadingScope } from './roletaReading365';
+import {
+  computeSpecialResourcePoints,
+  computeSpecialResourceTimer,
+  createInitialSpecialResourceState,
+  getEffectiveSpecialResourceId,
+  pickNextTeamRepresentative,
+  prepareShuffledAlternatives,
+} from './roletaShuffle';
 
 export interface WheelSector {
   id: string;
   label: string;
   shortLabel: string;
   color: string;
-  kind: 'category' | 'modality' | 'full';
+  kind: 'category' | 'modality' | 'full' | 'team';
   categoryId?: string;
   modalityId?: RoletaModalityId;
+  teamId?: MenVsWomenTeamId;
   weight: number;
   availableQuestionsCount: number;
+}
+
+/**
+ * Builds alternating Homens (royal blue) vs. Mulheres (warm rose/burgundy) sectors
+ * for the live Team Challenge spin wheel.
+ */
+export function buildTeamWheelSectors(availableQuestionsCount: number): WheelSector[] {
+  const safeCount = Math.max(1, availableQuestionsCount);
+  const slices: Array<{ id: string; teamId: MenVsWomenTeamId; label: string; shortLabel: string; color: string }> = [
+    { id: 'team-homens-1', teamId: 'homens', label: 'Equipe Homens', shortLabel: 'HOMENS', color: '#1d4ed8' },
+    { id: 'team-mulheres-1', teamId: 'mulheres', label: 'Equipe Mulheres', shortLabel: 'MULHERES', color: '#be185d' },
+    { id: 'team-homens-2', teamId: 'homens', label: 'Equipe Homens', shortLabel: 'HOMENS', color: '#2563eb' },
+    { id: 'team-mulheres-2', teamId: 'mulheres', label: 'Equipe Mulheres', shortLabel: 'MULHERES', color: '#9d174d' },
+    { id: 'team-homens-3', teamId: 'homens', label: 'Equipe Homens', shortLabel: 'HOMENS', color: '#1e40af' },
+    { id: 'team-mulheres-3', teamId: 'mulheres', label: 'Equipe Mulheres', shortLabel: 'MULHERES', color: '#db2777' },
+    { id: 'team-homens-4', teamId: 'homens', label: 'Equipe Homens', shortLabel: 'HOMENS', color: '#1d4ed8' },
+    { id: 'team-mulheres-4', teamId: 'mulheres', label: 'Equipe Mulheres', shortLabel: 'MULHERES', color: '#be185d' },
+  ];
+  return slices.map((s) => ({
+    ...s,
+    kind: 'team',
+    weight: 1,
+    availableQuestionsCount: safeCount,
+  }));
 }
 
 export function createDeterministicId(prefix: string): string {
@@ -148,7 +184,7 @@ export function buildWheelSectors(params: {
     const sectors: WheelSector[] = [];
     // Prioritize interactive modalities that fit live group spins
     const modalityCandidates = ROLETA_MODALITIES.filter(
-      (m) => m.id !== 'batalha_casais' && m.id !== 'rodada_cooperativa'
+      (m) => m.id !== 'batalha_casais' && m.id !== 'rodada_cooperativa' && m.id !== 'homens_vs_mulheres'
     );
     for (const mod of modalityCandidates) {
       const exactMatches = eligibleQuestions.filter((q) => q.modalityId === mod.id);
@@ -399,13 +435,25 @@ export function computeTurnPoints(params: {
 
   const breakdown: string[] = [];
 
-  if (outcome === 'skipped') {
-    return { pointsAwarded: 0, stolenPoints: 0, breakdown: ['Pergunta pulada (0 pts)'] };
+  if (outcome === 'skipped' || outcome === 'annulled') {
+    return {
+      pointsAwarded: 0,
+      stolenPoints: 0,
+      breakdown: [outcome === 'annulled' ? 'Pergunta anulada (0 pts)' : 'Pergunta pulada (0 pts)'],
+    };
+  }
+
+  if (outcome === 'needs_complement') {
+    return {
+      pointsAwarded: 0,
+      stolenPoints: 0,
+      breakdown: ['Resposta registrada para complementação bíblica (0 pts)'],
+    };
   }
 
   if (outcome === 'wrong' || outcome === 'passed_wrong') {
     const penalty = scoring.enableWrongPenalty ? -Math.abs(scoring.wrongPenaltyPoints) : 0;
-    if (penalty < 0) breakdown.push(`Penalidade por erro (${penalty} pts)`);
+    if (penalty < 0) breakdown.push(`Desafio adicional por erro (${penalty} pts)`);
     return { pointsAwarded: penalty, stolenPoints: 0, breakdown };
   }
 
@@ -518,7 +566,7 @@ export function createBattleState(
       matches.push({
         id: 'match-final',
         stage: 'final',
-        label: 'Grande Final',
+        label: 'Desafio de Encerramento',
         participantAId: '',
         participantBId: '',
         scoreA: 0,
@@ -531,7 +579,7 @@ export function createBattleState(
       matches.push({
         id: 'match-final',
         stage: 'final',
-        label: 'Grande Final',
+        label: 'Desafio de Encerramento',
         participantAId: '',
         participantBId: p[2].id,
         scoreA: 0,
@@ -583,7 +631,7 @@ export function createBattleState(
       {
         id: 'match-final',
         stage: 'final',
-        label: 'Grande Final',
+        label: 'Desafio de Encerramento',
         participantAId: '',
         participantBId: '',
         scoreA: 0,
@@ -695,6 +743,9 @@ export function createRoletaRound(params: {
   settings: RoletaSettings;
   battle?: BattleState;
   cooperative?: CooperativeState;
+  menVsWomen?: MenVsWomenState;
+  specialResources?: RoundSpecialResourceState;
+  coupleAnswerMode?: 'conjunto' | 'individual';
 }): RoletaActiveRound {
   const now = new Date().toISOString();
   const scores: Record<string, number> = {};
@@ -716,10 +767,30 @@ export function createRoletaRound(params: {
       }
     : undefined;
 
+  const specialResources: RoundSpecialResourceState =
+    params.specialResources ??
+    createInitialSpecialResourceState(
+      params.settings.specialResourcesEnabled ?? true,
+      params.settings.specialResourcesMode ?? 'aleatorio'
+    );
+
+  const derivedYear = (() => {
+    const source = params.eventDate || now;
+    const y = Number(String(source).slice(0, 4));
+    return Number.isFinite(y) && y >= 2000 ? y : new Date().getFullYear();
+  })();
+
+  const initialParticipantIndex =
+    params.settings.participationOrder === 'sorteio' && params.participants.length > 1
+      ? Math.floor(Math.random() * params.participants.length)
+      : 0;
+
   return {
     id: createDeterministicId('round'),
     title: params.title,
+    year: derivedYear,
     createdAt: now,
+    startedAt: now,
     updatedAt: now,
     eventId: params.eventId,
     eventTitle: params.eventTitle,
@@ -732,13 +803,24 @@ export function createRoletaRound(params: {
     difficultyFilter: params.difficultyFilter,
     totalPlannedQuestions: Math.max(1, params.totalPlannedQuestions),
     timerSec: Math.max(5, params.timerSec),
+    timerEnabled: params.settings.timerEnabled ?? true,
+    scoringEnabled: params.settings.scoringEnabled ?? true,
+    participationOrder: params.settings.participationOrder ?? 'sequencia',
+    playScope: params.settings.playScope ?? 'casal',
+    closureModel: params.settings.closureModel ?? 'resumo_educativo',
     status: 'idle',
     participants: params.participants,
-    currentParticipantIndex: 0,
+    currentParticipantIndex: initialParticipantIndex,
     scores,
     streaks,
     turns: [],
     usedQuestionIds: [],
+    recentCorrectPositions: [],
+    currentTurnNonce: 0,
+    selectedAlternativeIndex: null,
+    secondChanceRemaining: false,
+    secondChanceEliminatedIndex: null,
+    reboundActive: false,
     currentHintsRevealed: 0,
     currentEliminatedOptions: [],
     currentTimerRemaining: Math.max(5, params.timerSec),
@@ -747,10 +829,108 @@ export function createRoletaRound(params: {
     familyMode: params.settings.familyMode,
     silentMode: params.settings.silentMode,
     accessibilityMode: params.settings.accessibilityMode,
-    syncToRanking: params.settings.autoSyncToRanking,
-    allowRepetitionOverride: false,
+    syncToRanking: params.settings.autoSyncToRanking && (params.settings.scoringEnabled ?? true),
+    allowRepetitionOverride: Boolean(params.settings.allowRepetition),
+    coupleAnswerMode: params.coupleAnswerMode ?? 'conjunto',
     battle: params.battle,
     cooperative,
+    menVsWomen: params.menVsWomen,
+    specialResources,
+  };
+}
+
+/**
+ * Applies a drawn question to the active round, permanently freezing its balanced
+ * shuffled alternatives, exact correctIndex, and turnNonce so reloads never re-shuffle
+ * mid-turn and double-clicks can never double-score.
+ */
+export function applyDrawnQuestionToRound(params: {
+  round: RoletaActiveRound;
+  question: RoletaQuestion;
+  sector?: WheelSector | null;
+  effectiveModalityId: RoletaModalityId;
+  drawnTeamId?: MenVsWomenTeamId;
+  rng?: () => number;
+}): RoletaActiveRound {
+  const { round, question, sector, effectiveModalityId, drawnTeamId, rng = Math.random } = params;
+  const now = new Date().toISOString();
+
+  const shuffle = prepareShuffledAlternatives(question, round.recentCorrectPositions ?? [], rng);
+  const nextTurnNonce = (round.currentTurnNonce ?? 0) + 1;
+  const effectiveResource = getEffectiveSpecialResourceId(round.specialResources);
+  const effectiveTimerSec = computeSpecialResourceTimer(round.timerSec, effectiveResource);
+
+  let nextMenVsWomen = round.menVsWomen;
+  if (nextMenVsWomen?.enabled) {
+    const activeTeam: MenVsWomenTeamId =
+      drawnTeamId ??
+      nextMenVsWomen.activeTeam ??
+      (rng() < 0.5 ? 'homens' : 'mulheres');
+    const startingTeam = nextMenVsWomen.startingTeam ?? activeTeam;
+
+    let activeRepresentativeId = nextMenVsWomen.activeRepresentativeId;
+    let activeRepresentativeName = nextMenVsWomen.activeRepresentativeName;
+    const usedRepresentativeIds = {
+      homens: [...(nextMenVsWomen.usedRepresentativeIds?.homens ?? [])],
+      mulheres: [...(nextMenVsWomen.usedRepresentativeIds?.mulheres ?? [])],
+    };
+
+    // Ensure representative belongs to activeTeam; pick automatically if auto mode or missing
+    const roster = activeTeam === 'homens' ? nextMenVsWomen.homens : nextMenVsWomen.mulheres;
+    const currentStillInTeam = roster.some((m) => m.id === activeRepresentativeId);
+    if (nextMenVsWomen.representativeMode === 'auto' || !currentStillInTeam) {
+      const picked = pickNextTeamRepresentative(nextMenVsWomen, activeTeam, rng);
+      activeRepresentativeId = picked.member?.id;
+      activeRepresentativeName = picked.member?.name;
+      usedRepresentativeIds[activeTeam] = picked.nextUsedIds;
+    }
+
+    nextMenVsWomen = {
+      ...nextMenVsWomen,
+      startingTeam,
+      activeTeam,
+      activeRepresentativeId,
+      activeRepresentativeName,
+      reboundPendingForTeam: null,
+      usedRepresentativeIds,
+    };
+  }
+
+  // Handle spouse selection when in resposta_individual or Battle individual mode
+  let currentSpouseName: string | undefined;
+  if (
+    effectiveModalityId === 'resposta_individual' ||
+    (round.battle?.enabled && round.coupleAnswerMode === 'individual')
+  ) {
+    const activeParticipant = getActiveTurnParticipant(round);
+    if (activeParticipant) {
+      currentSpouseName = drawRandomSpouseName(activeParticipant, rng);
+    }
+  }
+
+  return {
+    ...round,
+    status: 'question_revealed',
+    updatedAt: now,
+    currentSectorId: sector?.id ?? round.currentSectorId,
+    currentSectorLabel: sector?.label ?? round.currentSectorLabel,
+    currentModalityId: effectiveModalityId,
+    currentQuestionId: question.id,
+    currentSpouseName,
+    currentShuffledAlternatives: shuffle.shuffledAlternatives,
+    currentCorrectIndex: shuffle.correctIndex,
+    recentCorrectPositions: shuffle.nextRecentPositions,
+    currentTurnNonce: nextTurnNonce,
+    selectedAlternativeIndex: null,
+    secondChanceRemaining: effectiveResource === 'segunda_chance',
+    secondChanceEliminatedIndex: null,
+    reboundActive: false,
+    currentHintsRevealed: 0,
+    currentEliminatedOptions: [],
+    currentPassedToParticipantId: undefined,
+    currentTimerRemaining: effectiveTimerSec,
+    timerRunning: round.timerEnabled !== false,
+    menVsWomen: nextMenVsWomen,
   };
 }
 
@@ -792,29 +972,127 @@ export function resolveRoletaTurn(params: {
   outcome: RoletaTurnOutcome;
   scoring: RoletaScoringSettings;
   adversaryTargetId?: string;
+  selectedAnswerText?: string;
+  isRebound?: boolean;
+  reboundTeamId?: MenVsWomenTeamId;
 }): RoletaActiveRound {
-  const { round, question, outcome, scoring, adversaryTargetId } = params;
+  const {
+    round,
+    question,
+    outcome,
+    scoring,
+    adversaryTargetId,
+    selectedAnswerText,
+    isRebound,
+    reboundTeamId,
+  } = params;
+
+  // Strict idempotency guard: prevent double-click / duplicate scoring for the exact same drawn turn
+  if (
+    round.currentTurnNonce &&
+    round.currentTurnNonce > 0 &&
+    round.turns.some((t) => t.turnNonce === round.currentTurnNonce && !t.annulled)
+  ) {
+    return round;
+  }
+
   const assignedParticipant =
     round.participants[round.currentParticipantIndex % Math.max(1, round.participants.length)] ??
-    round.participants[0];
+    round.participants[0] ?? {
+      id: 'grupo',
+      name: 'Grupo de Casais',
+    };
   const answeringParticipant = getActiveTurnParticipant(round) ?? assignedParticipant;
   const effectiveModality = round.currentModalityId ?? round.modalityId;
   const streakBefore = round.streaks[answeringParticipant.id] ?? 0;
 
-  const { pointsAwarded, stolenPoints } = computeTurnPoints({
-    difficulty: question.difficulty,
-    modalityId: effectiveModality,
-    outcome,
-    hintsUsed: round.currentHintsRevealed,
-    timeRemainingSec: round.currentTimerRemaining,
-    timerSec: round.timerSec,
-    streakBefore,
-    scoring,
-  });
+  const effectiveResource = getEffectiveSpecialResourceId(round.specialResources);
+  const scoringActive = round.scoringEnabled !== false;
+  const computedPoints = scoringActive
+    ? computeTurnPoints({
+        difficulty: question.difficulty,
+        modalityId: effectiveModality,
+        outcome,
+        hintsUsed: round.currentHintsRevealed,
+        timeRemainingSec: round.timerEnabled === false ? undefined : round.currentTimerRemaining,
+        timerSec: round.timerSec,
+        streakBefore,
+        scoring,
+      })
+    : { pointsAwarded: 0, stolenPoints: 0, breakdown: ['Pontuação desativada'] };
+
+  const resourceAdjusted = scoringActive
+    ? computeSpecialResourcePoints(computedPoints.pointsAwarded, effectiveResource)
+    : { finalPoints: 0 };
+  const pointsAwarded = resourceAdjusted.finalPoints;
+  const stolenPoints = computedPoints.stolenPoints;
 
   const turnNumber = round.turns.length + 1;
   const turnId = `turn-${turnNumber}`;
-  const coupleId = answeringParticipant.coupleId;
+
+  // Resolve active team & representative if in Homens x Mulheres mode
+  let nextMenVsWomen = round.menVsWomen
+    ? {
+        ...round.menVsWomen,
+        teamStats: {
+          homens: { ...round.menVsWomen.teamStats.homens },
+          mulheres: { ...round.menVsWomen.teamStats.mulheres },
+        },
+      }
+    : undefined;
+
+  let resolvedTeamId: MenVsWomenTeamId | undefined;
+  let resolvedRepName: string | undefined;
+  let resolvedAnsweringId = answeringParticipant.id;
+  let resolvedAnsweringName = answeringParticipant.name;
+
+  if (nextMenVsWomen?.enabled) {
+    resolvedTeamId =
+      (isRebound && reboundTeamId)
+        ? reboundTeamId
+        : (nextMenVsWomen.activeTeam ?? 'homens');
+    resolvedRepName = isRebound
+      ? (resolvedTeamId === 'homens' ? 'Equipe Homens (Direito de Resposta)' : 'Equipe Mulheres (Direito de Resposta)')
+      : nextMenVsWomen.activeRepresentativeName;
+    resolvedAnsweringId = `team-${resolvedTeamId}`;
+    resolvedAnsweringName = resolvedTeamId === 'homens' ? 'Equipe Homens' : 'Equipe Mulheres';
+
+    if (outcome !== 'skipped' && outcome !== 'annulled') {
+      const stats = nextMenVsWomen.teamStats[resolvedTeamId];
+      stats.answered += 1;
+      if (outcome === 'correct' || outcome === 'passed_correct') {
+        stats.correct += 1;
+        if (scoringActive) {
+          stats.points = Math.max(0, stats.points + pointsAwarded);
+        }
+        if (isRebound) {
+          stats.reboundsWon += 1;
+        }
+      } else if (outcome === 'wrong' || outcome === 'passed_wrong') {
+        stats.wrong += 1;
+        if (scoringActive && pointsAwarded < 0) {
+          stats.points = Math.max(0, stats.points + pointsAwarded);
+        }
+      }
+      // If a rebound happened after original team missed, count the original team's attempt as wrong too
+      if (isRebound && nextMenVsWomen.activeTeam && nextMenVsWomen.activeTeam !== resolvedTeamId) {
+        const origStats = nextMenVsWomen.teamStats[nextMenVsWomen.activeTeam];
+        origStats.answered += 1;
+        origStats.wrong += 1;
+      }
+    }
+
+    nextMenVsWomen.reboundPendingForTeam = null;
+    if (nextMenVsWomen.tiebreakerActive) {
+      const hPts = nextMenVsWomen.teamStats.homens.points;
+      const mPts = nextMenVsWomen.teamStats.mulheres.points;
+      if (hPts !== mPts) {
+        nextMenVsWomen.tiebreakerWinner = hPts > mPts ? 'homens' : 'mulheres';
+      }
+    }
+  }
+
+  const coupleId = nextMenVsWomen?.enabled ? undefined : answeringParticipant.coupleId;
   const ledgerIdempotencyKey = coupleId ? `${round.id}__${turnId}__${coupleId}` : undefined;
 
   const nextScores = { ...round.scores };
@@ -827,7 +1105,9 @@ export function resolveRoletaTurn(params: {
       nextCoop.currentPoints += pointsAwarded;
     }
     nextCoop.goalAchieved = nextCoop.currentPoints >= nextCoop.targetPoints;
-  } else {
+  } else if (nextMenVsWomen?.enabled && resolvedTeamId) {
+    nextScores[`team-${resolvedTeamId}`] = nextMenVsWomen.teamStats[resolvedTeamId].points;
+  } else if (scoringActive) {
     nextScores[answeringParticipant.id] = Math.max(
       0,
       (nextScores[answeringParticipant.id] ?? 0) + pointsAwarded
@@ -840,32 +1120,66 @@ export function resolveRoletaTurn(params: {
   }
 
   if (outcome === 'correct' || outcome === 'passed_correct') {
-    nextStreaks[answeringParticipant.id] = streakBefore + 1;
+    nextStreaks[resolvedAnsweringId] = streakBefore + 1;
   } else if (outcome === 'wrong' || outcome === 'passed_wrong') {
-    nextStreaks[answeringParticipant.id] = 0;
+    nextStreaks[resolvedAnsweringId] = 0;
+  }
+
+  // Record Special Resource usage in round history
+  let nextSpecialResources = round.specialResources;
+  if (nextSpecialResources?.enabled && effectiveResource) {
+    const ownerId = resolvedTeamId ?? answeringParticipant.id;
+    const ownerName = resolvedAnsweringName;
+    nextSpecialResources = {
+      ...nextSpecialResources,
+      usageCountByOwner: {
+        ...nextSpecialResources.usageCountByOwner,
+        [ownerId]: (nextSpecialResources.usageCountByOwner[ownerId] ?? 0) + 1,
+      },
+      history: [
+        ...nextSpecialResources.history,
+        {
+          turnNumber,
+          resourceId: effectiveResource,
+          ownerId,
+          ownerName,
+        },
+      ],
+    };
   }
 
   const turnRecord: RoletaTurnRecord = {
     turnId,
     turnNumber,
+    turnNonce: round.currentTurnNonce,
     questionId: question.id,
     questionPrompt: question.prompt,
     questionAnswer: question.answer,
+    selectedAnswerText,
+    correctAnswerText: question.answer,
+    questionExplanation: question.explanation,
     bibleRefLabel: question.bibleRef.label,
     bibleBookId: question.bibleRef.bookId,
     bibleChapter: question.bibleRef.chapter,
     categoryId: question.categoryId,
     modalityId: effectiveModality,
     difficulty: question.difficulty,
-    assignedParticipantId: assignedParticipant.id,
-    assignedParticipantName: assignedParticipant.name,
-    answeringParticipantId: answeringParticipant.id,
-    answeringParticipantName: answeringParticipant.name,
+    assignedParticipantId: nextMenVsWomen?.enabled ? `team-${nextMenVsWomen.activeTeam ?? 'homens'}` : assignedParticipant.id,
+    assignedParticipantName: nextMenVsWomen?.enabled
+      ? (nextMenVsWomen.activeTeam === 'mulheres' ? 'Equipe Mulheres' : 'Equipe Homens')
+      : assignedParticipant.name,
+    answeringParticipantId: resolvedAnsweringId,
+    answeringParticipantName: resolvedAnsweringName,
     selectedSpouseName: round.currentSpouseName,
+    teamId: resolvedTeamId,
+    representativeName: resolvedRepName,
+    specialResourceUsed: effectiveResource ?? undefined,
+    isRebound: Boolean(isRebound),
+    isTiebreaker: Boolean(round.status === 'tiebreaker' || nextMenVsWomen?.tiebreakerActive),
     passedFromParticipantId: round.currentPassedToParticipantId ? assignedParticipant.id : undefined,
     hintsUsed: round.currentHintsRevealed,
     eliminatedOptions: [...round.currentEliminatedOptions],
-    timeRemainingSec: round.currentTimerRemaining,
+    timeRemainingSec: round.timerEnabled === false ? undefined : round.currentTimerRemaining,
     outcome,
     pointsAwarded,
     stolenFromParticipantId: stolenPoints > 0 ? adversaryTargetId : undefined,
@@ -896,8 +1210,47 @@ export function resolveRoletaTurn(params: {
     usedQuestionIds: nextUsedIds,
     battle: nextBattle,
     cooperative: nextCoop,
+    menVsWomen: nextMenVsWomen,
+    specialResources: nextSpecialResources,
+    secondChanceRemaining: false,
+    reboundActive: false,
     status: 'answer_revealed',
     timerRunning: false,
+  };
+}
+
+function computeRoundDurationSeconds(round: RoletaActiveRound, finishedIso: string): number {
+  const startStr = round.startedAt || round.createdAt;
+  const startMs = Date.parse(startStr);
+  const endMs = Date.parse(finishedIso);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return 0;
+  return Math.max(1, Math.round((endMs - startMs) / 1000));
+}
+
+function clearPerTurnTransientState(round: RoletaActiveRound) {
+  return {
+    currentQuestionId: undefined,
+    currentSectorId: undefined,
+    currentSectorLabel: undefined,
+    currentSpouseName: undefined,
+    currentShuffledAlternatives: undefined,
+    currentCorrectIndex: undefined,
+    selectedAlternativeIndex: null,
+    secondChanceRemaining: false,
+    secondChanceEliminatedIndex: null,
+    reboundActive: false,
+    currentPassedToParticipantId: undefined,
+    currentHintsRevealed: 0,
+    currentEliminatedOptions: [] as string[],
+    currentTimerRemaining: round.timerSec,
+    timerRunning: false,
+    specialResources: round.specialResources
+      ? {
+          ...round.specialResources,
+          activeResourceId: null,
+          resolvedCoringaResourceId: null,
+        }
+      : undefined,
   };
 }
 
@@ -907,110 +1260,194 @@ export function resolveRoletaTurn(params: {
 export function advanceOrFinishRound(round: RoletaActiveRound): RoletaActiveRound {
   const now = new Date().toISOString();
 
-  // Cooperative mode finishes when target questions played OR goal achieved + planned done
-  if (round.cooperative?.enabled) {
-    if (round.turns.length >= round.totalPlannedQuestions) {
+  const validTurnsCount = round.turns.filter((t) => !t.annulled && t.outcome !== 'annulled').length;
+  const cleared = clearPerTurnTransientState(round);
+
+  // Homens vs. Mulheres Team Challenge progression & automatic tiebreaker
+  if (round.menVsWomen?.enabled) {
+    const mvw = round.menVsWomen;
+    const hPts = mvw.teamStats.homens.points;
+    const mPts = mvw.teamStats.mulheres.points;
+
+    if (validTurnsCount >= round.totalPlannedQuestions) {
+      // Automatic tiebreaker when teams are tied on points
+      if (round.scoringEnabled !== false && hPts === mPts) {
+        const nextTeam: MenVsWomenTeamId = mvw.activeTeam === 'homens' ? 'mulheres' : 'homens';
+        const picked = pickNextTeamRepresentative(mvw, nextTeam);
+        return {
+          ...round,
+          ...cleared,
+          status: 'tiebreaker',
+          updatedAt: now,
+          menVsWomen: {
+            ...mvw,
+            activeTeam: nextTeam,
+            activeRepresentativeId: picked.member?.id,
+            activeRepresentativeName: picked.member?.name,
+            tiebreakerActive: true,
+            reboundPendingForTeam: null,
+            usedRepresentativeIds: {
+              ...mvw.usedRepresentativeIds,
+              [nextTeam]: picked.nextUsedIds,
+            },
+          },
+        };
+      }
+
       return {
         ...round,
+        ...cleared,
         status: 'finished',
         finishedAt: now,
+        durationSeconds: computeRoundDurationSeconds(round, now),
         updatedAt: now,
-        currentQuestionId: undefined,
-        currentSectorId: undefined,
-        currentPassedToParticipantId: undefined,
-        currentHintsRevealed: 0,
-        currentEliminatedOptions: [],
-        timerRunning: false,
+        menVsWomen: {
+          ...mvw,
+          reboundPendingForTeam: null,
+          tiebreakerWinner: hPts === mPts ? null : hPts > mPts ? 'homens' : 'mulheres',
+        },
+      };
+    }
+
+    // Continue Homens x Mulheres round: alternate teams if configured
+    const nextTeam: MenVsWomenTeamId | null = mvw.alternateTeamsPerRound
+      ? (mvw.activeTeam === 'homens' ? 'mulheres' : 'homens')
+      : null;
+
+    let nextRepId = mvw.activeRepresentativeId;
+    let nextRepName = mvw.activeRepresentativeName;
+    const nextUsed = {
+      homens: [...(mvw.usedRepresentativeIds?.homens ?? [])],
+      mulheres: [...(mvw.usedRepresentativeIds?.mulheres ?? [])],
+    };
+
+    if (nextTeam && mvw.representativeMode === 'auto') {
+      const picked = pickNextTeamRepresentative(mvw, nextTeam);
+      nextRepId = picked.member?.id;
+      nextRepName = picked.member?.name;
+      nextUsed[nextTeam] = picked.nextUsedIds;
+    } else if (!nextTeam) {
+      nextRepId = undefined;
+      nextRepName = undefined;
+    }
+
+    return {
+      ...round,
+      ...cleared,
+      status: 'idle',
+      updatedAt: now,
+      menVsWomen: {
+        ...mvw,
+        activeTeam: nextTeam,
+        activeRepresentativeId: nextRepId,
+        activeRepresentativeName: nextRepName,
+        reboundPendingForTeam: null,
+        usedRepresentativeIds: nextUsed,
+      },
+    };
+  }
+
+  // Cooperative mode finishes when target questions played OR goal achieved + planned done
+  if (round.cooperative?.enabled) {
+    if (validTurnsCount >= round.totalPlannedQuestions) {
+      return {
+        ...round,
+        ...cleared,
+        status: 'finished',
+        finishedAt: now,
+        durationSeconds: computeRoundDurationSeconds(round, now),
+        updatedAt: now,
       };
     }
   } else if (round.battle?.enabled) {
     if (round.battle.championId) {
       return {
         ...round,
+        ...cleared,
         status: 'finished',
         finishedAt: now,
+        durationSeconds: computeRoundDurationSeconds(round, now),
         updatedAt: now,
-        currentQuestionId: undefined,
-        currentSectorId: undefined,
-        currentPassedToParticipantId: undefined,
-        currentHintsRevealed: 0,
-        currentEliminatedOptions: [],
-        timerRunning: false,
       };
     }
   } else {
-    // Standard / competitive round: check planned question completion + tiebreaker
-    if (round.turns.length >= round.totalPlannedQuestions) {
-      if (round.participants.length >= 2) {
+    // Standard / competitive round: check planned question completion + tiebreaker (only when scoring enabled)
+    if (validTurnsCount >= round.totalPlannedQuestions) {
+      if (round.scoringEnabled !== false && round.participants.length >= 2) {
         const ranked = [...round.participants].sort(
           (a, b) => (round.scores[b.id] ?? 0) - (round.scores[a.id] ?? 0)
         );
         const topScore = round.scores[ranked[0].id] ?? 0;
         const tiedLeaders = ranked.filter((p) => (round.scores[p.id] ?? 0) === topScore);
         // Only enter tiebreaker if topScore > 0 and 2+ participants tied AND we haven't completed an even tiebreaker step
-        const extraTurns = round.turns.length - round.totalPlannedQuestions;
+        const extraTurns = validTurnsCount - round.totalPlannedQuestions;
         const finishedTiebreakerCycle = extraTurns > 0 && extraTurns % tiedLeaders.length === 0;
         if (topScore > 0 && tiedLeaders.length >= 2 && !finishedTiebreakerCycle) {
           return {
             ...round,
+            ...cleared,
             status: 'tiebreaker',
             tiedParticipantIds: tiedLeaders.map((p) => p.id),
             updatedAt: now,
-            currentQuestionId: undefined,
-            currentSectorId: undefined,
-            currentSpouseName: undefined,
-            currentPassedToParticipantId: undefined,
-            currentHintsRevealed: 0,
-            currentEliminatedOptions: [],
-            currentTimerRemaining: round.timerSec,
-            timerRunning: false,
           };
         }
       }
 
       return {
         ...round,
+        ...cleared,
         status: 'finished',
         finishedAt: now,
+        durationSeconds: computeRoundDurationSeconds(round, now),
         updatedAt: now,
-        currentQuestionId: undefined,
-        currentSectorId: undefined,
-        currentSpouseName: undefined,
-        currentPassedToParticipantId: undefined,
-        currentHintsRevealed: 0,
-        currentEliminatedOptions: [],
-        timerRunning: false,
       };
+    }
+  }
+
+  // Pick next participant respecting 'sorteio' vs 'sequencia'
+  const count = Math.max(1, round.participants.length);
+  let nextIndex = (round.currentParticipantIndex + 1) % count;
+  if (round.participationOrder === 'sorteio' && count > 1) {
+    // Prefer participants with fewer non-annulled turns so everyone participates evenly, then random among them
+    const turnCounts = new Map<string, number>();
+    for (const p of round.participants) turnCounts.set(p.id, 0);
+    for (const t of round.turns) {
+      if (t.annulled || t.outcome === 'annulled') continue;
+      turnCounts.set(t.answeringParticipantId, (turnCounts.get(t.answeringParticipantId) ?? 0) + 1);
+    }
+    const minTurns = Math.min(...Array.from(turnCounts.values()));
+    let candidates = round.participants
+      .map((p, idx) => ({ idx, id: p.id, turns: turnCounts.get(p.id) ?? 0 }))
+      .filter((c) => c.turns === minTurns && c.idx !== round.currentParticipantIndex);
+    if (candidates.length === 0) {
+      candidates = round.participants
+        .map((p, idx) => ({ idx, id: p.id, turns: turnCounts.get(p.id) ?? 0 }))
+        .filter((c) => c.idx !== round.currentParticipantIndex);
+    }
+    if (candidates.length > 0) {
+      nextIndex = candidates[Math.floor(Math.random() * candidates.length)].idx;
     }
   }
 
   return {
     ...round,
+    ...cleared,
     status: 'idle',
     updatedAt: now,
-    currentParticipantIndex: (round.currentParticipantIndex + 1) % Math.max(1, round.participants.length),
-    currentQuestionId: undefined,
-    currentSectorId: undefined,
-    currentSectorLabel: undefined,
-    currentSpouseName: undefined,
-    currentPassedToParticipantId: undefined,
-    currentHintsRevealed: 0,
-    currentEliminatedOptions: [],
-    currentTimerRemaining: round.timerSec,
-    timerRunning: false,
+    currentParticipantIndex: nextIndex,
   };
 }
 
 /**
  * Builds deterministic, idempotent score ledger entries to merge into AttendanceRecord.roletaLedger.
  * Calling this repeatedly for the same round produces identical keys so points are NEVER duplicated.
- * In Cooperative Mode, individual couple points are ONLY emitted if awardIndividualOnWin is enabled AND goalAchieved.
+ * Skips annulled rounds/turns and emits nothing when scoringEnabled is false.
  */
 export function buildIdempotentRoletaLedgerEntries(
   round: RoletaActiveRound,
   scoring: RoletaScoringSettings
 ): RoletaScoreLedgerEntry[] {
-  if (!round.syncToRanking) return [];
+  if (!round.syncToRanking || round.scoringEnabled === false || round.status === 'annulled') return [];
 
   const entries: RoletaScoreLedgerEntry[] = [];
   const participantById = new Map(round.participants.map((p) => [p.id, p]));
@@ -1037,6 +1474,7 @@ export function buildIdempotentRoletaLedgerEntries(
 
   // Standard / Battle rounds: deterministic per-turn ledger entry for registered couples
   for (const turn of round.turns) {
+    if (turn.annulled || turn.outcome === 'annulled') continue;
     const answering = participantById.get(turn.answeringParticipantId);
     if (!answering?.coupleId) continue;
     if (turn.pointsAwarded === 0) continue;

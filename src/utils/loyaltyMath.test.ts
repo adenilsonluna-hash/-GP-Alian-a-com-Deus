@@ -99,6 +99,18 @@ describe('loyaltyMath', () => {
       'Adenilson (14/05)'
     );
     assert.equal(
+      formatBirthdayMemberShort({ name: 'Vangela', day: 3, month: 1 }),
+      'Vangela (03/01)'
+    );
+    assert.equal(
+      formatBirthdayMemberShort({ name: 'Vangela (03/01)', day: 3, month: 1 }),
+      'Vangela (03/01)'
+    );
+    assert.equal(
+      formatBirthdayMemberShort({ name: 'Vangela (03)', day: 3, month: 1 }),
+      'Vangela (03/01)'
+    );
+    assert.equal(
       formatBirthdayNoteShort('Casal: Adenilson de Lima Luna e Nauara Sousa de Lima'),
       'Casal: Adenilson e Nauara'
     );

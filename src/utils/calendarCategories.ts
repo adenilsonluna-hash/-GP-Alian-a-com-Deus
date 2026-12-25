@@ -1,10 +1,15 @@
 import {
   BirthdayMember,
+  CalendarAdminFilterConfig,
   CalendarCategoryConfig,
+  CalendarDisplayMode,
   CalendarEvent,
+  CalendarFilterState,
   CategoryIconId,
   CategoryIndicatorStyle,
   EventCategory,
+  FilterCategory,
+  QuarterFilter,
 } from '../types/calendar';
 import { getDaysInMonth, parseIsoDate, toIsoDate } from './calendarMath';
 
@@ -522,4 +527,84 @@ export function isChurchServiceIsoDate(isoDate: string): boolean {
   const parsed = parseIsoDate(isoDate);
   if (!parsed) return false;
   return parsed.dayOfWeek === 0 || parsed.dayOfWeek === 3;
+}
+
+const VALID_DISPLAY_MODES = new Set<CalendarDisplayMode>(['annual', 'monthly', 'weekly', 'daily']);
+
+export function createDefaultCalendarAdminFilter(): CalendarAdminFilterConfig {
+  return {
+    enabled: false,
+    search: '',
+    category: 'all',
+    quarter: 'all',
+    month: 1,
+    displayMode: 'annual',
+  };
+}
+
+export function normalizeCalendarAdminFilter(raw: unknown): CalendarAdminFilterConfig {
+  const defaults = createDefaultCalendarAdminFilter();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const candidate = raw as Partial<CalendarAdminFilterConfig>;
+
+  const quarter: QuarterFilter =
+    candidate.quarter === 'all' ||
+    candidate.quarter === 'monthly' ||
+    candidate.quarter === 1 ||
+    candidate.quarter === 2 ||
+    candidate.quarter === 3 ||
+    candidate.quarter === 4
+      ? candidate.quarter
+      : 'all';
+
+  const month =
+    typeof candidate.month === 'number' &&
+    Number.isInteger(candidate.month) &&
+    candidate.month >= 1 &&
+    candidate.month <= 12
+      ? candidate.month
+      : 1;
+
+  const category: FilterCategory =
+    typeof candidate.category === 'string' && candidate.category.trim().length > 0
+      ? (candidate.category.trim() as FilterCategory)
+      : 'all';
+
+  const displayMode: CalendarDisplayMode =
+    typeof candidate.displayMode === 'string' &&
+    VALID_DISPLAY_MODES.has(candidate.displayMode as CalendarDisplayMode)
+      ? (candidate.displayMode as CalendarDisplayMode)
+      : 'annual';
+
+  return {
+    enabled: Boolean(candidate.enabled),
+    search: typeof candidate.search === 'string' ? candidate.search : '',
+    category,
+    quarter,
+    month,
+    displayMode,
+  };
+}
+
+/**
+ * Resolves the effective filter applied to the public Calendário tab.
+ * When administrative filters are disabled (default), all authorized events are always displayed.
+ */
+export function resolveEffectiveCalendarFilter(
+  config?: CalendarAdminFilterConfig
+): CalendarFilterState {
+  if (!config || !config.enabled) {
+    return {
+      search: '',
+      category: 'all',
+      quarter: 'all',
+      month: 1,
+    };
+  }
+  return {
+    search: config.search,
+    category: config.category,
+    quarter: config.quarter,
+    month: config.month ?? 1,
+  };
 }

@@ -28,6 +28,7 @@ import {
   getReadingPlanDaysForChapter,
   resolveReading365Scope,
 } from '../../utils/roletaReading365';
+import { prepareShuffledAlternatives } from '../../utils/roletaShuffle';
 import { formatBibleRefLabel, validateRoletaQuestion } from '../../utils/roletaValidation';
 
 interface RoletaAiGeneratorPanelProps {
@@ -51,6 +52,7 @@ interface RawAiQuestion {
   verseStart?: number;
   verseEnd?: number;
   explanation: string;
+  practicalApplication?: string;
   categoryId?: string;
   modalityId?: string;
   difficulty?: string;
@@ -98,9 +100,9 @@ const QUICK_PRESETS = [
     difficulty: 'mista' as const,
   },
   {
-    label: 'Batalha dos Casais (4 Casais)',
+    label: 'Desafio entre Equipes (4 Casais)',
     prompt:
-      'Crie 8 perguntas equilibradas para uma Batalha dos Casais em duelos diretos, sendo metade fáceis e metade intermediárias, com alternativas bem elaboradas.',
+      'Crie 8 perguntas equilibradas para um Desafio entre Equipes em duelos diretos, sendo metade fáceis e metade intermediárias, com alternativas bem elaboradas.',
     count: 8,
     mainMode: 'conhecimento_geral' as RoletaMainMode,
     difficulty: 'mista' as const,
@@ -213,6 +215,7 @@ export const RoletaAiGeneratorPanel: React.FC<RoletaAiGeneratorPanelProps> = ({
         throw new Error('A IA não retornou nenhuma pergunta estruturada. Tente detalhar o pedido.');
       }
 
+      let recentPositions: number[] = [];
       const converted: RoletaQuestion[] = rawList.map((raw) => {
         const matchedBook = findBibleBook(raw.bookName || '') ?? BIBLE_BOOKS[0];
         const safeChapter = Math.max(1, Math.min(matchedBook.chaptersCount, Number(raw.chapter) || 1));
@@ -231,14 +234,25 @@ export const RoletaAiGeneratorPanel: React.FC<RoletaAiGeneratorPanelProps> = ({
           raw.difficulty === 'dificil'
             ? raw.difficulty
             : 'intermediaria';
+        const cleanAnswer = String(raw.answer || '').trim();
+        const rawAlts = Array.isArray(raw.alternatives)
+          ? raw.alternatives.map((a) => String(a || '').trim()).filter(Boolean)
+          : [];
+        let balancedAlternatives: string[] | undefined = undefined;
+        if (rawAlts.length > 0) {
+          const shuf = prepareShuffledAlternatives(
+            { answer: cleanAnswer, alternatives: rawAlts },
+            recentPositions
+          );
+          recentPositions = shuf.nextRecentPositions;
+          balancedAlternatives = shuf.shuffledAlternatives;
+        }
 
         return {
           id: createDeterministicId('q-ia'),
           prompt: String(raw.prompt || '').trim(),
-          answer: String(raw.answer || '').trim(),
-          alternatives: Array.isArray(raw.alternatives)
-            ? raw.alternatives.map((a) => String(a || '').trim()).filter(Boolean)
-            : undefined,
+          answer: cleanAnswer,
+          alternatives: balancedAlternatives,
           hints: Array.isArray(raw.hints)
             ? raw.hints.map((h) => String(h || '').trim()).filter(Boolean)
             : undefined,
@@ -256,6 +270,9 @@ export const RoletaAiGeneratorPanel: React.FC<RoletaAiGeneratorPanelProps> = ({
             }),
           },
           explanation: String(raw.explanation || '').trim(),
+          practicalApplication: raw.practicalApplication
+            ? String(raw.practicalApplication).trim()
+            : undefined,
           categoryId: resolvedCategory,
           modalityId: (raw.modalityId as RoletaModalityId) || modalityId,
           difficulty: resolvedDifficulty,
@@ -296,14 +313,38 @@ export const RoletaAiGeneratorPanel: React.FC<RoletaAiGeneratorPanelProps> = ({
       onNotify('Corrija os erros obrigatórios antes de publicar esta pergunta.');
       return;
     }
-    onPublishQuestions([{ ...draft, approvalStatus: 'approved' }]);
+    const balancedAlternatives = draft.alternatives?.length
+      ? prepareShuffledAlternatives({
+          answer: draft.answer,
+          alternatives: draft.alternatives,
+        }).shuffledAlternatives
+      : draft.alternatives;
+    onPublishQuestions([
+      { ...draft, alternatives: balancedAlternatives, approvalStatus: 'approved' },
+    ]);
     removeDraft(draft.id);
     onNotify('Pergunta validada e publicada no banco oficial!');
   };
 
   const handlePublishAllValid = () => {
     if (publishableDrafts.length === 0) return;
-    onPublishQuestions(publishableDrafts.map((d) => ({ ...d, approvalStatus: 'approved' })));
+    let recentPositions: number[] = [];
+    const prepared = publishableDrafts.map((d) => {
+      if (!d.alternatives?.length) {
+        return { ...d, approvalStatus: 'approved' as const };
+      }
+      const shuf = prepareShuffledAlternatives(
+        { answer: d.answer, alternatives: d.alternatives },
+        recentPositions
+      );
+      recentPositions = shuf.nextRecentPositions;
+      return {
+        ...d,
+        alternatives: shuf.shuffledAlternatives,
+        approvalStatus: 'approved' as const,
+      };
+    });
+    onPublishQuestions(prepared);
     const publishedIds = new Set(publishableDrafts.map((d) => d.id));
     setDrafts((prev) => prev.filter((d) => !publishedIds.has(d.id)));
     onNotify(`${publishableDrafts.length} pergunta(s) validada(s) e publicada(s) no banco!`);
@@ -595,9 +636,39 @@ export const RoletaAiGeneratorPanel: React.FC<RoletaAiGeneratorPanelProps> = ({
                       <input
                         value={draft.explanation}
                         onChange={(e) => updateDraft(draft.id, { explanation: e.target.value })}
+                        placeholder="Explicação bíblica..."
+                        aria-label={`Explicação bíblica do rascunho ${idx + 1}`}
                         className="w-full rounded-xl border border-[#2c2416] bg-[#0e0c08] px-3 py-1.5 text-xs text-[#c8bda6]"
                       />
                     </div>
+                    <div className="sm:col-span-2">
+                      <input
+                        value={draft.practicalApplication ?? ''}
+                        onChange={(e) =>
+                          updateDraft(draft.id, {
+                            practicalApplication: e.target.value || undefined,
+                          })
+                        }
+                        placeholder="Aplicação prática para o casamento e a família (opcional)..."
+                        aria-label={`Aplicação prática do rascunho ${idx + 1}`}
+                        className="w-full rounded-xl border border-[#2c2416] bg-[#0e0c08] px-3 py-1.5 text-xs text-[#d6c9ae] placeholder-[#7d725e]"
+                      />
+                    </div>
+                    {draft.alternatives && draft.alternatives.length > 0 && (
+                      <div className="sm:col-span-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        {draft.alternatives.map((alt, altIdx) => (
+                          <div
+                            key={`${draft.id}-alt-${altIdx}`}
+                            className="flex items-center gap-2 rounded-lg border border-[#251f14] bg-[#0c0a07] px-2.5 py-1.5 text-[11px] text-[#d6c9ae]"
+                          >
+                            <span className="font-mono font-bold text-[#d9b24c]">
+                              {String.fromCharCode(65 + altIdx)}
+                            </span>
+                            <span className="truncate">{alt}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {report && report.issues.length > 0 && (

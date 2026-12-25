@@ -1,11 +1,14 @@
 import { DEFAULT_COUPLES_2027 } from '../data/analyticsSeed2027';
 import { DEFAULT_EVENTS_2027, MONTHS_2027 } from '../data/calendar2027';
+import { DEFAULT_INSTITUTIONAL_DESCRIPTION } from '../data/annualThemeLibrary';
 import {
   AdminSecurityConfig,
+  AnnualPlanningState,
   AppSettings,
   AttendanceMap,
   BirthdayMember,
   CalendarEvent,
+  CalendarPublishHistoryEntry,
   GroupAction,
   GroupCouple,
   LeadershipConfig,
@@ -15,6 +18,10 @@ import {
   ReadingProgressState,
   StudyCadence,
 } from '../types/calendar';
+import {
+  createDefaultAnnualPlanningState,
+  normalizeAnnualPlanningState,
+} from './annualPlanningMath';
 import { seedMonthlyThemePlans, seedStudyPlansFromEvents } from './guidePlannerMath';
 import { createDefaultAdminSecurity } from './adminAuth';
 import { buildDefaultEventsForYear, clampCalendarYear } from './calendarYearMath';
@@ -24,10 +31,11 @@ import { DEFAULT_GROUP_ACTIONS_2027, DEFAULT_LEADERSHIP_CONFIG } from './pastora
 import { normalizeBirthdaySchedule } from './calendarMath';
 import {
   cloneDefaultCalendarCategories,
+  createDefaultCalendarAdminFilter,
+  normalizeCalendarAdminFilter,
   normalizeCalendarCategories,
 } from './calendarCategories';
 import {
-  buildDynamicCalendarDescription,
   normalizeStudyCadence,
   normalizeStudyWeekday,
   syncEventsWithStudySchedule,
@@ -46,6 +54,9 @@ const LEADERSHIP_STORAGE_KEY = 'gp_alianca_2027_leadership_v1';
 const ACTIONS_STORAGE_KEY = 'gp_alianca_2027_actions_v1';
 const MONTHLY_THEMES_STORAGE_KEY = 'gp_alianca_2027_monthly_themes_v1';
 const STUDY_PLANS_STORAGE_KEY = 'gp_alianca_2027_study_plans_v1';
+const ANNUAL_PLANNING_STORAGE_KEY = 'gp_alianca_2027_annual_planning_v1';
+const PLANNER_DRAFT_EVENTS_STORAGE_KEY = 'gp_alianca_2027_planner_draft_v1';
+const PUBLISH_HISTORY_STORAGE_KEY = 'gp_alianca_2027_publish_history_v1';
 
 export const DEFAULT_MONTH_THEMES: Record<number, string> = Object.fromEntries(
   MONTHS_2027.map((m) => [m.month, m.theme])
@@ -55,7 +66,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   calendarYear: 2027,
   groupName: 'GP Aliança com Deus',
   calendarTitle: 'Calendário 2027',
-  description: buildDynamicCalendarDescription('biweekly', 5, 1),
+  description: DEFAULT_INSTITUTIONAL_DESCRIPTION,
   logoUrl: '/logo-gp.jpg',
   churchNotice: 'todas as quartas-feiras e todos os domingos.',
   footerNotice:
@@ -68,6 +79,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   studyWeekday: 5,
   monthThemes: { ...DEFAULT_MONTH_THEMES },
   calendarCategories: cloneDefaultCalendarCategories(),
+  calendarAdminFilter: createDefaultCalendarAdminFilter(),
 };
 
 export interface WorkspaceBackupPayload {
@@ -84,14 +96,17 @@ export interface WorkspaceBackupPayload {
   groupActions?: GroupAction[];
   monthlyThemePlans?: Record<string, MonthlyThemePlan>;
   studyPlans?: MeetingStudyPlan[];
+  annualPlanning?: AnnualPlanningState;
+  plannerDraftEvents?: CalendarEvent[];
+  publishHistory?: CalendarPublishHistoryEntry[];
 }
 
 export function loadEvents(): CalendarEvent[] {
   try {
     const raw = window.localStorage.getItem(EVENTS_STORAGE_KEY);
-    if (!raw) return cloneDefaultEvents();
+    if (raw === null) return cloneDefaultEvents();
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed)) {
       return cloneDefaultEvents();
     }
     return parsed as CalendarEvent[];
@@ -105,6 +120,58 @@ export function saveEvents(events: CalendarEvent[]): void {
     window.localStorage.setItem(EVENTS_STORAGE_KEY, JSON.stringify(events));
   } catch {
     // Ignore storage quota errors in private browsing
+  }
+}
+
+export function loadPlannerDraftEvents(fallbackOfficialEvents: CalendarEvent[]): CalendarEvent[] {
+  try {
+    const raw = window.localStorage.getItem(PLANNER_DRAFT_EVENTS_STORAGE_KEY);
+    if (!raw) {
+      return fallbackOfficialEvents.map((e) => ({
+        ...e,
+        checklist: e.checklist.map((item) => ({ ...item })),
+      }));
+    }
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return fallbackOfficialEvents.map((e) => ({
+        ...e,
+        checklist: e.checklist.map((item) => ({ ...item })),
+      }));
+    }
+    return parsed as CalendarEvent[];
+  } catch {
+    return fallbackOfficialEvents.map((e) => ({
+      ...e,
+      checklist: e.checklist.map((item) => ({ ...item })),
+    }));
+  }
+}
+
+export function savePlannerDraftEvents(events: CalendarEvent[]): void {
+  try {
+    window.localStorage.setItem(PLANNER_DRAFT_EVENTS_STORAGE_KEY, JSON.stringify(events));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadPublishHistory(): CalendarPublishHistoryEntry[] {
+  try {
+    const raw = window.localStorage.getItem(PUBLISH_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CalendarPublishHistoryEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePublishHistory(entries: CalendarPublishHistoryEntry[]): void {
+  try {
+    window.localStorage.setItem(PUBLISH_HISTORY_STORAGE_KEY, JSON.stringify(entries.slice(0, 50)));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 
@@ -244,6 +311,7 @@ export function cloneDefaultSettings(): AppSettings {
     ...DEFAULT_APP_SETTINGS,
     monthThemes: { ...DEFAULT_MONTH_THEMES },
     calendarCategories: cloneDefaultCalendarCategories(),
+    calendarAdminFilter: createDefaultCalendarAdminFilter(),
   };
 }
 
@@ -268,25 +336,28 @@ export function loadSettings(): AppSettings {
     if (!raw) return cloneDefaultSettings();
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     const birthdayCadence = normalizeBirthdayCadence(parsed.birthdayCadence);
-    const birthdaySchedule =
-      Array.isArray(parsed.birthdaySchedule) && parsed.birthdaySchedule.length > 0
-        ? normalizeBirthdaySchedule(parsed.birthdaySchedule)
-        : undefined;
+    const birthdaySchedule = Array.isArray(parsed.birthdaySchedule)
+      ? parsed.birthdaySchedule.length === 0
+        ? []
+        : normalizeBirthdaySchedule(parsed.birthdaySchedule, birthdayCadence)
+      : undefined;
     const studyCadence = normalizeStudyCadence(parsed.studyCadence);
     const studyWeekday = normalizeStudyWeekday(parsed.studyWeekday);
-    const rawDescription = typeof parsed.description === 'string' ? parsed.description : '';
-    const upgradedDescription =
-      !rawDescription || /uma confraternização por mês/i.test(rawDescription)
-        ? buildDynamicCalendarDescription(studyCadence, studyWeekday, birthdayCadence)
-        : rawDescription;
+    const rawDescription = typeof parsed.description === 'string' ? parsed.description.trim() : '';
+    const isLegacyAutoDescription =
+      !rawDescription ||
+      /uma confraternização por mês/i.test(rawDescription) ||
+      /^(Duas reuniões|Reuniões semanais|Dois estudos|Estudos semanais)/i.test(rawDescription);
+    const upgradedDescription = isLegacyAutoDescription
+      ? DEFAULT_INSTITUTIONAL_DESCRIPTION
+      : rawDescription;
     return {
       ...cloneDefaultSettings(),
       ...parsed,
       description: upgradedDescription,
       calendarYear: normalizeCalendarYear(parsed.calendarYear, parsed.calendarTitle),
       birthdayCadence,
-      birthdaySchedule:
-        birthdaySchedule && birthdaySchedule.length > 0 ? birthdaySchedule : undefined,
+      birthdaySchedule,
       studyCadence,
       studyWeekday,
       monthThemes: {
@@ -294,6 +365,7 @@ export function loadSettings(): AppSettings {
         ...(parsed.monthThemes ?? {}),
       },
       calendarCategories: normalizeCalendarCategories(parsed.calendarCategories),
+      calendarAdminFilter: normalizeCalendarAdminFilter(parsed.calendarAdminFilter),
     };
   } catch {
     return cloneDefaultSettings();
@@ -516,6 +588,51 @@ export function saveStudyPlans(studies: MeetingStudyPlan[]): void {
   }
 }
 
+export function loadAnnualPlanning(
+  initialYear: number = 2027,
+  existingMonthThemes?: Record<number, string>
+): AnnualPlanningState {
+  // Preserve genuine user-customized month themes if any differ from old defaults
+  const customOverrides: Record<number, string> = {};
+  if (existingMonthThemes) {
+    for (let m = 1; m <= 12; m += 1) {
+      const value = existingMonthThemes[m]?.trim();
+      if (value && value !== DEFAULT_MONTH_THEMES[m]) {
+        customOverrides[m] = value;
+      }
+    }
+  }
+  const hasOverrides = Object.keys(customOverrides).length > 0;
+  try {
+    const raw = window.localStorage.getItem(ANNUAL_PLANNING_STORAGE_KEY);
+    if (!raw) {
+      return createDefaultAnnualPlanningState(
+        initialYear,
+        hasOverrides ? customOverrides : undefined
+      );
+    }
+    const parsed = JSON.parse(raw);
+    return normalizeAnnualPlanningState(
+      parsed,
+      initialYear,
+      hasOverrides ? customOverrides : undefined
+    );
+  } catch {
+    return createDefaultAnnualPlanningState(
+      initialYear,
+      hasOverrides ? customOverrides : undefined
+    );
+  }
+}
+
+export function saveAnnualPlanning(state: AnnualPlanningState): void {
+  try {
+    window.localStorage.setItem(ANNUAL_PLANNING_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function buildWorkspaceBackup(
   settings: AppSettings,
   events: CalendarEvent[],
@@ -527,7 +644,10 @@ export function buildWorkspaceBackup(
   leadership?: LeadershipConfig,
   groupActions?: GroupAction[],
   monthlyThemePlans?: Record<string, MonthlyThemePlan>,
-  studyPlans?: MeetingStudyPlan[]
+  studyPlans?: MeetingStudyPlan[],
+  annualPlanning?: AnnualPlanningState,
+  plannerDraftEvents?: CalendarEvent[],
+  publishHistory?: CalendarPublishHistoryEntry[]
 ): string {
   const payload: WorkspaceBackupPayload = {
     version: 1,
@@ -543,6 +663,9 @@ export function buildWorkspaceBackup(
     ...(groupActions ? { groupActions } : {}),
     ...(monthlyThemePlans ? { monthlyThemePlans } : {}),
     ...(studyPlans ? { studyPlans } : {}),
+    ...(annualPlanning ? { annualPlanning } : {}),
+    ...(plannerDraftEvents ? { plannerDraftEvents } : {}),
+    ...(publishHistory ? { publishHistory } : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -553,11 +676,12 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
     if (!parsed || typeof parsed !== 'object') return null;
     if (!Array.isArray(parsed.events) || parsed.events.length === 0) return null;
 
-    const parsedSchedule =
-      Array.isArray(parsed.settings?.birthdaySchedule) &&
-      parsed.settings.birthdaySchedule.length > 0
-        ? normalizeBirthdaySchedule(parsed.settings.birthdaySchedule)
-        : undefined;
+    const parsedCadence = normalizeBirthdayCadence(parsed.settings?.birthdayCadence);
+    const parsedSchedule = Array.isArray(parsed.settings?.birthdaySchedule)
+      ? parsed.settings.birthdaySchedule.length === 0
+        ? []
+        : normalizeBirthdaySchedule(parsed.settings.birthdaySchedule, parsedCadence)
+      : undefined;
     const settings: AppSettings = {
       ...cloneDefaultSettings(),
       ...(parsed.settings ?? {}),
@@ -565,9 +689,8 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
         parsed.settings?.calendarYear,
         parsed.settings?.calendarTitle
       ),
-      birthdayCadence: normalizeBirthdayCadence(parsed.settings?.birthdayCadence),
-      birthdaySchedule:
-        parsedSchedule && parsedSchedule.length > 0 ? parsedSchedule : undefined,
+      birthdayCadence: parsedCadence,
+      birthdaySchedule: parsedSchedule,
       studyCadence: normalizeStudyCadence(parsed.settings?.studyCadence),
       studyWeekday: normalizeStudyWeekday(parsed.settings?.studyWeekday),
       monthThemes: {
@@ -575,6 +698,7 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
         ...(parsed.settings?.monthThemes ?? {}),
       },
       calendarCategories: normalizeCalendarCategories(parsed.settings?.calendarCategories),
+      calendarAdminFilter: normalizeCalendarAdminFilter(parsed.settings?.calendarAdminFilter),
     };
     const birthdays = Array.isArray(parsed.birthdays) ? parsed.birthdays : [];
     const completedDays = Array.isArray(parsed.readingProgress?.completedDays)
@@ -611,6 +735,16 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
     const studyPlans = Array.isArray(parsed.studyPlans)
       ? (parsed.studyPlans as MeetingStudyPlan[])
       : undefined;
+    const annualPlanning =
+      parsed.annualPlanning && typeof parsed.annualPlanning === 'object'
+        ? normalizeAnnualPlanningState(parsed.annualPlanning, settings.calendarYear)
+        : undefined;
+    const plannerDraftEvents = Array.isArray(parsed.plannerDraftEvents)
+      ? (parsed.plannerDraftEvents as CalendarEvent[])
+      : undefined;
+    const publishHistory = Array.isArray(parsed.publishHistory)
+      ? (parsed.publishHistory as CalendarPublishHistoryEntry[])
+      : undefined;
 
     return {
       version: 1,
@@ -626,6 +760,9 @@ export function parseWorkspaceBackup(jsonText: string): WorkspaceBackupPayload |
       groupActions,
       monthlyThemePlans,
       studyPlans,
+      annualPlanning,
+      plannerDraftEvents,
+      publishHistory,
     };
   } catch {
     return null;

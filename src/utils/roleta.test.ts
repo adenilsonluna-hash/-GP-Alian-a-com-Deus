@@ -165,11 +165,13 @@ test('4. Mode A exclusive_reading excludes external chapters while mixed blends 
   assert.ok(inScopeCount >= 5 && inScopeCount <= 8, `Expected ~70% reading questions, got ${inScopeCount}/10`);
 });
 
-test('5. All 20 default categories, 20 modalities, 12 templates, and all 64+ seed questions validate cleanly', () => {
-  assert.equal(DEFAULT_ROLETA_CATEGORIES.length, 20);
-  assert.equal(ROLETA_MODALITIES.length, 20);
-  assert.equal(DEFAULT_ROLETA_TEMPLATES.length, 12);
-  assert.ok(SEED_ROLETA_QUESTIONS.length >= 60, `Expected >= 60 seed questions, got ${SEED_ROLETA_QUESTIONS.length}`);
+test('5. All 26 default categories, 21 modalities, 13 templates, and all 75+ seed questions validate cleanly', () => {
+  assert.equal(DEFAULT_ROLETA_CATEGORIES.length, 26);
+  assert.ok(DEFAULT_ROLETA_CATEGORIES.some((c) => c.id === 'livros_biblia'));
+  assert.ok(DEFAULT_ROLETA_CATEGORIES.some((c) => c.id === 'vida_cotidiana'));
+  assert.equal(ROLETA_MODALITIES.length, 21);
+  assert.equal(DEFAULT_ROLETA_TEMPLATES.length, 13);
+  assert.ok(SEED_ROLETA_QUESTIONS.length >= 75, `Expected >= 75 seed questions, got ${SEED_ROLETA_QUESTIONS.length}`);
 
   const categoryIds = new Set(DEFAULT_ROLETA_CATEGORIES.map((c) => c.id));
   for (const q of SEED_ROLETA_QUESTIONS) {
@@ -615,3 +617,33 @@ test('14. Idempotent Roleta ledger never duplicates points and flows directly in
   });
   assert.ok(drawn?.question);
 });
+
+test('15. Standardized Christian nomenclature is preserved in modalities, templates, scoring breakdown, and bracket labels', () => {
+  const battleMod = ROLETA_MODALITIES.find((m) => m.id === 'batalha_casais');
+  assert.equal(battleMod?.name, 'Desafio entre Equipes');
+  assert.equal(battleMod?.shortName, 'Desafio entre equipes');
+
+  const battleTpl = DEFAULT_ROLETA_TEMPLATES.find((t) => t.id === 'tpl-batalha-casais');
+  assert.equal(battleTpl?.name, 'Desafio entre Equipes');
+
+  const finalTpl = DEFAULT_ROLETA_TEMPLATES.find((t) => t.id === 'tpl-grande-final');
+  assert.equal(finalTpl?.name, 'Desafio de Encerramento');
+
+  const bracket = createBattleState(SAMPLE_PARTICIPANTS, 2, true);
+  assert.equal(bracket.matches[2]?.label, 'Desafio de Encerramento');
+
+  const wrongRes = computeTurnPoints({
+    difficulty: 'facil',
+    modalityId: 'roleta_tradicional',
+    outcome: 'wrong',
+    hintsUsed: 0,
+    timerSec: 30,
+    streakBefore: 0,
+    scoring: { ...DEFAULT_ROLETA_SETTINGS.scoring, enableWrongPenalty: true, wrongPenaltyPoints: 2 },
+  });
+  assert.ok(
+    wrongRes.breakdown.some((line) => line.includes('Desafio adicional por erro')),
+    `Expected standardized breakdown, got: ${wrongRes.breakdown.join('; ')}`
+  );
+});
+

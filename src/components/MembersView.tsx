@@ -93,6 +93,7 @@ interface MembersViewProps {
   onClearInitialStatusFilter?: () => void;
   onNavigateTab?: (view: ViewMode) => void;
   onOpenCoupleInFrequency?: (coupleId: string) => void;
+  embedded?: boolean;
 }
 
 interface FamilyDraftRow {
@@ -275,6 +276,7 @@ export function MembersView({
   onClearInitialStatusFilter,
   onNavigateTab,
   onOpenCoupleInFrequency,
+  embedded = false,
 }: MembersViewProps) {
   const nextAutoCodes = useMemo(() => getNextSpouseRegistrationCodes(couples), [couples]);
   const [form, setForm] = useState<CoupleFormState>(() => createEmptyForm(nextAutoCodes));
@@ -713,7 +715,14 @@ export function MembersView({
   }, [initialEditCoupleId, couples]);
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-5 px-4 pb-16 pt-2 sm:px-6">
+    <div
+      className={
+        embedded
+          ? 'space-y-5 pb-6 pt-1'
+          : 'mx-auto max-w-[1200px] space-y-5 px-4 pb-16 pt-2 sm:px-6'
+      }
+      data-testid="members-view"
+    >
       {/* Top Dashboard Summary */}
       <TabDashboardSummary
         ariaLabel="Resumo do cadastro de membros"

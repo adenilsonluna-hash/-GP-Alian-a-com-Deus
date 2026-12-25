@@ -173,35 +173,11 @@ export const MonthCard: React.FC<MonthCardProps> = ({
       {/* Card Body */}
       <div className="flex flex-1 flex-col p-5 pb-4">
         {/* Standardized Month Header */}
-        <div className="mb-3 flex min-h-[54px] items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              {onFocusMonth ? (
-                <button
-                  type="button"
-                  onClick={() => onFocusMonth(monthMeta.month)}
-                  className="font-serif-display text-left text-[1.68rem] font-bold leading-none text-[#7a540e] transition-colors hover:text-[#b45309] dark:text-[#e0b84f] dark:hover:text-[#f5dc8e]"
-                  title={`Abrir visualização mensal de ${monthMeta.name}`}
-                >
-                  {monthMeta.name}
-                </button>
-              ) : (
-                <h2 className="font-serif-display text-[1.68rem] font-bold leading-none text-[#7a540e] dark:text-[#e0b84f]">
-                  {monthMeta.name}
-                </h2>
-              )}
-              {hasBirthdayEvent && (
-                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9a6f18] dark:text-[#d9b24c]">
-                  · {cadenceBadgeLabel}
-                </span>
-              )}
-            </div>
-            <p className="font-serif-display mt-1 break-words text-[1rem] italic leading-snug text-[#8c6416] dark:text-[#f5dc8e]">
-              {monthMeta.theme}
-            </p>
-          </div>
-
-          <div className="no-print flex shrink-0 items-center gap-1">
+        <div
+          data-month-header="true"
+          className="relative mb-3 min-h-[114px] text-center"
+        >
+          <div className="no-print absolute right-0 top-0 flex shrink-0 items-center gap-1">
             {onFocusMonth && (
               <button
                 type="button"
@@ -223,6 +199,62 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               >
                 <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+            )}
+          </div>
+
+          <div className="mx-auto min-w-0">
+            <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0.5 px-16">
+              {onFocusMonth ? (
+                <button
+                  type="button"
+                  onClick={() => onFocusMonth(monthMeta.month)}
+                  className="font-serif-display text-center text-[1.68rem] font-bold leading-none text-[#7a540e] transition-colors hover:text-[#b45309] dark:text-[#e0b84f] dark:hover:text-[#f5dc8e]"
+                  title={`Abrir visualização mensal de ${monthMeta.name}`}
+                >
+                  {monthMeta.name}
+                </button>
+              ) : (
+                <h2 className="font-serif-display text-center text-[1.68rem] font-bold leading-none text-[#7a540e] dark:text-[#e0b84f]">
+                  {monthMeta.name}
+                </h2>
+              )}
+              {hasBirthdayEvent && (
+                <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9a6f18] dark:text-[#d9b24c]">
+                  · {cadenceBadgeLabel}
+                </span>
+              )}
+            </div>
+            <p
+              data-testid={`month-card-theme-${monthMeta.month}`}
+              className="font-serif-display mx-auto mt-1 break-words px-2 text-center text-[1rem] italic leading-snug text-[#8c6416] dark:text-[#f5dc8e]"
+            >
+              {monthMeta.theme}
+            </p>
+            {monthMeta.studyTitle && (
+              <p
+                data-testid={`month-card-study-${monthMeta.month}`}
+                title={`${monthMeta.studyTitle}${monthMeta.studyBibleRef ? ` · ${monthMeta.studyBibleRef}` : ''}${
+                  monthMeta.plannedStudiesCount && monthMeta.plannedStudiesCount > 1
+                    ? ` (+${monthMeta.plannedStudiesCount - 1} ${
+                        monthMeta.plannedStudiesCount - 1 === 1 ? 'estudo' : 'estudos'
+                      })`
+                    : ''
+                }`}
+                className="mx-auto mt-1 line-clamp-2 min-h-[2.05rem] break-words px-1 text-center text-[11.5px] leading-snug text-[#5a5143] dark:text-[#c8bfa8]"
+              >
+                <span className="font-semibold text-[#7a540e] dark:text-[#d9b24c]">
+                  {monthMeta.plannedStudiesCount && monthMeta.plannedStudiesCount > 1
+                    ? `Estudos (${monthMeta.plannedStudiesCount}): `
+                    : 'Estudo: '}
+                </span>
+                <span>{monthMeta.studyTitle}</span>
+                {monthMeta.studyBibleRef && (
+                  <span className="text-[#7c715f] dark:text-[#a69d88]">
+                    {' '}
+                    · {monthMeta.studyBibleRef}
+                  </span>
+                )}
+              </p>
             )}
           </div>
         </div>
@@ -472,8 +504,11 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             })}
 
             {monthEvents.length === 0 && (
-              <li className="px-2 py-2 text-xs italic text-[#6b5f4d] dark:text-[#a69d88]">
-                Nenhum encontro do GP corresponde ao filtro atual.
+              <li
+                data-testid={`month-card-empty-${monthMeta.month}`}
+                className="px-2 py-2 text-xs italic text-[#6b5f4d] dark:text-[#a69d88]"
+              >
+                Nenhum evento agendado neste mês.
               </li>
             )}
           </ul>
@@ -489,7 +524,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               <span className="min-w-0 leading-snug">
                 <strong>Aniversariantes do mês:</strong>{' '}
                 {monthMemberBirthdays
-                  .map((m) => `${formatBirthdayMemberShort(m)} (${String(m.day).padStart(2, '0')})`)
+                  .map((m) => formatBirthdayMemberShort(m))
                   .join(', ')}
               </span>
             </div>

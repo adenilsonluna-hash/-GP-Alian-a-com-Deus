@@ -22,7 +22,20 @@ const STORAGE_KEYS = {
   history: 'gp_alianca_roleta_history_v1',
   activeRound: 'gp_alianca_roleta_active_round_v1',
   auditLog: 'gp_alianca_roleta_audit_log_v1',
+  annualObservations: 'gp_alianca_roleta_annual_obs_v1',
 };
+
+export const ROLETA_UPDATED_EVENT = 'gp-roleta-updated';
+
+function emitRoletaUpdated(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(ROLETA_UPDATED_EVENT));
+    }
+  } catch {
+    // ignore
+  }
+}
 
 function safeReadJson<T>(key: string, fallback: T): T {
   try {
@@ -39,6 +52,7 @@ function safeWriteJson(key: string, value: unknown): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(key, JSON.stringify(value));
+    emitRoletaUpdated();
   } catch {
     // Ignore storage quota / private mode failures cleanly
   }
@@ -49,7 +63,10 @@ export function loadRoletaQuestions(): RoletaQuestion[] {
   if (!Array.isArray(saved) || saved.length === 0) {
     return SEED_ROLETA_QUESTIONS.map((q) => ({ ...q }));
   }
-  return saved;
+  // Auto-merge newly added default seed questions (e.g., livros_biblia, vida_cotidiana) without overwriting user edits
+  const existingIds = new Set(saved.map((q) => q.id));
+  const missingSeeds = SEED_ROLETA_QUESTIONS.filter((q) => !existingIds.has(q.id)).map((q) => ({ ...q }));
+  return missingSeeds.length > 0 ? [...saved, ...missingSeeds] : saved;
 }
 
 export function saveRoletaQuestions(questions: RoletaQuestion[]): void {
@@ -61,7 +78,9 @@ export function loadRoletaCategories(): RoletaCategory[] {
   if (!Array.isArray(saved) || saved.length === 0) {
     return DEFAULT_ROLETA_CATEGORIES.map((c) => ({ ...c }));
   }
-  return saved;
+  const existingIds = new Set(saved.map((c) => c.id));
+  const missingDefaults = DEFAULT_ROLETA_CATEGORIES.filter((c) => !existingIds.has(c.id)).map((c) => ({ ...c }));
+  return missingDefaults.length > 0 ? [...saved, ...missingDefaults] : saved;
 }
 
 export function saveRoletaCategories(categories: RoletaCategory[]): void {
@@ -73,7 +92,19 @@ export function loadRoletaTemplates(): RoletaTemplate[] {
   if (!Array.isArray(saved) || saved.length === 0) {
     return DEFAULT_ROLETA_TEMPLATES.map((t) => ({ ...t }));
   }
-  return saved;
+  const migrated = saved.map((t) => {
+    if (!t.isDefault) return t;
+    if (t.id === 'tpl-batalha-casais' && t.name === 'Batalha dos Casais') {
+      return { ...t, name: 'Desafio entre Equipes' };
+    }
+    if (t.id === 'tpl-grande-final' && t.name === 'Grande Final') {
+      return { ...t, name: 'Desafio de Encerramento' };
+    }
+    return t;
+  });
+  const existingIds = new Set(migrated.map((t) => t.id));
+  const missingDefaults = DEFAULT_ROLETA_TEMPLATES.filter((t) => !existingIds.has(t.id)).map((t) => ({ ...t }));
+  return missingDefaults.length > 0 ? [...migrated, ...missingDefaults] : migrated;
 }
 
 export function saveRoletaTemplates(templates: RoletaTemplate[]): void {
@@ -85,12 +116,29 @@ export function loadRoletaSettings(): RoletaSettings {
   if (!saved || typeof saved !== 'object') {
     return {
       ...DEFAULT_ROLETA_SETTINGS,
+      savedParticipantIds: [...DEFAULT_ROLETA_SETTINGS.savedParticipantIds],
+      savedCategoryIds: [...DEFAULT_ROLETA_SETTINGS.savedCategoryIds],
       scoring: { ...DEFAULT_ROLETA_SETTINGS.scoring },
     };
   }
+  const rawVolume = typeof saved.soundVolume === 'number' && Number.isFinite(saved.soundVolume)
+    ? saved.soundVolume
+    : DEFAULT_ROLETA_SETTINGS.soundVolume ?? 1;
+  const clampedVolume = Math.min(1, Math.max(0.2, rawVolume));
+
   return {
     ...DEFAULT_ROLETA_SETTINGS,
     ...saved,
+    soundProfileId: saved.soundProfileId ?? DEFAULT_ROLETA_SETTINGS.soundProfileId ?? 'auditorio_classico',
+    soundVolume: clampedVolume,
+    specialResourcesEnabled: saved.specialResourcesEnabled ?? DEFAULT_ROLETA_SETTINGS.specialResourcesEnabled ?? true,
+    specialResourcesMode: saved.specialResourcesMode ?? DEFAULT_ROLETA_SETTINGS.specialResourcesMode ?? 'aleatorio',
+    savedParticipantIds: Array.isArray(saved.savedParticipantIds)
+      ? saved.savedParticipantIds
+      : [...DEFAULT_ROLETA_SETTINGS.savedParticipantIds],
+    savedCategoryIds: Array.isArray(saved.savedCategoryIds) && saved.savedCategoryIds.length > 0
+      ? saved.savedCategoryIds
+      : [...DEFAULT_ROLETA_SETTINGS.savedCategoryIds],
     scoring: {
       ...DEFAULT_ROLETA_SETTINGS.scoring,
       ...(saved.scoring ?? {}),
@@ -114,15 +162,16 @@ export function saveRoletaHistory(history: RoletaActiveRound[]): void {
 export function loadRoletaActiveRound(): RoletaActiveRound | null {
   const saved = safeReadJson<RoletaActiveRound | null>(STORAGE_KEYS.activeRound, null);
   if (!saved || typeof saved !== 'object' || !saved.id) return null;
-  if (saved.status === 'finished') return null;
+  if (saved.status === 'finished' || saved.status === 'annulled') return null;
   return saved;
 }
 
 export function saveRoletaActiveRound(round: RoletaActiveRound | null): void {
-  if (!round || round.status === 'finished') {
+  if (!round || round.status === 'finished' || round.status === 'annulled') {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.removeItem(STORAGE_KEYS.activeRound);
+        emitRoletaUpdated();
       }
     } catch {
       // ignore
@@ -141,6 +190,18 @@ export function saveRoletaAuditLog(entries: RoletaScoreAuditEntry[]): void {
   safeWriteJson(STORAGE_KEYS.auditLog, entries);
 }
 
+export function loadAnnualObservations(): Record<number, string> {
+  const saved = safeReadJson<Record<number, string> | null>(STORAGE_KEYS.annualObservations, null);
+  return saved && typeof saved === 'object' ? saved : {};
+}
+
+export function saveAnnualObservation(year: number, text: string): Record<number, string> {
+  const current = loadAnnualObservations();
+  const next = { ...current, [year]: text };
+  safeWriteJson(STORAGE_KEYS.annualObservations, next);
+  return next;
+}
+
 export function loadAllRoletaState(): RoletaPersistedState {
   return {
     questions: loadRoletaQuestions(),
@@ -151,6 +212,43 @@ export function loadAllRoletaState(): RoletaPersistedState {
     activeRound: loadRoletaActiveRound(),
     auditLog: loadRoletaAuditLog(),
   };
+}
+
+/**
+ * Permanently clears all Roleta da Verdade execution histories (rounds history,
+ * audit log, active round, and annual observations) while keeping the Question Bank,
+ * Categories, Templates, and Settings intact.
+ */
+export function clearAllRoletaHistoriesStorage(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(STORAGE_KEYS.history, JSON.stringify([]));
+      window.localStorage.setItem(STORAGE_KEYS.auditLog, JSON.stringify([]));
+      window.localStorage.removeItem(STORAGE_KEYS.activeRound);
+      window.localStorage.setItem(STORAGE_KEYS.annualObservations, JSON.stringify({}));
+      emitRoletaUpdated();
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** Strips roletaLedger entries from an attendance map without touching roll-call presence or guests. */
+export function stripRoletaLedgersFromAttendance<
+  T extends Record<string, { roletaLedger?: unknown }>,
+>(attendance: T): T {
+  const next: Record<string, { roletaLedger?: unknown }> = {};
+  for (const [eventId, rec] of Object.entries(attendance)) {
+    if (!rec) continue;
+    if ('roletaLedger' in rec && rec.roletaLedger !== undefined) {
+      const clone = { ...rec };
+      delete clone.roletaLedger;
+      next[eventId] = clone;
+    } else {
+      next[eventId] = rec;
+    }
+  }
+  return next as T;
 }
 
 export function exportQuestionBankJson(questions: RoletaQuestion[]): string {

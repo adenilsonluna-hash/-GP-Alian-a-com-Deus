@@ -373,7 +373,7 @@ export const RoletaHistoryPanel: React.FC<RoletaHistoryPanelProps> = ({
         {filteredRounds.length === 0 && (
           <div className="rounded-2xl border border-[#2c2416] bg-[#14110b] p-8 text-center text-sm text-[#b9ae98]">
             Nenhuma rodada concluída corresponde aos filtros selecionados. Inicie uma rodada na aba{' '}
-            <strong>Iniciar Jogo</strong> para registrar o histórico do grupo.
+            <strong>Iniciar Desafio</strong> para registrar o histórico do grupo.
           </div>
         )}
       </div>

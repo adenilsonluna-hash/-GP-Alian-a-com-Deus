@@ -678,7 +678,8 @@ export function resolveEffectiveBirthdaySchedule(
   cadence: BirthdayCadence,
   schedule?: BirthdayCelebrationRule[]
 ): BirthdayCelebrationRule[] {
-  if (schedule && schedule.length > 0) {
+  if (Array.isArray(schedule)) {
+    if (schedule.length === 0) return [];
     return normalizeBirthdaySchedule(schedule, cadence);
   }
   return buildPresetBirthdaySchedule(cadence);
@@ -965,7 +966,8 @@ export function getCycleMonthsForCelebrationMonth(
   cadence: BirthdayCadence,
   schedule?: BirthdayCelebrationRule[]
 ): number[] {
-  if (schedule && schedule.length > 0) {
+  if (Array.isArray(schedule)) {
+    if (schedule.length === 0) return [];
     const matched = schedule.filter(
       (r) => r.months.length > 0 && r.celebrationMonth === celebrationMonth
     );

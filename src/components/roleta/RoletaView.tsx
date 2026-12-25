@@ -1,19 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   Calendar,
-  CheckCircle2,
   Database,
   Disc3,
-  History,
-  Layers,
+  FileBarChart2,
+  HelpCircle,
+  Maximize2,
+  Minimize2,
   Play,
+  RefreshCw,
   RotateCcw,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   Swords,
-  Trophy,
+  User,
   Users,
+  Volume2,
+  VolumeX,
   Wand2,
 } from 'lucide-react';
 import { ROLETA_MODALITY_BY_ID } from '../../data/roletaSeed';
@@ -26,30 +32,37 @@ import {
   LeadershipConfig,
 } from '../../types/calendar';
 import {
+  MenVsWomenState,
   Reading365FilterConfig,
   RoletaActiveRound,
   RoletaCategory,
   RoletaMainMode,
   RoletaModalityId,
   RoletaParticipant,
+  RoletaPlayScope,
   RoletaQuestion,
   RoletaScoreAuditEntry,
   RoletaScoreLedgerEntry,
   RoletaSectionTab,
   RoletaSettings,
+  RoletaSoundProfileId,
   RoletaTemplate,
   RoletaTurnOutcome,
+  RoundSpecialResourceState,
+  SpecialResourceId,
 } from '../../types/roleta';
 import { getNextUpcomingEvent } from '../../utils/calendarMath';
+import { CorrectionResult } from '../../utils/roletaCorrections';
 import {
   advanceOrFinishRound,
+  applyDrawnQuestionToRound,
   buildIdempotentRoletaLedgerEntries,
+  buildTeamWheelSectors,
   buildWheelSectors,
   createBattleState,
   createDeterministicId,
   createRoletaRound,
   drawQuestionForTurn,
-  drawRandomSpouseName,
   drawWheelSector,
   getBattleBalancedDifficulty,
   getEligibleQuestions,
@@ -61,6 +74,21 @@ import {
   resolveReading365Scope,
 } from '../../utils/roletaReading365';
 import {
+  SPECIAL_RESOURCE_BY_ID,
+  createInitialSpecialResourceState,
+  createMenVsWomenState,
+  drawFairSpecialResource,
+  pickNextTeamRepresentative,
+} from '../../utils/roletaShuffle';
+import {
+  DEFAULT_ROLETA_SOUND_PROFILE_ID,
+  ROLETA_SOUND_PROFILES,
+  normalizeSoundVolume,
+  previewRoletaSoundProfile,
+} from '../../utils/roletaSound';
+import {
+  ROLETA_UPDATED_EVENT,
+  clearAllRoletaHistoriesStorage,
   loadAllRoletaState,
   saveRoletaActiveRound,
   saveRoletaAuditLog,
@@ -73,10 +101,14 @@ import {
 import { RoletaAiGeneratorPanel } from './RoletaAiGeneratorPanel';
 import { RoletaBattlePanel } from './RoletaBattlePanel';
 import { RoletaCelebrationView } from './RoletaCelebrationView';
-import { RoletaHistoryPanel } from './RoletaHistoryPanel';
-import { RoletaLiveStage } from './RoletaLiveStage';
+import { CorrectionModalTab, RoletaCorrectionModal } from './RoletaCorrectionModal';
+import { JudgeTurnOptions, RoletaLiveStage } from './RoletaLiveStage';
+import { RoletaMenVsWomenSetup } from './RoletaMenVsWomenSetup';
 import { RoletaQuestionBankPanel } from './RoletaQuestionBankPanel';
 import { RoletaReading365Panel } from './RoletaReading365Panel';
+import { RoletaReportsPanel } from './RoletaReportsPanel';
+import { RoletaRoundConfigurator } from './RoletaRoundConfigurator';
+import { RoletaRulesPanel } from './RoletaRulesPanel';
 import { RoletaSettingsPanel } from './RoletaSettingsPanel';
 import { RoletaSpecialChallengesPanel } from './RoletaSpecialChallengesPanel';
 import { RoletaWheel } from './RoletaWheel';
@@ -97,21 +129,28 @@ interface RoletaViewProps {
     editReason: string,
     editedBy: string
   ) => void;
+  onClearAllRoletaLedgers?: () => void;
   onOpenBibleTarget: (target: BibleNavigationTarget) => void;
   onOpenRanking: () => void;
   onNotify: (message: string) => void;
 }
 
-const NAV_TABS: Array<{ id: RoletaSectionTab; label: string; icon: typeof Disc3 }> = [
-  { id: 'inicio', label: 'Iniciar Jogo', icon: Play },
-  { id: 'leitura365', label: 'Leitura Bíblica 365 Dias', icon: BookOpen },
-  { id: 'conhecimento', label: 'Conhecimento Bíblico Geral', icon: Layers },
-  { id: 'batalha', label: 'Batalha dos Casais', icon: Swords },
-  { id: 'desafios', label: 'Desafios Especiais', icon: Sparkles },
-  { id: 'banco', label: 'Banco de Perguntas', icon: Database },
-  { id: 'ia', label: 'Criar Perguntas com IA', icon: Wand2 },
+type PrimaryTab = 'roleta' | 'banco' | 'relatorios' | 'configuracoes' | 'regras';
+type SpecialOverlay =
+  | 'none'
+  | 'leitura365'
+  | 'batalha'
+  | 'desafios'
+  | 'homens_vs_mulheres'
+  | 'configurar_rodada';
+type BankSubTab = 'perguntas' | 'ia';
+
+const PRIMARY_TABS: Array<{ id: PrimaryTab; label: string; icon: typeof Disc3 }> = [
+  { id: 'roleta', label: 'Roleta', icon: Disc3 },
+  { id: 'banco', label: 'Banco & IA', icon: Database },
+  { id: 'relatorios', label: 'Relatórios', icon: FileBarChart2 },
   { id: 'configuracoes', label: 'Configurações', icon: Settings },
-  { id: 'historico', label: 'Histórico e Resultados', icon: History },
+  { id: 'regras', label: 'Regras e Guia', icon: HelpCircle },
 ];
 
 function formatBrDate(iso?: string): string {
@@ -123,18 +162,23 @@ function formatBrDate(iso?: string): string {
 export const RoletaView: React.FC<RoletaViewProps> = ({
   couples,
   events,
+  attendance,
   settings: appSettings,
   isAdmin,
   leadership,
   todayIso,
   onApplyRoletaLedger,
-  onCorrectRoletaLedger,
+  onCorrectRoletaLedger: _onCorrectRoletaLedger,
+  onClearAllRoletaLedgers,
   onOpenBibleTarget,
   onOpenRanking,
   onNotify,
 }) => {
   const initialState = useMemo(() => loadAllRoletaState(), []);
-  const [activeTab, setActiveTab] = useState<RoletaSectionTab>('inicio');
+  const [activeTab, setActiveTab] = useState<PrimaryTab>('roleta');
+  const [specialOverlay, setSpecialOverlay] = useState<SpecialOverlay>('none');
+  const [bankSubTab, setBankSubTab] = useState<BankSubTab>('perguntas');
+
   const [questions, setQuestions] = useState<RoletaQuestion[]>(initialState.questions);
   const [categories, setCategories] = useState<RoletaCategory[]>(initialState.categories);
   const [templates, setTemplates] = useState<RoletaTemplate[]>(initialState.templates);
@@ -145,15 +189,57 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
   );
   const [auditLog, setAuditLog] = useState<RoletaScoreAuditEntry[]>(initialState.auditLog);
   const [inLiveStage, setInLiveStage] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Quick Launch Controls on Home
+  const currentSoundProfileId: RoletaSoundProfileId =
+    roletaSettings.soundProfileId ?? DEFAULT_ROLETA_SOUND_PROFILE_ID;
+  const currentSoundVolume = normalizeSoundVolume(roletaSettings.soundVolume);
+
+  const toggleFullscreen = () => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      if (typeof document !== 'undefined') {
+        if (next) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+        if (document.fullscreenElement) {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+    };
+    const handleFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('fullscreenchange', handleFsChange);
+    };
+  }, [isFullscreen]);
+
+  // Correction Modal Target (works both during live round and from reports/history)
+  const [correctionTarget, setCorrectionTarget] = useState<{
+    round: RoletaActiveRound;
+    tab: CorrectionModalTab;
+  } | null>(null);
+
+  // Reading 365 & AI Scope state
   const [selectedMainMode, setSelectedMainMode] = useState<RoletaMainMode>('conhecimento_geral');
-  const [selectedModalityId, setSelectedModalityId] =
-    useState<RoletaModalityId>('roleta_tradicional');
-  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(() =>
-    initialState.categories.filter((c) => c.active).map((c) => c.id)
-  );
-  const [questionCount, setQuestionCount] = useState(initialState.settings.defaultQuestionCount);
   const [readingConfig, setReadingConfig] = useState<Reading365FilterConfig>(() =>
     createDefaultReading365Config(appSettings.readingStartDate || '2027-01-01', todayIso)
   );
@@ -162,39 +248,48 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     allowedChapters: string[];
   } | null>(null);
 
-  // Next scheduled meeting from Calendar
+  // Meeting events from Calendar (never include birthdays)
   const meetingEvents = useMemo(
     () =>
       events
-        .filter((e) => e.category !== 'aniversario')
+        .filter((e) => e.category !== 'birthday' && e.category !== 'aniversario')
         .sort((a, b) => a.date.localeCompare(b.date)),
     [events]
   );
 
-  const nextMeeting = useMemo(() => getNextUpcomingEvent(meetingEvents, todayIso), [
-    meetingEvents,
-    todayIso,
-  ]);
+  const nextMeeting = useMemo(
+    () => getNextUpcomingEvent(meetingEvents, todayIso),
+    [meetingEvents, todayIso]
+  );
 
   const [selectedEventId, setSelectedEventId] = useState<string>(
     () => nextMeeting?.id || meetingEvents[0]?.id || ''
   );
 
-  // Active couples from existing Membros cadastro
-  const activeCouples = useMemo(
-    () => couples.filter((c) => c.active),
-    [couples]
-  );
-  const [selectedCoupleIds, setSelectedCoupleIds] = useState<string[]>(() =>
-    activeCouples.map((c) => c.id)
-  );
+  // Official couples from Membros cadastro (single source of truth)
+  const activeCouples = useMemo(() => couples.filter((c) => c.active), [couples]);
 
+  const effectiveParticipantIds = useMemo(() => {
+    const saved = (roletaSettings.savedParticipantIds || []).filter((id) =>
+      activeCouples.some((c) => c.id === id)
+    );
+    return saved.length > 0 ? saved : activeCouples.map((c) => c.id);
+  }, [roletaSettings.savedParticipantIds, activeCouples]);
+
+  const effectiveCategoryIds = useMemo(() => {
+    const activeCatIds = categories.filter((c) => c.active).map((c) => c.id);
+    const saved = (roletaSettings.savedCategoryIds || []).filter((id) =>
+      activeCatIds.includes(id)
+    );
+    return saved.length > 0 ? saved : activeCatIds;
+  }, [roletaSettings.savedCategoryIds, categories]);
+
+  // Keep selectedEventId synced if calendar events load asynchronously
   useEffect(() => {
-    setSelectedCoupleIds((prev) => {
-      const valid = prev.filter((id) => activeCouples.some((c) => c.id === id));
-      return valid.length > 0 ? valid : activeCouples.map((c) => c.id);
-    });
-  }, [activeCouples]);
+    if (!selectedEventId && (nextMeeting?.id || meetingEvents[0]?.id)) {
+      setSelectedEventId(nextMeeting?.id || meetingEvents[0]?.id || '');
+    }
+  }, [selectedEventId, nextMeeting, meetingEvents]);
 
   // Spin Animation State
   const [isSpinning, setIsSpinning] = useState(false);
@@ -202,7 +297,28 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
   const [targetSectorIndex, setTargetSectorIndex] = useState<number | null>(null);
   const [pendingSectorIndex, setPendingSectorIndex] = useState<number | null>(null);
 
-  // Persist changes
+  const actorName = useMemo(
+    () =>
+      leadership.leaders.find((l) => l.role === 'guia' && l.isCurrent)?.name ||
+      'Guia / Administrador',
+    [leadership.leaders]
+  );
+
+  // Sync Roleta settings & categories when updated centrally from Painel do Guia
+  useEffect(() => {
+    const handleSyncFromGuide = () => {
+      const fresh = loadAllRoletaState();
+      setRoletaSettings(fresh.settings);
+      setCategories(fresh.categories);
+      setHistory(fresh.history);
+      setAuditLog(fresh.auditLog);
+      setActiveRound(fresh.activeRound);
+    };
+    window.addEventListener(ROLETA_UPDATED_EVENT, handleSyncFromGuide);
+    return () => window.removeEventListener(ROLETA_UPDATED_EVENT, handleSyncFromGuide);
+  }, []);
+
+  // Persistence helpers
   const handleSaveQuestions = (next: RoletaQuestion[]) => {
     setQuestions(next);
     saveRoletaQuestions(next);
@@ -211,14 +327,38 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     setCategories(next);
     saveRoletaCategories(next);
   };
+  const handleSaveRoletaSettings = (next: RoletaSettings) => {
+    setRoletaSettings(next);
+    saveRoletaSettings(next);
+  };
   const handleSaveTemplates = (next: RoletaTemplate[]) => {
     setTemplates(next);
     saveRoletaTemplates(next);
   };
-  const handleSaveSettings = (next: RoletaSettings) => {
+  const handleResetAllHistories = () => {
+    if (!isAdmin) return;
+    clearAllRoletaHistoriesStorage();
+    setHistory([]);
+    setAuditLog([]);
+    setActiveRound(null);
+    setInLiveStage(false);
+    setCorrectionTarget(null);
+    onClearAllRoletaLedgers?.();
+    onNotify('Todos os históricos da Roleta da Verdade foram zerados com sucesso.');
+  };
+  const handleChangeSoundProfile = (profileId: RoletaSoundProfileId) => {
+    const next: RoletaSettings = { ...roletaSettings, soundProfileId: profileId };
     setRoletaSettings(next);
     saveRoletaSettings(next);
-    setQuestionCount(next.defaultQuestionCount);
+  };
+  const handleToggleHomeSilentMode = () => {
+    const nextSilent = !roletaSettings.silentMode;
+    const next: RoletaSettings = { ...roletaSettings, silentMode: nextSilent };
+    setRoletaSettings(next);
+    saveRoletaSettings(next);
+    if (activeRound && activeRound.status !== 'finished') {
+      persistActiveRound({ ...activeRound, silentMode: nextSilent });
+    }
   };
   const persistActiveRound = (next: RoletaActiveRound | null) => {
     setActiveRound(next);
@@ -231,7 +371,9 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
 
   // Sync round points into unified GP AttendanceRecord.roletaLedger idempotently
   const syncRoundToUnifiedRanking = (round: RoletaActiveRound) => {
-    if (!round.syncToRanking) return;
+    if (!round.syncToRanking || round.scoringEnabled === false || round.status === 'annulled') {
+      return;
+    }
     const targetEventId = round.eventId || selectedEventId || nextMeeting?.id || 'roleta-avulsa';
     const entries = buildIdempotentRoletaLedgerEntries(round, roletaSettings.scoring);
     if (entries.length > 0) {
@@ -245,13 +387,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     return resolveReading365Scope(cfg, appSettings.readingStartDate || '2027-01-01');
   }, [activeRound?.readingConfig, readingConfig, appSettings.readingStartDate]);
 
-  // Approved questions count for Home KPI
-  const approvedQuestionsCount = useMemo(
-    () => questions.filter((q) => !q.archived && q.approvalStatus === 'approved').length,
-    [questions]
-  );
-
-  // Build sectors for Home preview wheel
+  // Build sectors for idle preview wheel
   const homeWheelSectors = useMemo(() => {
     const excluded = getRecentlyUsedQuestionIds(
       history,
@@ -263,8 +399,8 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     const eligible = getEligibleQuestions({
       questions,
       mainMode: selectedMainMode,
-      selectedCategoryIds,
-      difficultyFilter: 'all',
+      selectedCategoryIds: effectiveCategoryIds,
+      difficultyFilter: roletaSettings.defaultDifficulty || 'all',
       excludedIds: excluded,
       allowRepetitionOverride: true,
       readingScope: selectedMainMode === 'leitura365' ? activeReadingScope : undefined,
@@ -273,7 +409,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     return buildWheelSectors({
       drawMode: roletaSettings.wheelDrawMode,
       categories,
-      selectedCategoryIds,
+      selectedCategoryIds: effectiveCategoryIds,
       eligibleQuestions: eligible,
       maxSectors: roletaSettings.wheelSectorCount,
       mainMode: selectedMainMode,
@@ -282,7 +418,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     questions,
     categories,
     selectedMainMode,
-    selectedCategoryIds,
+    effectiveCategoryIds,
     history,
     roletaSettings,
     selectedEventId,
@@ -291,52 +427,66 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     readingConfig,
   ]);
 
-  // Active round eligible questions & sectors
-  const liveContext = useMemo(() => {
-    if (!activeRound) return { eligible: [] as RoletaQuestion[], sectors: homeWheelSectors };
+  // Compute eligible questions & wheel sectors for any round
+  const computeRoundContext = (round: RoletaActiveRound) => {
     const excluded = getRecentlyUsedQuestionIds(
       history,
-      activeRound.usedQuestionIds,
+      round.usedQuestionIds,
       roletaSettings.repetitionPolicy,
-      activeRound.eventId,
-      activeRound.eventDate || todayIso
+      round.eventId,
+      round.eventDate || todayIso
     );
-    const balancedDiff = activeRound.battle?.enabled
-      ? getBattleBalancedDifficulty(activeRound.battle)
+    const balancedDiff = round.battle?.enabled
+      ? getBattleBalancedDifficulty(round.battle)
       : undefined;
+    const scope =
+      round.mainMode === 'leitura365'
+        ? resolveReading365Scope(
+            round.readingConfig || readingConfig,
+            appSettings.readingStartDate || '2027-01-01'
+          )
+        : undefined;
     const eligible = getEligibleQuestions({
       questions,
-      mainMode: activeRound.mainMode,
-      selectedCategoryIds: activeRound.selectedCategoryIds,
-      difficultyFilter: balancedDiff || activeRound.difficultyFilter,
+      mainMode: round.mainMode,
+      selectedCategoryIds: round.selectedCategoryIds,
+      difficultyFilter: balancedDiff || round.difficultyFilter,
       excludedIds: excluded,
-      allowRepetitionOverride: activeRound.allowRepetitionOverride,
-      readingScope: activeRound.mainMode === 'leitura365' ? activeReadingScope : undefined,
-      readingConfig: activeRound.mainMode === 'leitura365' ? activeRound.readingConfig : undefined,
+      allowRepetitionOverride: round.allowRepetitionOverride,
+      readingScope: scope,
+      readingConfig: round.mainMode === 'leitura365' ? round.readingConfig : undefined,
     });
     const fallbackEligible =
       eligible.length > 0
         ? eligible
         : getEligibleQuestions({
             questions,
-            mainMode: activeRound.mainMode,
-            selectedCategoryIds: activeRound.selectedCategoryIds,
+            mainMode: round.mainMode,
+            selectedCategoryIds: round.selectedCategoryIds,
             difficultyFilter: 'all',
             excludedIds: new Set<string>(),
             allowRepetitionOverride: true,
-            readingScope: activeRound.mainMode === 'leitura365' ? activeReadingScope : undefined,
-            readingConfig:
-              activeRound.mainMode === 'leitura365' ? activeRound.readingConfig : undefined,
+            readingScope: scope,
+            readingConfig: round.mainMode === 'leitura365' ? round.readingConfig : undefined,
           });
-    const sectors = buildWheelSectors({
-      drawMode: roletaSettings.wheelDrawMode,
-      categories,
-      selectedCategoryIds: activeRound.selectedCategoryIds,
-      eligibleQuestions: fallbackEligible,
-      maxSectors: roletaSettings.wheelSectorCount,
-      mainMode: activeRound.mainMode,
-    });
+    const sectors = round.menVsWomen?.enabled
+      ? buildTeamWheelSectors(fallbackEligible.length)
+      : buildWheelSectors({
+          drawMode: roletaSettings.wheelDrawMode,
+          categories,
+          selectedCategoryIds: round.selectedCategoryIds,
+          eligibleQuestions: fallbackEligible,
+          maxSectors: roletaSettings.wheelSectorCount,
+          mainMode: round.mainMode,
+        });
     return { eligible: fallbackEligible, sectors };
+  };
+
+  // Active round eligible questions & sectors
+  const liveContext = useMemo(() => {
+    if (!activeRound) return { eligible: [] as RoletaQuestion[], sectors: homeWheelSectors };
+    return computeRoundContext(activeRound);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     activeRound,
     history,
@@ -349,7 +499,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
   ]);
 
   const buildParticipantsFromSelection = (overrideIds?: string[]): RoletaParticipant[] => {
-    const ids = overrideIds && overrideIds.length > 0 ? overrideIds : selectedCoupleIds;
+    const ids = overrideIds && overrideIds.length > 0 ? overrideIds : effectiveParticipantIds;
     const chosen = ids
       .map((id) => activeCouples.find((c) => c.id === id))
       .filter((c): c is GroupCouple => Boolean(c));
@@ -370,6 +520,67 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     }));
   };
 
+  const buildIndividualParticipants = (): RoletaParticipant[] => {
+    const chosen = effectiveParticipantIds
+      .map((id) => activeCouples.find((c) => c.id === id))
+      .filter((c): c is GroupCouple => Boolean(c));
+    const individuals: RoletaParticipant[] = [];
+    for (const c of chosen) {
+      let s1 = (c.spouse1?.name || '').trim();
+      let s2 = (c.spouse2?.name || '').trim();
+      if ((!s1 || !s2) && c.names) {
+        const parts = c.names
+          .split(/\s+(?:&|e|\/)\s+/i)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (!s1 && parts[0]) s1 = parts[0];
+        if (!s2 && parts[1]) s2 = parts[1];
+      }
+      if (s1) {
+        individuals.push({
+          id: `${c.id}-1`,
+          coupleId: c.id,
+          name: s1,
+          spouse1Name: s1,
+        });
+      }
+      if (s2) {
+        individuals.push({
+          id: `${c.id}-2`,
+          coupleId: c.id,
+          name: s2,
+          spouse1Name: s2,
+        });
+      }
+    }
+    if (individuals.length === 0) {
+      return buildParticipantsFromSelection();
+    }
+    return individuals;
+  };
+
+  const pickSectorForRound = (
+    round: RoletaActiveRound,
+    sectors: ReturnType<typeof buildWheelSectors>
+  ) => {
+    if (
+      round.menVsWomen?.enabled &&
+      round.menVsWomen.alternateTeamsPerRound &&
+      round.menVsWomen.activeTeam
+    ) {
+      const targetTeam = round.menVsWomen.activeTeam;
+      const matchingIndices = sectors
+        .map((s, idx) => ({ s, idx }))
+        .filter((item) => item.s.teamId === targetTeam);
+      if (matchingIndices.length > 0) {
+        const picked =
+          matchingIndices[Math.floor(Math.random() * matchingIndices.length) % matchingIndices.length];
+        return { sector: picked.s, index: picked.idx };
+      }
+    }
+    return drawWheelSector(sectors, roletaSettings.usePriorityWeighting);
+  };
+
   const launchRound = (options?: {
     title?: string;
     mainMode?: RoletaMainMode;
@@ -377,10 +588,16 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     categoryIds?: string[];
     questionCount?: number;
     timerSec?: number;
+    timerEnabled?: boolean;
+    scoringEnabled?: boolean;
+    playScope?: RoletaPlayScope;
+    coupleAnswerMode?: 'conjunto' | 'individual';
     difficultyFilter?: 'all' | 'facil' | 'intermediaria' | 'dificil';
     readingCfg?: Reading365FilterConfig;
     participants?: RoletaParticipant[];
     battle?: ReturnType<typeof createBattleState>;
+    menVsWomen?: MenVsWomenState;
+    specialResources?: RoundSpecialResourceState;
     cooperative?: {
       enabled: boolean;
       targetPoints: number;
@@ -389,14 +606,18 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
       awardIndividualOnWin: boolean;
       goalAchieved: boolean;
     };
+    autoSpinImmediately?: boolean;
   }) => {
     const mode = options?.mainMode ?? selectedMainMode;
-    const modality = options?.modalityId ?? selectedModalityId;
+    const effectivePlayScope = options?.playScope ?? roletaSettings.playScope;
+    const modality =
+      options?.modalityId ??
+      (effectivePlayScope === 'individual' ? 'resposta_individual' : 'roleta_tradicional');
     const cats =
       options?.categoryIds && options.categoryIds.length > 0
         ? options.categoryIds
-        : selectedCategoryIds.length > 0
-        ? selectedCategoryIds
+        : effectiveCategoryIds.length > 0
+        ? effectiveCategoryIds
         : categories.filter((c) => c.active).map((c) => c.id);
     const chosenEvent = meetingEvents.find((e) => e.id === selectedEventId);
     const participants = options?.participants ?? buildParticipantsFromSelection();
@@ -407,12 +628,28 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
           .label
       : undefined;
 
+    const mergedSettings: RoletaSettings = {
+      ...roletaSettings,
+      playScope: effectivePlayScope,
+      timerEnabled: options?.timerEnabled ?? roletaSettings.timerEnabled,
+      scoringEnabled: options?.scoringEnabled ?? roletaSettings.scoringEnabled,
+    };
+
+    const specialResources =
+      options?.specialResources ??
+      createInitialSpecialResourceState(
+        roletaSettings.specialResourcesEnabled !== false,
+        roletaSettings.specialResourcesMode || 'aleatorio'
+      );
+
     const modSpec = ROLETA_MODALITY_BY_ID[modality];
     const round = createRoletaRound({
       title:
         options?.title ||
         (mode === 'leitura365'
           ? `Leitura 365 · ${scopeLabel || 'Revisão'}`
+          : chosenEvent?.title
+          ? `Roleta da Verdade · ${chosenEvent.title}`
           : modSpec?.name || 'Roleta da Verdade'),
       eventId: chosenEvent?.id,
       eventTitle: chosenEvent?.title,
@@ -422,17 +659,36 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
       readingConfig: effectiveReadingCfg,
       readingScopeLabel: scopeLabel,
       selectedCategoryIds: cats,
-      difficultyFilter: options?.difficultyFilter ?? 'all',
-      totalPlannedQuestions: options?.questionCount ?? questionCount,
-      timerSec: options?.timerSec ?? modSpec?.defaultTimerSec ?? roletaSettings.defaultTimerSec,
+      difficultyFilter: options?.difficultyFilter ?? roletaSettings.defaultDifficulty ?? 'all',
+      totalPlannedQuestions: options?.questionCount ?? roletaSettings.defaultQuestionCount,
+      timerSec: options?.timerSec ?? roletaSettings.defaultTimerSec ?? modSpec?.defaultTimerSec ?? 45,
       participants,
-      settings: roletaSettings,
+      settings: mergedSettings,
       battle: options?.battle,
       cooperative: options?.cooperative,
+      menVsWomen: options?.menVsWomen,
+      specialResources,
+      coupleAnswerMode: options?.coupleAnswerMode,
     });
 
-    persistActiveRound(round);
+    setSpecialOverlay('none');
+    setActiveTab('roleta');
     setInLiveStage(true);
+
+    if (options?.autoSpinImmediately) {
+      const ctx = computeRoundContext(round);
+      const drawn = pickSectorForRound(round, ctx.sectors);
+      if (drawn) {
+        persistActiveRound({ ...round, status: 'spinning' });
+        setPendingSectorIndex(drawn.index);
+        setTargetSectorIndex(drawn.index);
+        setSpinNonce((n) => n + 1);
+        setIsSpinning(true);
+        return;
+      }
+    }
+
+    persistActiveRound(round);
     setIsSpinning(false);
     setTargetSectorIndex(null);
     setPendingSectorIndex(null);
@@ -440,9 +696,11 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
 
   const handleSpin = () => {
     if (!activeRound || isSpinning || liveContext.sectors.length === 0) return;
-    const drawn = drawWheelSector(liveContext.sectors, roletaSettings.usePriorityWeighting);
+    const drawn = pickSectorForRound(activeRound, liveContext.sectors);
     if (!drawn) {
-      onNotify('Nenhuma categoria com perguntas disponíveis. Ajuste os filtros ou reinicie as repetições.');
+      onNotify(
+        'Nenhuma categoria com perguntas disponíveis. Ajuste os filtros em Configurações ou libere repetição.'
+      );
       return;
     }
     setPendingSectorIndex(drawn.index);
@@ -459,10 +717,6 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     const sector = liveContext.sectors[sectorIdx] ?? liveContext.sectors[0];
     if (!sector) return;
 
-    const currentParticipant =
-      activeRound.participants[
-        activeRound.currentParticipantIndex % Math.max(1, activeRound.participants.length)
-      ];
     const effectiveModality = sector.modalityId || activeRound.modalityId;
     const balancedDiff = activeRound.battle?.enabled
       ? getBattleBalancedDifficulty(activeRound.battle)
@@ -480,29 +734,52 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
 
     if (!drawn) {
       persistActiveRound({ ...activeRound, status: 'idle' });
-      onNotify('Sem perguntas disponíveis para este setor. Ative "Permitir repetição" se desejar.');
+      onNotify('Sem perguntas disponíveis para este setor. Ative a repetição se desejar.');
       return;
     }
 
-    const spouseName =
-      drawn.effectiveModalityId === 'resposta_individual' && currentParticipant
-        ? drawRandomSpouseName(currentParticipant)
-        : undefined;
+    let roundForTurn = activeRound;
+    // Random balanced special resource trigger when enabled in aleatorio mode
+    if (
+      roundForTurn.specialResources?.enabled &&
+      roundForTurn.specialResources.mode === 'aleatorio' &&
+      !roundForTurn.specialResources.activeResourceId &&
+      Math.random() < 0.35
+    ) {
+      const ownerId = roundForTurn.menVsWomen?.enabled
+        ? sector.teamId || roundForTurn.menVsWomen.activeTeam || 'homens'
+        : roundForTurn.participants[roundForTurn.currentParticipantIndex]?.id || 'grupo';
+      const allOwnerIds = roundForTurn.menVsWomen?.enabled
+        ? ['homens', 'mulheres']
+        : roundForTurn.participants.map((p) => p.id);
+      const { resourceId } = drawFairSpecialResource(
+        roundForTurn.specialResources,
+        ownerId,
+        allOwnerIds
+      );
+      if (resourceId) {
+        roundForTurn = {
+          ...roundForTurn,
+          secondChanceRemaining:
+            resourceId === 'segunda_chance' ? true : roundForTurn.secondChanceRemaining,
+          specialResources: {
+            ...roundForTurn.specialResources,
+            activeResourceId: resourceId,
+            resolvedCoringaResourceId: null,
+          },
+        };
+      }
+    }
 
-    persistActiveRound({
-      ...activeRound,
-      status: 'question_ready',
-      currentSectorId: sector.id,
-      currentSectorLabel: sector.label,
-      currentModalityId: drawn.effectiveModalityId,
-      currentQuestionId: drawn.question.id,
-      currentSpouseName: spouseName,
-      currentHintsRevealed: 0,
-      currentEliminatedOptions: [],
-      currentPassedToParticipantId: undefined,
-      currentTimerRemaining: activeRound.timerSec,
-      timerRunning: false,
+    const updatedRound = applyDrawnQuestionToRound({
+      round: roundForTurn,
+      question: drawn.question,
+      sector,
+      effectiveModalityId: drawn.effectiveModalityId,
+      drawnTeamId: sector.teamId,
     });
+
+    persistActiveRound(updatedRound);
   };
 
   const currentQuestion = useMemo(() => {
@@ -510,35 +787,63 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     return questions.find((q) => q.id === activeRound.currentQuestionId) ?? null;
   }, [activeRound?.currentQuestionId, questions]);
 
-  const handleJudgeTurn = (outcome: RoletaTurnOutcome, adversaryTargetId?: string) => {
+  const handleJudgeTurn = (outcome: RoletaTurnOutcome, options?: JudgeTurnOptions | string) => {
     if (!activeRound || !currentQuestion) return;
+    const opts: JudgeTurnOptions =
+      typeof options === 'string' ? { adversaryTargetId: options } : options || {};
     const updated = resolveRoletaTurn({
       round: activeRound,
       question: currentQuestion,
       outcome,
       scoring: roletaSettings.scoring,
-      adversaryTargetId,
+      adversaryTargetId: opts.adversaryTargetId,
+      selectedAnswerText: opts.selectedAnswerText,
+      isRebound: opts.isRebound,
+      reboundTeamId: opts.reboundTeamId,
     });
     persistActiveRound(updated);
     syncRoundToUnifiedRanking(updated);
   };
 
   const finalizeRoundAndArchive = (roundToFinish: RoletaActiveRound) => {
+    const finishedAt = roundToFinish.finishedAt || new Date().toISOString();
+    const startRef = roundToFinish.startedAt || roundToFinish.createdAt;
+    const computedDuration =
+      roundToFinish.durationSeconds && roundToFinish.durationSeconds > 0
+        ? roundToFinish.durationSeconds
+        : startRef
+        ? Math.max(
+            1,
+            Math.round((new Date(finishedAt).getTime() - new Date(startRef).getTime()) / 1000)
+          )
+        : undefined;
+
     const finished: RoletaActiveRound = {
       ...roundToFinish,
       status: 'finished',
-      finishedAt: roundToFinish.finishedAt || new Date().toISOString(),
+      finishedAt,
+      durationSeconds: computedDuration,
       updatedAt: new Date().toISOString(),
-      rankingSyncedAt: roundToFinish.syncToRanking ? new Date().toISOString() : undefined,
+      rankingSyncedAt:
+        roundToFinish.syncToRanking && roundToFinish.scoringEnabled !== false
+          ? new Date().toISOString()
+          : undefined,
       timerRunning: false,
     };
     syncRoundToUnifiedRanking(finished);
-    persistActiveRound(finished);
     const existsInHistory = history.some((h) => h.id === finished.id);
     const nextHistory = existsInHistory
       ? history.map((h) => (h.id === finished.id ? finished : h))
       : [finished, ...history];
     persistHistory(nextHistory);
+
+    if (finished.closureModel === 'silencioso') {
+      persistActiveRound(null);
+      setInLiveStage(false);
+      onNotify('Atividade encerrada e salva no histórico anual da Roleta da Verdade.');
+    } else {
+      persistActiveRound(finished);
+    }
   };
 
   const handleNextTurn = () => {
@@ -547,8 +852,174 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     if (advanced.status === 'finished') {
       finalizeRoundAndArchive(advanced);
     } else {
+      setTargetSectorIndex(null);
+      setPendingSectorIndex(null);
       persistActiveRound(advanced);
     }
+  };
+
+  const handleRestartRound = () => {
+    if (!activeRound) return;
+    const mvwFresh = activeRound.menVsWomen?.enabled
+      ? createMenVsWomenState({
+          homens: activeRound.menVsWomen.homens,
+          mulheres: activeRound.menVsWomen.mulheres,
+          representativeMode: activeRound.menVsWomen.representativeMode,
+          alternateTeamsPerRound: activeRound.menVsWomen.alternateTeamsPerRound,
+          allowOpponentRebound: activeRound.menVsWomen.allowOpponentRebound,
+        })
+      : undefined;
+    launchRound({
+      title: activeRound.title,
+      mainMode: activeRound.mainMode,
+      modalityId: activeRound.modalityId,
+      categoryIds: activeRound.selectedCategoryIds,
+      questionCount: activeRound.totalPlannedQuestions,
+      timerSec: activeRound.timerSec,
+      timerEnabled: activeRound.timerEnabled,
+      scoringEnabled: activeRound.scoringEnabled,
+      playScope: activeRound.playScope,
+      coupleAnswerMode: activeRound.coupleAnswerMode,
+      difficultyFilter: activeRound.difficultyFilter,
+      readingCfg: activeRound.readingConfig,
+      participants: activeRound.participants,
+      menVsWomen: mvwFresh,
+      specialResources: activeRound.specialResources
+        ? createInitialSpecialResourceState(
+            activeRound.specialResources.enabled,
+            activeRound.specialResources.mode
+          )
+        : undefined,
+      autoSpinImmediately: false,
+    });
+    onNotify('Rodada reiniciada com placar zerado.');
+  };
+
+  const handleSelectRepresentative = (memberId: string) => {
+    if (!activeRound?.menVsWomen?.enabled) return;
+    const mvw = activeRound.menVsWomen;
+    const team = mvw.activeTeam || 'homens';
+    const roster = team === 'homens' ? mvw.homens : mvw.mulheres;
+    const picked = roster.find((m) => m.id === memberId);
+    if (!picked) return;
+    persistActiveRound({
+      ...activeRound,
+      menVsWomen: {
+        ...mvw,
+        activeRepresentativeId: picked.id,
+        activeRepresentativeName: picked.name,
+      },
+    });
+  };
+
+  const handleDrawRepresentative = () => {
+    if (!activeRound?.menVsWomen?.enabled) return;
+    const mvw = activeRound.menVsWomen;
+    const team = mvw.activeTeam || 'homens';
+    const picked = pickNextTeamRepresentative(mvw, team);
+    if (!picked.member) return;
+    persistActiveRound({
+      ...activeRound,
+      menVsWomen: {
+        ...mvw,
+        activeRepresentativeId: picked.member.id,
+        activeRepresentativeName: picked.member.name,
+        usedRepresentativeIds: {
+          ...mvw.usedRepresentativeIds,
+          [team]: picked.nextUsedIds,
+        },
+      },
+    });
+    onNotify(`Representante sorteado(a): ${picked.member.name}`);
+  };
+
+  const handleDrawSpecialResource = () => {
+    if (!activeRound) return;
+    const base =
+      activeRound.specialResources ??
+      createInitialSpecialResourceState(true, roletaSettings.specialResourcesMode || 'manual');
+    const ownerId = activeRound.menVsWomen?.enabled
+      ? activeRound.menVsWomen.activeTeam || 'homens'
+      : activeRound.participants[activeRound.currentParticipantIndex]?.id || 'grupo';
+    const allOwnerIds = activeRound.menVsWomen?.enabled
+      ? ['homens', 'mulheres']
+      : activeRound.participants.map((p) => p.id);
+    const { resourceId: drawnId, blockedByFairness } = drawFairSpecialResource(
+      base,
+      ownerId,
+      allOwnerIds
+    );
+    if (!drawnId) {
+      if (blockedByFairness) {
+        onNotify('Recurso especial pausado nesta rodada para manter o equilíbrio justo entre as equipes.');
+      }
+      return;
+    }
+    const spec = SPECIAL_RESOURCE_BY_ID[drawnId];
+    const nextTimer =
+      drawnId === 'pergunta_relampago'
+        ? Math.min(activeRound.currentTimerRemaining || activeRound.timerSec, 15)
+        : activeRound.currentTimerRemaining;
+    persistActiveRound({
+      ...activeRound,
+      currentTimerRemaining: nextTimer,
+      secondChanceRemaining:
+        drawnId === 'segunda_chance' ? true : activeRound.secondChanceRemaining,
+      specialResources: {
+        ...base,
+        enabled: true,
+        activeResourceId: drawnId,
+        resolvedCoringaResourceId: null,
+      },
+    });
+    if (spec) {
+      onNotify(`Recurso Especial sorteado: ${spec.title}`);
+    }
+  };
+
+  const handleActivateSpecialResource = (resourceId: SpecialResourceId | null) => {
+    if (!activeRound) return;
+    const base =
+      activeRound.specialResources ??
+      createInitialSpecialResourceState(true, roletaSettings.specialResourcesMode || 'manual');
+    const nextTimer =
+      resourceId === 'pergunta_relampago'
+        ? Math.min(activeRound.currentTimerRemaining || activeRound.timerSec, 15)
+        : activeRound.currentTimerRemaining;
+    persistActiveRound({
+      ...activeRound,
+      currentTimerRemaining: nextTimer,
+      secondChanceRemaining: resourceId === 'segunda_chance',
+      specialResources: {
+        ...base,
+        enabled: true,
+        activeResourceId: resourceId,
+        resolvedCoringaResourceId: null,
+      },
+    });
+    if (resourceId) {
+      const spec = SPECIAL_RESOURCE_BY_ID[resourceId];
+      if (spec) onNotify(`Recurso Especial ativado: ${spec.title}`);
+    }
+  };
+
+  const handleChooseCoringaResource = (resourceId: SpecialResourceId) => {
+    if (!activeRound?.specialResources) return;
+    const nextTimer =
+      resourceId === 'pergunta_relampago'
+        ? Math.min(activeRound.currentTimerRemaining || activeRound.timerSec, 15)
+        : activeRound.currentTimerRemaining;
+    persistActiveRound({
+      ...activeRound,
+      currentTimerRemaining: nextTimer,
+      secondChanceRemaining: resourceId === 'segunda_chance',
+      specialResources: {
+        ...activeRound.specialResources,
+        resolvedCoringaResourceId: resourceId,
+      },
+    });
+    const spec = SPECIAL_RESOURCE_BY_ID[resourceId];
+    if (spec) onNotify(`Recurso Coringa definido como: ${spec.title}`);
   };
 
   const handleEndRoundEarly = () => {
@@ -561,62 +1032,70 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     finalizeRoundAndArchive(activeRound);
   };
 
-  const handleCorrectHistoryScore = (params: {
-    roundId: string;
-    eventId?: string;
-    turnId: string;
-    coupleId: string;
-    coupleName: string;
-    idempotencyKey?: string;
-    previousPoints: number;
-    newPoints: number;
-    reason: string;
-  }) => {
-    const actor =
-      leadership.leaders.find((l) => l.role === 'guia' && l.isCurrent)?.name || 'Administrador';
-    const delta = params.newPoints - params.previousPoints;
-    const updatedHistory = history.map((r) => {
-      if (r.id !== params.roundId) return r;
-      const nextTurns = r.turns.map((t) =>
-        t.turnId === params.turnId ? { ...t, pointsAwarded: params.newPoints } : t
-      );
-      const answeringPart = r.participants.find(
-        (p) => p.coupleId === params.coupleId || p.id === params.coupleId
-      );
-      const nextScores = { ...r.scores };
-      if (answeringPart) {
-        nextScores[answeringPart.id] = Math.max(0, (nextScores[answeringPart.id] ?? 0) + delta);
-      }
-      return { ...r, turns: nextTurns, scores: nextScores, updatedAt: new Date().toISOString() };
+  const handleSelectParticipant = (participantId: string) => {
+    if (!activeRound) return;
+    const idx = activeRound.participants.findIndex((p) => p.id === participantId);
+    if (idx < 0) return;
+    persistActiveRound({
+      ...activeRound,
+      currentParticipantIndex: idx,
+      currentPassedToParticipantId: undefined,
     });
-    persistHistory(updatedHistory);
+  };
 
-    const auditEntry: RoletaScoreAuditEntry = {
-      id: createDeterministicId('audit'),
-      timestamp: new Date().toISOString(),
-      roundId: params.roundId,
-      eventId: params.eventId,
-      coupleId: params.coupleId,
-      coupleName: params.coupleName,
-      previousPoints: params.previousPoints,
-      newPoints: params.newPoints,
-      reason: params.reason,
-      actor,
-    };
-    const nextAudit = [auditEntry, ...auditLog];
+  // Unified Correction Application Handler (Live OR Historical Round, zero duplication)
+  const handleApplyCorrection = (result: CorrectionResult) => {
+    const updatedRound = result.round;
+    const nextAudit = [result.auditEntry, ...auditLog];
     setAuditLog(nextAudit);
     saveRoletaAuditLog(nextAudit);
 
-    if (params.eventId && params.idempotencyKey) {
-      onCorrectRoletaLedger(
-        params.eventId,
-        params.idempotencyKey,
-        params.newPoints,
-        params.reason,
-        actor
-      );
+    const isReopenedLive =
+      Boolean(updatedRound.reopenedAt) &&
+      updatedRound.status !== 'finished' &&
+      updatedRound.status !== 'annulled';
+
+    if (activeRound?.id === updatedRound.id) {
+      if (updatedRound.status === 'annulled') {
+        persistActiveRound(null);
+        setInLiveStage(false);
+      } else {
+        persistActiveRound(updatedRound);
+      }
+    } else if (isReopenedLive) {
+      persistActiveRound(updatedRound);
+      setInLiveStage(true);
+      setActiveTab('roleta');
     }
-    onNotify('Pontuação corrigida e registrada na auditoria.');
+
+    const existsInHistory = history.some((h) => h.id === updatedRound.id);
+    if (
+      existsInHistory ||
+      updatedRound.status === 'finished' ||
+      updatedRound.status === 'annulled'
+    ) {
+      const nextHistory = existsInHistory
+        ? history.map((h) => (h.id === updatedRound.id ? updatedRound : h))
+        : [updatedRound, ...history];
+      persistHistory(nextHistory);
+    }
+
+    if (
+      updatedRound.syncToRanking &&
+      updatedRound.scoringEnabled !== false &&
+      updatedRound.status !== 'annulled'
+    ) {
+      syncRoundToUnifiedRanking(updatedRound);
+    }
+
+    // Keep modal synced with updated round so multiple edits are seamless, or close if annulled/reopened
+    if (updatedRound.status === 'annulled' || isReopenedLive) {
+      setCorrectionTarget(null);
+    } else {
+      setCorrectionTarget((prev) => (prev ? { ...prev, round: updatedRound } : null));
+    }
+
+    onNotify('Correção aplicada e registrada na auditoria com sucesso.');
   };
 
   const handleResetRepetitionHistory = () => {
@@ -625,175 +1104,56 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     onNotify('Histórico de repetições zerado — todas as perguntas estão liberadas novamente.');
   };
 
-  const lastRound = history[0] || null;
-  const totalQuestionsPlayed = useMemo(
-    () => history.reduce((acc, r) => acc + r.turns.length, 0),
-    [history]
+  const openCorrectionForRound = (round: RoletaActiveRound, tab: CorrectionModalTab = 'turns') => {
+    setCorrectionTarget({ round, tab });
+  };
+
+  const chosenMeeting = useMemo(
+    () => meetingEvents.find((e) => e.id === selectedEventId) ?? nextMeeting ?? null,
+    [meetingEvents, selectedEventId, nextMeeting]
   );
-  const overallAccuracy = useMemo(() => {
-    let hits = 0;
-    let total = 0;
-    history.forEach((r) =>
-      r.turns.forEach((t) => {
-        total += 1;
-        if (t.outcome === 'correct' || t.outcome === 'passed_correct') hits += 1;
-      })
-    );
-    return total > 0 ? Math.round((hits / total) * 100) : 0;
-  }, [history]);
 
-  // If currently inside Live Stage or Finished Celebration
-  if (inLiveStage && activeRound) {
-    if (activeRound.status === 'finished') {
-      return (
-        <RoletaCelebrationView
-          round={activeRound}
-          categories={categories}
-          groupName={appSettings.groupName}
-          onStartNewRound={() => {
-            persistActiveRound(null);
-            setInLiveStage(false);
-            setActiveTab('inicio');
-          }}
-          onOpenRanking={() => {
-            setInLiveStage(false);
-            onOpenRanking();
-          }}
-          onBackToHub={() => {
-            persistActiveRound(null);
-            setInLiveStage(false);
-          }}
-          onNotify={onNotify}
-        />
-      );
+  // Allow legacy tab switches internally if triggered
+  const handleSelectNavTab = (tab: RoletaSectionTab) => {
+    setSpecialOverlay('none');
+    if (tab === 'roleta' || tab === 'inicio' || tab === 'conhecimento') {
+      setActiveTab('roleta');
+    } else if (tab === 'configuracoes') {
+      setActiveTab('configuracoes');
+    } else if (tab === 'banco') {
+      setActiveTab('banco');
+      setBankSubTab('perguntas');
+    } else if (tab === 'ia') {
+      setActiveTab('banco');
+      setBankSubTab('ia');
+    } else if (tab === 'relatorios' || tab === 'historico') {
+      setActiveTab('relatorios');
+    } else if (tab === 'regras') {
+      setActiveTab('regras');
+    } else if (tab === 'leitura365' || tab === 'batalha' || tab === 'desafios') {
+      setActiveTab('roleta');
+      setSpecialOverlay(tab);
     }
-
-    return (
-      <RoletaLiveStage
-        round={activeRound}
-        sectors={liveContext.sectors}
-        categories={categories}
-        currentQuestion={currentQuestion}
-          settings={roletaSettings}
-          isSpinning={isSpinning}
-          spinNonce={spinNonce}
-          targetSectorIndex={targetSectorIndex}
-          eligibleCount={liveContext.eligible.length}
-          onSpin={handleSpin}
-          onSpinComplete={handleSpinComplete}
-          onRevealQuestion={() =>
-            persistActiveRound({
-              ...activeRound,
-              status: 'question_revealed',
-              timerRunning: true,
-            })
-          }
-          onRevealAnswer={() =>
-            persistActiveRound({
-              ...activeRound,
-              status: 'answer_revealed',
-              timerRunning: false,
-            })
-          }
-          onJudgeTurn={handleJudgeTurn}
-          onNextTurn={handleNextTurn}
-          onTogglePause={() =>
-            persistActiveRound({
-              ...activeRound,
-              status: activeRound.status === 'paused' ? 'question_revealed' : 'paused',
-              timerRunning: activeRound.status === 'paused',
-            })
-          }
-          onEndRound={handleEndRoundEarly}
-          onUseHint={() =>
-            persistActiveRound({
-              ...activeRound,
-              currentHintsRevealed: activeRound.currentHintsRevealed + 1,
-            })
-          }
-          onEliminateOption={(eliminated) =>
-            persistActiveRound({
-              ...activeRound,
-              currentEliminatedOptions: [...activeRound.currentEliminatedOptions, eliminated],
-            })
-          }
-          onPassTurn={(targetParticipantId) =>
-            persistActiveRound({
-              ...activeRound,
-              currentPassedToParticipantId: targetParticipantId,
-              currentTimerRemaining: Math.max(15, Math.round(activeRound.timerSec * 0.6)),
-            })
-          }
-          onUpdateRoundFlags={(patch) => persistActiveRound({ ...activeRound, ...patch })}
-          onAddGuestParticipant={(guestName) => {
-            const clean = guestName.trim();
-            if (!clean) return;
-            const guest: RoletaParticipant = {
-              id: createDeterministicId('guest'),
-              name: clean,
-              isGuest: true,
-            };
-            persistActiveRound({
-              ...activeRound,
-              participants: [...activeRound.participants, guest],
-              scores: { ...activeRound.scores, [guest.id]: 0 },
-              streaks: { ...activeRound.streaks, [guest.id]: 0 },
-            });
-            onNotify(`Visitante "${clean}" adicionado à rodada!`);
-          }}
-          onTimerTick={(nextSec) =>
-            setActiveRound((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    currentTimerRemaining: nextSec,
-                    timerRunning: nextSec > 0 ? prev.timerRunning : false,
-                  }
-                : null
-            )
-          }
-        onOpenBibleTarget={onOpenBibleTarget}
-        onBackToHub={() => setInLiveStage(false)}
-      />
-    );
-  }
+  };
 
   return (
-    <div className="space-y-5 pb-8" data-testid="roleta-hub-view">
-      {/* Compact Module Strip & Full 9-Section Navigation */}
-      <div className="rounded-2xl border border-[#4a3a14] bg-gradient-to-br from-[#17130c] via-[#110e09] to-[#0a0907] p-3.5 sm:p-4">
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#d9b24c]">
-            <Disc3 className="h-4 w-4 shrink-0" />
-            <span>{appSettings.groupName} · Entretenimento &amp; Palavra</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {nextMeeting && (
-              <div className="flex items-center gap-1.5 rounded-xl border border-[#3a3020] bg-[#19150d] px-3 py-1.5 text-[#f5dc8e]">
-                <Calendar className="h-3.5 w-3.5 text-[#d9b24c]" />
-                <span>
-                  Próxima reunião: <strong>{formatBrDate(nextMeeting.date)}</strong>
-                </span>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={onOpenRanking}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#4a3a14] bg-[#1e180d] px-3 py-1.5 font-semibold text-[#f5dc8e] hover:border-[#d9b24c]"
-            >
-              <Trophy className="h-3.5 w-3.5 text-[#d9b24c]" />
-              <span>Ranking GP</span>
-            </button>
+    <div className="space-y-4 pb-8" data-testid="roleta-hub-view">
+      {/* Slim Top Navigation Bar (5 Focused Sections — never overshadows the wheel) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#3d3118] bg-[#14110b] px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <Disc3 className="h-5 w-5 shrink-0 text-[#d9b24c]" />
+          <div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#d9b24c]">
+              {appSettings.groupName}
+            </div>
+            <h1 className="font-serif-display text-base sm:text-lg font-bold leading-tight text-[#f7f2e7]">
+              Roleta da Verdade
+            </h1>
           </div>
         </div>
 
-        {/* 9 Section Tabs — Wrapped cleanly so all tabs remain visible without clipping */}
-        <nav
-          className="mt-3 flex flex-wrap gap-1.5"
-          aria-label="Seções da Roleta da Verdade"
-        >
-          {NAV_TABS.map((tab) => {
+        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Navegação da Roleta da Verdade">
+          {PRIMARY_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
@@ -801,11 +1161,11 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
                 key={tab.id}
                 type="button"
                 data-testid={`roleta-tab-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+                onClick={() => handleSelectNavTab(tab.id)}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
                   isActive
                     ? 'border-[#d9b24c] bg-[#d9b24c] text-[#0e0c08] shadow-md shadow-[#d9b24c]/15'
-                    : 'border-[#2c2416] bg-[#14110b] text-[#c8bda6] hover:border-[#4a3a14] hover:text-[#f7f2e7]'
+                    : 'border-[#2c2416] bg-[#0e0c08] text-[#c8bda6] hover:border-[#4a3a14] hover:text-[#f7f2e7]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
@@ -816,532 +1176,796 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
         </nav>
       </div>
 
-      {/* Crash-Recovery Resume Banner if unfinished round exists */}
-      {activeRound && activeRound.status !== 'finished' && (
-        <div
-          data-testid="roleta-resume-banner"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d9b24c] bg-[#211a0e] px-5 py-3.5"
-        >
-          <div className="text-sm text-[#f7f2e7]">
-            <strong className="text-[#f5dc8e]">Rodada em andamento salva:</strong>{' '}
-            {activeRound.title} ({activeRound.turns.length}/{activeRound.totalPlannedQuestions}{' '}
-            perguntas)
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setInLiveStage(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#d9b24c] px-4 py-2 text-xs font-bold text-[#0e0c08]"
-            >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              <span>Retomar Palco</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => persistActiveRound(null)}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#4a3a14] px-3 py-2 text-xs text-[#b9ae98] hover:text-[#f7f2e7]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Descartar</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 1: INICIAR JOGO (Clean Uncluttered Hero with Central Wheel) */}
-      {activeTab === 'inicio' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12" data-testid="roleta-home-screen">
-          {/* Left / Center Stage: Central Highlighted Wheel + Iniciar CTA */}
-          <div className="flex flex-col items-center justify-between rounded-2xl border border-[#4a3a14] bg-gradient-to-b from-[#17130b] to-[#0e0c08] p-6 lg:col-span-7">
-            <div className="w-full text-center">
-              <div className="text-xs font-semibold uppercase tracking-[0.22em] text-[#d9b24c]">
-                {selectedMainMode === 'leitura365'
-                  ? `Modo A · Leitura Bíblica 365 (${activeReadingScope.label})`
-                  : 'Modo B · Conhecimento Bíblico Geral'}
-              </div>
-              <h2 className="mt-1 font-serif-display text-2xl font-bold text-[#f7f2e7]">
-                Pronto para girar com os casais?
-              </h2>
-            </div>
-
-            <div className="my-5">
-              <RoletaWheel
-                sectors={homeWheelSectors}
-                isSpinning={false}
-                spinNonce={0}
-                targetSectorIndex={null}
-                onSpinClick={() => launchRound()}
-                silentMode={roletaSettings.silentMode}
-                size="md"
-                ctaLabel="INICIAR"
+      {/* TAB 1: ROLETA (Primary Wheel-Dominant Screen + Live Stage + Optional Special Modes) */}
+      {activeTab === 'roleta' && (
+        <>
+          {inLiveStage && activeRound ? (
+            activeRound.status === 'finished' ? (
+              <RoletaCelebrationView
+                round={activeRound}
+                categories={categories}
+                groupName={appSettings.groupName}
+                soundProfileId={currentSoundProfileId}
+                soundVolume={currentSoundVolume}
+                onStartNewRound={() => {
+                  persistActiveRound(null);
+                  setInLiveStage(false);
+                  setIsFullscreen(false);
+                }}
+                onOpenRanking={() => {
+                  setInLiveStage(false);
+                  setIsFullscreen(false);
+                  onOpenRanking();
+                }}
+                onBackToHub={() => {
+                  persistActiveRound(null);
+                  setInLiveStage(false);
+                  setIsFullscreen(false);
+                }}
+                onNotify={onNotify}
               />
-            </div>
-
-            <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center sm:justify-center">
-              <button
-                type="button"
-                data-testid="roleta-home-start-btn"
-                onClick={() => launchRound()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#d9b24c] to-[#b88928] px-7 py-3.5 text-base font-bold text-[#0e0c08] shadow-xl shadow-[#d9b24c]/20 transition hover:brightness-110"
-              >
-                <Play className="h-5 w-5 fill-current" />
-                <span>Iniciar Rodada Agora</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('batalha')}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#4a3a14] bg-[#1c170e] px-5 py-3.5 text-sm font-semibold text-[#f5dc8e] transition hover:border-[#d9b24c]"
-              >
-                <Swords className="h-4 w-4" />
-                <span>Batalha dos Casais</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Right Column: Mode, Meeting, Participants & Concise KPIs */}
-          <div className="space-y-4 lg:col-span-5">
-            {/* Quick Setup Card */}
-            <div className="space-y-4 rounded-2xl border border-[#2c2416] bg-[#14110b] p-5">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#b9ae98]">
-                  Modo Principal de Jogo
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    data-testid="roleta-mode-btn-leitura365"
-                    onClick={() => setSelectedMainMode('leitura365')}
-                    className={`rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${
-                      selectedMainMode === 'leitura365'
-                        ? 'border-[#d9b24c] bg-[#211a0e] text-[#f5dc8e]'
-                        : 'border-[#2c2416] bg-[#0e0c08] text-[#b9ae98]'
-                    }`}
-                  >
-                    <div className="font-bold">Leitura 365 Dias</div>
-                    <div className="mt-0.5 text-[11px] opacity-75">Plano anual do GP</div>
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="roleta-mode-btn-geral"
-                    onClick={() => setSelectedMainMode('conhecimento_geral')}
-                    className={`rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${
-                      selectedMainMode === 'conhecimento_geral'
-                        ? 'border-[#d9b24c] bg-[#211a0e] text-[#f5dc8e]'
-                        : 'border-[#2c2416] bg-[#0e0c08] text-[#b9ae98]'
-                    }`}
-                  >
-                    <div className="font-bold">Conhecimento Geral</div>
-                    <div className="mt-0.5 text-[11px] opacity-75">20 categorias bíblicas</div>
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#b9ae98]">
-                    Reunião do Calendário
-                  </label>
-                  <select
-                    value={selectedEventId}
-                    onChange={(e) => setSelectedEventId(e.target.value)}
-                    className="w-full rounded-xl border border-[#3a3020] bg-[#0e0c08] px-3 py-2 text-xs text-[#f7f2e7]"
-                  >
-                    {meetingEvents.slice(0, 18).map((ev) => (
-                      <option key={ev.id} value={ev.id}>
-                        {formatBrDate(ev.date)} · {ev.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#b9ae98]">
-                    Perguntas na Rodada
-                  </label>
-                  <select
-                    aria-label="Perguntas na Rodada"
-                    data-testid="roleta-question-count-select"
-                    value={questionCount}
-                    onChange={(e) => setQuestionCount(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#3a3020] bg-[#0e0c08] px-3 py-2 text-xs text-[#f7f2e7]"
-                  >
-                    {![4, 6, 8, 10, 12, 16].includes(questionCount) && (
-                      <option value={questionCount}>{questionCount} perguntas (personalizado)</option>
-                    )}
-                    <option value={4}>4 perguntas (rápida)</option>
-                    <option value={6}>6 perguntas</option>
-                    <option value={8}>8 perguntas</option>
-                    <option value={10}>10 perguntas (padrão)</option>
-                    <option value={12}>12 perguntas</option>
-                    <option value={16}>16 perguntas (noite especial)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Active Couples Quick Selector */}
-              <div>
-                <div className="mb-1.5 flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-[#b9ae98]">
-                    <Users className="h-3.5 w-3.5 text-[#d9b24c]" />
-                    Casais Participantes ({selectedCoupleIds.length}/{activeCouples.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedCoupleIds(
-                        selectedCoupleIds.length === activeCouples.length
-                          ? activeCouples.slice(0, 2).map((c) => c.id)
-                          : activeCouples.map((c) => c.id)
-                      )
-                    }
-                    className="text-[11px] font-semibold text-[#d9b24c] hover:underline"
-                  >
-                    {selectedCoupleIds.length === activeCouples.length ? 'Reduzir' : 'Todos'}
-                  </button>
-                </div>
-                <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[#261f14] bg-[#0e0c08] p-2.5">
-                  {activeCouples.map((c) => {
-                    const checked = selectedCoupleIds.includes(c.id);
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() =>
-                          setSelectedCoupleIds((prev) =>
-                            prev.includes(c.id)
-                              ? prev.length > 1
-                                ? prev.filter((id) => id !== c.id)
-                                : prev
-                              : [...prev, c.id]
-                          )
-                        }
-                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                          checked
-                            ? 'border-[#d9b24c] bg-[#211a0e] text-[#f5dc8e]'
-                            : 'border-[#2c2416] bg-[#14110b] text-[#8c806a]'
-                        }`}
-                      >
-                        {c.names}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Concise Activity Indicators */}
-            <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-xl border border-[#2c2416] bg-[#14110b] p-3.5 text-center">
-                <div className="text-xl font-bold text-[#f5dc8e]" data-testid="roleta-kpi-questions">
-                  {approvedQuestionsCount}
-                </div>
-                <div className="text-[11px] text-[#b9ae98]">Perguntas prontas</div>
-              </div>
-              <div className="rounded-xl border border-[#2c2416] bg-[#14110b] p-3.5 text-center">
-                <div className="text-xl font-bold text-[#f5dc8e]">{history.length}</div>
-                <div className="text-[11px] text-[#b9ae98]">Rodadas feitas</div>
-              </div>
-              <div className="rounded-xl border border-[#2c2416] bg-[#14110b] p-3.5 text-center">
-                <div className="text-xl font-bold text-[#f5dc8e]">
-                  {totalQuestionsPlayed > 0 ? `${overallAccuracy}%` : '—'}
-                </div>
-                <div className="text-[11px] text-[#b9ae98]">Aproveitamento</div>
-              </div>
-            </div>
-
-            {/* Last Round Summary */}
-            <div className="rounded-2xl border border-[#2c2416] bg-[#14110b] p-4">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]">
-                Última Rodada Realizada
-              </div>
-              {lastRound ? (
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-[#f7f2e7]">{lastRound.title}</div>
-                    <div className="text-xs text-[#b9ae98]">
-                      {formatBrDate(lastRound.eventDate || lastRound.createdAt)} ·{' '}
-                      {lastRound.turns.length} perguntas
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('historico')}
-                    className="rounded-lg border border-[#3a3020] bg-[#1c170e] px-3 py-1.5 text-xs font-semibold text-[#f5dc8e] hover:border-[#d9b24c]"
-                  >
-                    Ver Histórico
-                  </button>
-                </div>
-              ) : (
-                <p className="mt-1 text-xs text-[#b9ae98]">
-                  Nenhuma rodada concluída ainda. Clique em <strong>Iniciar Rodada Agora</strong>{' '}
-                  para estrear a Roleta da Verdade!
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: LEITURA BÍBLICA 365 DIAS */}
-      {activeTab === 'leitura365' && (
-        <RoletaReading365Panel
-          config={readingConfig}
-          readingStartDate={appSettings.readingStartDate || '2027-01-01'}
-          questions={questions}
-          onChangeConfig={setReadingConfig}
-          onStartReadingRound={() =>
-            launchRound({
-              mainMode: 'leitura365',
-              modalityId: 'especial_leitura_365',
-              readingCfg: readingConfig,
-            })
-          }
-          onGenerateAiForScope={(scopeLabel, allowedChapters) => {
-            setAiPrefillScope({ scopeLabel, allowedChapters });
-            setActiveTab('ia');
-          }}
-        />
-      )}
-
-      {/* TAB 3: CONHECIMENTO BÍBLICO GERAL */}
-      {activeTab === 'conhecimento' && (
-        <div className="space-y-5" data-testid="roleta-general-knowledge-panel">
-          <div className="flex flex-col gap-4 rounded-2xl border border-[#4a3a14] bg-[#14110b] p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#d9b24c]">
-                Modo B · 20 Categorias Configuráveis
-              </div>
-              <h2 className="mt-1 font-serif-display text-2xl font-bold text-[#f7f2e7]">
-                Conhecimento Bíblico Geral
-              </h2>
-              <p className="mt-1 text-sm text-[#c8bda6]">
-                Escolha as categorias que entram na roleta desta noite ({selectedCategoryIds.length}{' '}
-                selecionadas).
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedCategoryIds(categories.filter((c) => c.active).map((c) => c.id))
-                }
-                className="rounded-xl border border-[#3a3020] bg-[#1c170e] px-3.5 py-2 text-xs font-semibold text-[#f5dc8e]"
-              >
-                Selecionar Todas
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('configuracoes')}
-                className="rounded-xl border border-[#3a3020] bg-[#0e0c08] px-3.5 py-2 text-xs font-semibold text-[#c8bda6]"
-              >
-                Personalizar Categorias
-              </button>
-              <button
-                type="button"
-                data-testid="roleta-start-general-btn"
-                onClick={() =>
-                  launchRound({
-                    mainMode: 'conhecimento_geral',
-                    modalityId: 'roleta_tradicional',
-                    categoryIds: selectedCategoryIds,
+            ) : (
+              <RoletaLiveStage
+                round={activeRound}
+                sectors={liveContext.sectors}
+                categories={categories}
+                currentQuestion={currentQuestion}
+                settings={roletaSettings}
+                isSpinning={isSpinning}
+                spinNonce={spinNonce}
+                targetSectorIndex={targetSectorIndex}
+                eligibleCount={liveContext.eligible.length}
+                isAdmin={isAdmin}
+                publicRankingAuthorized={roletaSettings.publicRankingAuthorized}
+                isFullscreen={isFullscreen}
+                onToggleFullscreen={toggleFullscreen}
+                soundProfileId={currentSoundProfileId}
+                soundVolume={currentSoundVolume}
+                onChangeSoundProfile={handleChangeSoundProfile}
+                onSpin={handleSpin}
+                onSpinComplete={handleSpinComplete}
+                onRevealQuestion={() =>
+                  persistActiveRound({
+                    ...activeRound,
+                    status: 'question_revealed',
+                    timerRunning: activeRound.timerEnabled !== false,
                   })
                 }
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#d9b24c] to-[#b88928] px-5 py-2.5 text-sm font-bold text-[#0e0c08]"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                <span>Iniciar com Selecionadas</span>
-              </button>
+                onRevealAnswer={() =>
+                  persistActiveRound({
+                    ...activeRound,
+                    status: 'answer_revealed',
+                    timerRunning: false,
+                  })
+                }
+                onJudgeTurn={handleJudgeTurn}
+                onNextTurn={handleNextTurn}
+                onTogglePause={() =>
+                  persistActiveRound({
+                    ...activeRound,
+                    status: activeRound.status === 'paused' ? 'question_revealed' : 'paused',
+                    timerRunning:
+                      activeRound.status === 'paused' && activeRound.timerEnabled !== false,
+                  })
+                }
+                onEndRound={handleEndRoundEarly}
+                onUseHint={() =>
+                  persistActiveRound({
+                    ...activeRound,
+                    currentHintsRevealed: activeRound.currentHintsRevealed + 1,
+                  })
+                }
+                onEliminateOption={(eliminated) =>
+                  persistActiveRound({
+                    ...activeRound,
+                    currentEliminatedOptions: [...activeRound.currentEliminatedOptions, eliminated],
+                  })
+                }
+                onPassTurn={(targetParticipantId) =>
+                  persistActiveRound({
+                    ...activeRound,
+                    currentPassedToParticipantId: targetParticipantId,
+                    currentTimerRemaining: Math.max(15, Math.round(activeRound.timerSec * 0.6)),
+                  })
+                }
+                onUpdateRoundFlags={(patch) => persistActiveRound({ ...activeRound, ...patch })}
+                onAddGuestParticipant={(guestName) => {
+                  const clean = guestName.trim();
+                  if (!clean) return;
+                  const guest: RoletaParticipant = {
+                    id: createDeterministicId('guest'),
+                    name: clean,
+                    isGuest: true,
+                  };
+                  persistActiveRound({
+                    ...activeRound,
+                    participants: [...activeRound.participants, guest],
+                    scores: { ...activeRound.scores, [guest.id]: 0 },
+                    streaks: { ...activeRound.streaks, [guest.id]: 0 },
+                  });
+                  onNotify(`Visitante "${clean}" adicionado à rodada!`);
+                }}
+                onTimerTick={(nextSec) =>
+                  setActiveRound((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          currentTimerRemaining: nextSec,
+                          timerRunning: nextSec > 0 ? prev.timerRunning : false,
+                        }
+                      : null
+                  )
+                }
+                onOpenBibleTarget={onOpenBibleTarget}
+                onBackToHub={() => setInLiveStage(false)}
+                onOpenCorrection={(tab) => openCorrectionForRound(activeRound, tab || 'turns')}
+                onSelectParticipant={handleSelectParticipant}
+                onRestartRound={handleRestartRound}
+                onSelectRepresentative={handleSelectRepresentative}
+                onDrawRepresentative={handleDrawRepresentative}
+                onDrawSpecialResource={handleDrawSpecialResource}
+                onActivateSpecialResource={handleActivateSpecialResource}
+                onChooseCoringaResource={handleChooseCoringaResource}
+              />
+            )
+          ) : specialOverlay !== 'none' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSpecialOverlay('none')}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#4a3a14] bg-[#14110b] px-3.5 text-xs font-semibold text-[#f5dc8e] hover:border-[#d9b24c]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Voltar à Roleta Principal</span>
+                </button>
+
+                {specialOverlay === 'configurar_rodada' && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="roleta-mode-btn-leitura365"
+                      onClick={() => {
+                        setSelectedMainMode('leitura365');
+                        setSpecialOverlay('leitura365');
+                      }}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#3a3020] bg-[#14110b] px-3 text-xs font-semibold text-[#c8bda6] hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-[#d9b24c]" />
+                      <span>Leitura 365 Dias</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSpecialOverlay('desafios')}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#3a3020] bg-[#14110b] px-3 text-xs font-semibold text-[#c8bda6] hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-[#d9b24c]" />
+                      <span>Modelos e Desafios Especiais</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {specialOverlay === 'homens_vs_mulheres' && (
+                <RoletaMenVsWomenSetup
+                  couples={couples}
+                  defaultSpecialResourcesEnabled={roletaSettings.specialResourcesEnabled !== false}
+                  defaultSpecialResourcesMode={roletaSettings.specialResourcesMode || 'aleatorio'}
+                  defaultTimerSec={roletaSettings.defaultTimerSec || 30}
+                  onLaunch={(cfg) => {
+                    const mvwState = createMenVsWomenState({
+                      homens: cfg.menMembers,
+                      mulheres: cfg.womenMembers,
+                      representativeMode: cfg.representativeMode,
+                      alternateTeamsPerRound: cfg.alternateTeams,
+                      allowOpponentRebound: cfg.reboundEnabled,
+                    });
+                    const teamParticipants: RoletaParticipant[] = [
+                      { id: 'team-homens', name: 'Equipe Homens' },
+                      { id: 'team-mulheres', name: 'Equipe Mulheres' },
+                    ];
+                    launchRound({
+                      title: 'Desafio dos Casais · Homens x Mulheres',
+                      mainMode: selectedMainMode,
+                      modalityId: 'homens_vs_mulheres',
+                      questionCount: cfg.questionCount,
+                      timerSec: cfg.timerSec,
+                      participants: teamParticipants,
+                      menVsWomen: mvwState,
+                      specialResources: createInitialSpecialResourceState(
+                        cfg.specialResourcesEnabled,
+                        cfg.specialResourcesMode
+                      ),
+                      autoSpinImmediately: false,
+                    });
+                  }}
+                />
+              )}
+
+              {specialOverlay === 'configurar_rodada' && (
+                <RoletaRoundConfigurator
+                  categories={categories}
+                  settings={roletaSettings}
+                  defaultCategoryIds={effectiveCategoryIds}
+                  onLaunch={(cfg) => {
+                    setSelectedMainMode(cfg.mainMode);
+                    launchRound({
+                      title: cfg.title,
+                      mainMode: cfg.mainMode,
+                      modalityId: cfg.modalityId,
+                      categoryIds: cfg.categoryIds,
+                      questionCount: cfg.questionCount,
+                      timerSec: cfg.timerSec,
+                      timerEnabled: cfg.timerEnabled,
+                      scoringEnabled: cfg.scoringEnabled,
+                      difficultyFilter: cfg.difficultyFilter,
+                      playScope: cfg.playScope,
+                      coupleAnswerMode: cfg.coupleAnswerMode,
+                      participants:
+                        cfg.playScope === 'individual'
+                          ? buildIndividualParticipants()
+                          : buildParticipantsFromSelection(),
+                      specialResources: createInitialSpecialResourceState(
+                        cfg.specialResourcesEnabled,
+                        cfg.specialResourcesMode
+                      ),
+                      autoSpinImmediately: true,
+                    });
+                  }}
+                />
+              )}
+
+              {specialOverlay === 'leitura365' && (
+                <RoletaReading365Panel
+                  config={readingConfig}
+                  readingStartDate={appSettings.readingStartDate || '2027-01-01'}
+                  questions={questions}
+                  onChangeConfig={setReadingConfig}
+                  onStartReadingRound={() =>
+                    launchRound({
+                      mainMode: 'leitura365',
+                      modalityId: 'especial_leitura_365',
+                      readingCfg: readingConfig,
+                      autoSpinImmediately: true,
+                    })
+                  }
+                  onGenerateAiForScope={(scopeLabel, allowedChapters) => {
+                    setAiPrefillScope({ scopeLabel, allowedChapters });
+                    setSpecialOverlay('none');
+                    setActiveTab('banco');
+                    setBankSubTab('ia');
+                  }}
+                />
+              )}
+
+              {specialOverlay === 'batalha' && (
+                <RoletaBattlePanel
+                  couples={couples}
+                  onStartBattle={({
+                    participants,
+                    balancedDifficulty,
+                    questionsPerMatch,
+                    mainMode,
+                    coupleAnswerMode,
+                  }) => {
+                    const battle = createBattleState(
+                      participants,
+                      questionsPerMatch,
+                      balancedDifficulty
+                    );
+                    launchRound({
+                      title: `Desafio entre Casais (${participants.length} casais)`,
+                      mainMode,
+                      modalityId: 'batalha_casais',
+                      participants,
+                      questionCount: battle.matches.length * questionsPerMatch,
+                      battle,
+                      coupleAnswerMode,
+                      autoSpinImmediately: true,
+                    });
+                  }}
+                />
+              )}
+
+              {specialOverlay === 'desafios' && (
+                <RoletaSpecialChallengesPanel
+                  templates={templates}
+                  categories={categories}
+                  defaultCoopGoal={roletaSettings.scoring.cooperativeDefaultGoal}
+                  defaultCoopAwardIndividual={roletaSettings.scoring.cooperativeAwardIndividualOnWin}
+                  onLaunchCooperative={(goalPoints, qCount, awardIndividual) =>
+                    launchRound({
+                      title: `Rodada Cooperativa · Meta ${goalPoints} pts`,
+                      mainMode: selectedMainMode,
+                      modalityId: 'rodada_cooperativa',
+                      questionCount: qCount,
+                      cooperative: {
+                        enabled: true,
+                        targetPoints: goalPoints,
+                        currentPoints: 0,
+                        targetQuestions: qCount,
+                        awardIndividualOnWin: awardIndividual,
+                        goalAchieved: false,
+                      },
+                      autoSpinImmediately: true,
+                    })
+                  }
+                  onLaunchModality={(modalityId) => {
+                    launchRound({
+                      modalityId,
+                      mainMode:
+                        modalityId === 'especial_leitura_365' ? 'leitura365' : selectedMainMode,
+                      autoSpinImmediately: true,
+                    });
+                  }}
+                  onLaunchTemplate={(tpl) => {
+                    const mergedReading = tpl.readingConfig
+                      ? { ...readingConfig, ...tpl.readingConfig }
+                      : readingConfig;
+                    const participants = buildParticipantsFromSelection();
+                    const battle = tpl.isBattle
+                      ? createBattleState(
+                          participants.slice(0, Math.max(2, Math.min(8, participants.length))),
+                          4,
+                          true
+                        )
+                      : undefined;
+                    launchRound({
+                      title: tpl.name,
+                      mainMode: tpl.mainMode,
+                      modalityId: tpl.modalityId,
+                      categoryIds:
+                        tpl.categoryIds.length > 0 ? tpl.categoryIds : effectiveCategoryIds,
+                      questionCount: tpl.questionCount,
+                      timerSec: tpl.timerSec,
+                      difficultyFilter: tpl.difficultyFilter,
+                      readingCfg: tpl.mainMode === 'leitura365' ? mergedReading : undefined,
+                      battle,
+                      cooperative:
+                        tpl.modalityId === 'rodada_cooperativa'
+                          ? {
+                              enabled: true,
+                              targetPoints:
+                                tpl.cooperativeGoal || roletaSettings.scoring.cooperativeDefaultGoal,
+                              currentPoints: 0,
+                              targetQuestions: tpl.questionCount,
+                              awardIndividualOnWin:
+                                roletaSettings.scoring.cooperativeAwardIndividualOnWin,
+                              goalAchieved: false,
+                            }
+                          : undefined,
+                      autoSpinImmediately: true,
+                    });
+                  }}
+                  onSaveTemplates={handleSaveTemplates}
+                  onNotify={onNotify}
+                />
+              )}
             </div>
-          </div>
+          ) : (
+            /* IDLE PRIMARY SCREEN — WHEEL-DOMINANT HERO (1-Click Spin!) */
+            <div className="space-y-4" data-testid="roleta-home-screen">
+              {/* Crash-Recovery Resume Banner if unfinished round exists */}
+              {activeRound && activeRound.status !== 'finished' && activeRound.status !== 'annulled' && (
+                <div
+                  data-testid="roleta-resume-banner"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d9b24c] bg-[#211a0e] px-5 py-3.5"
+                >
+                  <div className="text-sm text-[#f7f2e7]">
+                    <strong className="text-[#f5dc8e]">Rodada em andamento salva:</strong>{' '}
+                    {activeRound.title} ({activeRound.turns.length}/{activeRound.totalPlannedQuestions}{' '}
+                    perguntas)
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="roleta-resume-btn"
+                      onClick={() => setInLiveStage(true)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#d9b24c] px-4 text-xs font-bold text-[#0e0c08]"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Retomar Rodada</span>
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => openCorrectionForRound(activeRound, 'round')}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#4a3a14] bg-[#14110b] px-3 text-xs font-semibold text-[#f5dc8e]"
+                      >
+                        Corrigir / Recuperar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => persistActiveRound(null)}
+                      className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#4a3a14] px-3 text-xs text-[#c8bda6] hover:text-[#f7f2e7]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Descartar</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {categories
-              .filter((c) => c.active)
-              .map((cat) => {
-                const countInCat = questions.filter(
-                  (q) => !q.archived && q.approvalStatus === 'approved' && q.categoryId === cat.id
-                ).length;
-                const checked = selectedCategoryIds.includes(cat.id);
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() =>
-                      setSelectedCategoryIds((prev) =>
-                        prev.includes(cat.id)
-                          ? prev.length > 1
-                            ? prev.filter((id) => id !== cat.id)
-                            : prev
-                          : [...prev, cat.id]
-                      )
-                    }
-                    className={`rounded-xl border p-4 text-left transition ${
-                      checked
-                        ? 'border-[#d9b24c] bg-[#1e180e]'
-                        : 'border-[#2c2416] bg-[#14110b] opacity-75 hover:opacity-100'
-                    }`}
+              {/* Wheel-Dominant Centerpiece Card (expands to Fullscreen when active) */}
+              <div
+                data-testid={isFullscreen ? 'roleta-home-fullscreen' : 'roleta-home-card'}
+                className={
+                  isFullscreen
+                    ? 'fixed inset-0 z-[70] flex flex-col justify-between overflow-y-auto bg-[#0b0907] p-4 sm:p-6'
+                    : 'mx-auto flex max-w-5xl flex-col items-center rounded-2xl border border-[#4a3a14] bg-gradient-to-b from-[#17130b] to-[#0e0c08] p-4 sm:p-5'
+                }
+              >
+                {/* Meeting, Sound & Fullscreen Header */}
+                <div
+                  className={`flex w-full flex-col items-center justify-between gap-2.5 border-b border-[#2c2416] pb-3 lg:flex-row ${
+                    isFullscreen ? 'rounded-2xl border border-[#3d3118] bg-[#14110b] px-4 py-3' : ''
+                  }`}
+                >
+                  <div className="min-w-0 text-center lg:text-left">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#d9b24c]">
+                      Atividade do Encontro
+                    </p>
+                    <h2 className="font-serif-display mt-0.5 truncate text-lg sm:text-xl font-bold text-[#f7f2e7]">
+                      {chosenMeeting ? chosenMeeting.title : 'Roleta da Verdade'}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-[#c8bda6]">
+                      {chosenMeeting
+                        ? `Reunião em ${formatBrDate(chosenMeeting.date)}`
+                        : 'Pronta para começar'}{' '}
+                      · <span className="tabular-nums">{effectiveParticipantIds.length}</span> casal(is) ·{' '}
+                      <span className="tabular-nums">{roletaSettings.defaultQuestionCount}</span> perguntas
+                    </p>
+                  </div>
+
+                  {/* Quick Meeting, 10-Sound Picker & Fullscreen Controls */}
+                  <div className="flex flex-wrap items-center justify-center gap-1.5 sm:flex-nowrap lg:justify-end">
+                    {!isFullscreen && meetingEvents.length > 0 && (
+                      <div className="flex items-center gap-1.5">
+                        <Calendar className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" />
+                        <select
+                          aria-label="Selecionar reunião vinculada"
+                          value={selectedEventId}
+                          onChange={(e) => setSelectedEventId(e.target.value)}
+                          className="min-h-[36px] max-w-[170px] rounded-xl border border-[#3a3020] bg-[#0e0c08] px-2 text-xs text-[#f7f2e7]"
+                        >
+                          {meetingEvents.slice(0, 20).map((ev) => (
+                            <option key={ev.id} value={ev.id}>
+                              {formatBrDate(ev.date)} · {ev.title}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1 rounded-xl border border-[#3a3020] bg-[#0e0c08] px-2 py-1">
+                      <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" />
+                      <select
+                        data-testid="roleta-sound-select"
+                        aria-label="Selecionar som da roleta"
+                        value={currentSoundProfileId}
+                        onChange={(e) => {
+                          const nextId = e.target.value as RoletaSoundProfileId;
+                          handleChangeSoundProfile(nextId);
+                          if (!roletaSettings.silentMode) {
+                            previewRoletaSoundProfile(nextId, currentSoundVolume);
+                          }
+                        }}
+                        className="max-w-[148px] bg-transparent pr-1 text-xs font-medium text-[#f5dc8e] focus:outline-none"
+                      >
+                        {ROLETA_SOUND_PROFILES.map((profile) => (
+                          <option
+                            key={profile.id}
+                            value={profile.id}
+                            className="bg-[#14110b] text-[#f7f2e7]"
+                          >
+                            {profile.number}. {profile.shortName}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        data-testid="roleta-sound-test-btn"
+                        onClick={() =>
+                          previewRoletaSoundProfile(currentSoundProfileId, currentSoundVolume)
+                        }
+                        title="Ouvir o som escolhido em volume alto"
+                        className="rounded-lg border border-[#4a3a14] bg-[#241c0f] px-2 py-1 text-[11px] font-semibold text-[#f5dc8e] transition hover:border-[#d9b24c] hover:bg-[#312512]"
+                      >
+                        Testar
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleHomeSilentMode}
+                      title="Ativar ou silenciar os efeitos sonoros"
+                      className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition ${
+                        roletaSettings.silentMode
+                          ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                          : 'border-[#3a3020] bg-[#0e0c08] text-[#c8bda6] hover:border-[#d9b24c]/50 hover:text-[#f5dc8e]'
+                      }`}
+                    >
+                      {roletaSettings.silentMode ? (
+                        <VolumeX className="h-3.5 w-3.5" />
+                      ) : (
+                        <Volume2 className="h-3.5 w-3.5" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {roletaSettings.silentMode ? 'Silencioso' : 'Som'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="roleta-fullscreen-btn"
+                      onClick={toggleFullscreen}
+                      title={isFullscreen ? 'Sair da Tela Cheia (Esc)' : 'Ampliar Roleta em Tela Cheia'}
+                      className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition ${
+                        isFullscreen
+                          ? 'border-[#d9b24c] bg-[#d9b24c] text-[#0e0c08] hover:brightness-110'
+                          : 'border-[#d9b24c]/70 bg-[#231b0d] text-[#f5dc8e] hover:border-[#d9b24c] hover:bg-[#312512]'
+                      }`}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      )}
+                      <span>{isFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Large Centered Roulette Wheel */}
+                <div className={`flex flex-1 flex-col items-center justify-center ${isFullscreen ? 'my-3' : 'my-2.5'}`}>
+                  <RoletaWheel
+                    sectors={homeWheelSectors}
+                    isSpinning={false}
+                    spinNonce={0}
+                    targetSectorIndex={null}
+                    onSpinClick={() => launchRound({ autoSpinImmediately: true })}
+                    silentMode={roletaSettings.silentMode}
+                    soundProfileId={currentSoundProfileId}
+                    soundVolume={currentSoundVolume}
+                    size={isFullscreen ? 'fullscreen' : 'lg'}
+                    ctaLabel="GIRAR"
+                  />
+                </div>
+
+                {/* Focused 6-Option Home Actions Grid (hidden in Fullscreen for maximum wheel focus) */}
+                {isFullscreen ? (
+                  <div className="flex w-full flex-col items-center">
+                    <button
+                      type="button"
+                      data-testid="roleta-home-start-btn"
+                      onClick={() => launchRound({ autoSpinImmediately: true })}
+                      className="inline-flex min-h-[56px] w-full max-w-md items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#e2be5b] via-[#d9b24c] to-[#b88928] px-8 text-base sm:text-lg font-extrabold tracking-wide text-[#0e0c08] shadow-xl shadow-[#d9b24c]/20 transition hover:brightness-110 active:scale-[0.99]"
+                    >
+                      <RefreshCw className="h-5 w-5" />
+                      <span>Iniciar Roleta</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="roleta-home-primary-actions"
+                    className="mt-2.5 grid w-full grid-cols-1 gap-2 border-t border-[#2c2416] pt-3.5 sm:grid-cols-2 lg:grid-cols-3"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className="h-3 w-3 rounded-full"
-                        style={{ backgroundColor: cat.color }}
-                      />
-                      {checked && <CheckCircle2 className="h-4 w-4 text-[#d9b24c]" />}
-                    </div>
-                    <div className="mt-2 text-sm font-bold text-[#f7f2e7]">{cat.name}</div>
-                    <p className="mt-1 line-clamp-2 text-xs text-[#b9ae98]">{cat.description}</p>
-                    <div className="mt-2.5 text-[11px] font-semibold text-[#d9b24c]">
-                      {countInCat} pergunta(s) pronta(s)
-                    </div>
-                  </button>
-                );
-              })}
-          </div>
-        </div>
+                    <button
+                      type="button"
+                      data-testid="roleta-home-start-btn"
+                      onClick={() => launchRound({ autoSpinImmediately: true })}
+                      className="flex min-h-[54px] items-center gap-3 rounded-2xl bg-gradient-to-r from-[#e2be5b] via-[#d9b24c] to-[#b88928] px-4 py-2.5 text-left text-[#0e0c08] shadow-lg shadow-[#d9b24c]/20 transition hover:brightness-110 active:scale-[0.99]"
+                    >
+                      <RefreshCw className="h-5 w-5 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold leading-tight">Iniciar Roleta</div>
+                        <div className="text-[11px] font-medium text-[#2c210b]">
+                          Girar agora com 1 clique
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="roleta-home-mvw-btn"
+                      onClick={() => setSpecialOverlay('homens_vs_mulheres')}
+                      className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-[#4a3a14] bg-gradient-to-r from-[#0f1927] via-[#15120c] to-[#23101a] px-4 py-3 text-left text-[#f7f2e7] transition hover:border-[#d9b24c]"
+                    >
+                      <Users className="h-5 w-5 shrink-0 text-[#f5dc8e]" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold leading-tight text-[#f5dc8e]">
+                          Desafio Homens x Mulheres
+                        </div>
+                        <div className="text-[11px] text-[#c8bda6]">
+                          Equipes azul e rosa com rebote
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="roleta-home-couples-btn"
+                      onClick={() => setSpecialOverlay('batalha')}
+                      className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-[#3a3020] bg-[#14110b] px-4 py-3 text-left text-[#f7f2e7] transition hover:border-[#d9b24c]"
+                    >
+                      <Swords className="h-5 w-5 shrink-0 text-[#d9b24c]" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold leading-tight">Desafio entre Casais</div>
+                        <div className="text-[11px] text-[#c8bda6]">
+                          Em conjunto ou individual
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="roleta-home-individual-btn"
+                      onClick={() =>
+                        launchRound({
+                          title: 'Roleta da Verdade · Modo Individual',
+                          playScope: 'individual',
+                          modalityId: 'resposta_individual',
+                          participants: buildIndividualParticipants(),
+                          autoSpinImmediately: true,
+                        })
+                      }
+                      className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-[#3a3020] bg-[#14110b] px-4 py-3 text-left text-[#f7f2e7] transition hover:border-[#d9b24c]"
+                    >
+                      <User className="h-5 w-5 shrink-0 text-[#d9b24c]" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold leading-tight">Modo Individual</div>
+                        <div className="text-[11px] text-[#c8bda6]">
+                          Participação individual por vez
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="roleta-home-configure-btn"
+                      onClick={() => setSpecialOverlay('configurar_rodada')}
+                      className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-[#3a3020] bg-[#14110b] px-4 py-3 text-left text-[#f7f2e7] transition hover:border-[#d9b24c]"
+                    >
+                      <SlidersHorizontal className="h-5 w-5 shrink-0 text-[#d9b24c]" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold leading-tight">Configurar Rodada</div>
+                        <div className="text-[11px] text-[#c8bda6]">
+                          Temas, tempo e recursos especiais
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="roleta-home-reports-btn"
+                      onClick={() => setActiveTab('relatorios')}
+                      className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-[#3a3020] bg-[#14110b] px-4 py-3 text-left text-[#f7f2e7] transition hover:border-[#d9b24c]"
+                    >
+                      <FileBarChart2 className="h-5 w-5 shrink-0 text-[#d9b24c]" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold leading-tight">Histórico e Relatórios</div>
+                        <div className="text-[11px] text-[#c8bda6]">
+                          Placares, auditoria e PDF
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
-      {/* TAB 4: BATALHA DOS CASAIS */}
-      {activeTab === 'batalha' && (
-        <RoletaBattlePanel
-          couples={couples}
-          onStartBattle={({ participants, balancedDifficulty, questionsPerMatch, mainMode }) => {
-            const battle = createBattleState(
-              participants,
-              questionsPerMatch,
-              balancedDifficulty
-            );
-            launchRound({
-              title: `Batalha dos Casais (${participants.length} casais)`,
-              mainMode,
-              modalityId: 'batalha_casais',
-              participants,
-              questionCount: battle.matches.length * questionsPerMatch,
-              battle,
-            });
-          }}
-        />
-      )}
-
-      {/* TAB 5: DESAFIOS ESPECIAIS */}
-      {activeTab === 'desafios' && (
-        <RoletaSpecialChallengesPanel
-          templates={templates}
-          categories={categories}
-          defaultCoopGoal={roletaSettings.scoring.cooperativeDefaultGoal}
-          defaultCoopAwardIndividual={roletaSettings.scoring.cooperativeAwardIndividualOnWin}
-          onLaunchCooperative={(goalPoints, qCount, awardIndividual) =>
-            launchRound({
-              title: `Rodada Cooperativa · Meta ${goalPoints} pts`,
-              mainMode: selectedMainMode,
-              modalityId: 'rodada_cooperativa',
-              questionCount: qCount,
-              cooperative: {
-                enabled: true,
-                targetPoints: goalPoints,
-                currentPoints: 0,
-                targetQuestions: qCount,
-                awardIndividualOnWin: awardIndividual,
-                goalAchieved: false,
-              },
-            })
-          }
-          onLaunchModality={(modalityId) => {
-            setSelectedModalityId(modalityId);
-            launchRound({
-              modalityId,
-              mainMode: modalityId === 'especial_leitura_365' ? 'leitura365' : selectedMainMode,
-            });
-          }}
-          onLaunchTemplate={(tpl) => {
-            const mergedReading = tpl.readingConfig
-              ? { ...readingConfig, ...tpl.readingConfig }
-              : readingConfig;
-            const participants = buildParticipantsFromSelection();
-            const battle = tpl.isBattle
-              ? createBattleState(
-                  participants.slice(0, Math.max(2, Math.min(8, participants.length))),
-                  4,
-                  true
-                )
-              : undefined;
-            launchRound({
-              title: tpl.name,
-              mainMode: tpl.mainMode,
-              modalityId: tpl.modalityId,
-              categoryIds: tpl.categoryIds.length > 0 ? tpl.categoryIds : selectedCategoryIds,
-              questionCount: tpl.questionCount,
-              timerSec: tpl.timerSec,
-              difficultyFilter: tpl.difficultyFilter,
-              readingCfg: tpl.mainMode === 'leitura365' ? mergedReading : undefined,
-              battle,
-              cooperative:
-                tpl.modalityId === 'rodada_cooperativa'
-                  ? {
-                      enabled: true,
-                      targetPoints: tpl.cooperativeGoal || roletaSettings.scoring.cooperativeDefaultGoal,
-                      currentPoints: 0,
-                      targetQuestions: tpl.questionCount,
-                      awardIndividualOnWin: roletaSettings.scoring.cooperativeAwardIndividualOnWin,
-                      goalAchieved: false,
-                    }
-                  : undefined,
-            });
-          }}
-          onSaveTemplates={handleSaveTemplates}
-          onNotify={onNotify}
-        />
-      )}
-
-      {/* TAB 6: BANCO DE PERGUNTAS */}
-      {activeTab === 'banco' && (
-        <RoletaQuestionBankPanel
-          questions={questions}
-          categories={categories}
-          isAdmin={isAdmin}
-          defaultBibleVersion={roletaSettings.defaultBibleVersion}
-          onSaveQuestions={handleSaveQuestions}
-          onResetRepetitionHistory={handleResetRepetitionHistory}
-          onNotify={onNotify}
-        />
-      )}
-
-      {/* TAB 7: CRIAR PERGUNTAS COM IA */}
-      {activeTab === 'ia' && (
-        <RoletaAiGeneratorPanel
-          categories={categories}
-          existingQuestions={questions}
-          defaultBibleVersion={roletaSettings.defaultBibleVersion}
-          readingConfig={readingConfig}
-          readingStartDate={appSettings.readingStartDate || '2027-01-01'}
-          prefillScope={aiPrefillScope}
-          onPublishQuestions={(approved) => handleSaveQuestions([...approved, ...questions])}
-          onNotify={onNotify}
-        />
-      )}
-
-      {/* TAB 8: CONFIGURAÇÕES */}
+      {/* TAB 2: CONFIGURAÇÕES DA ROLETA (inclui limpeza segura de históricos) */}
       {activeTab === 'configuracoes' && (
         <RoletaSettingsPanel
           settings={roletaSettings}
           categories={categories}
+          couples={couples}
           isAdmin={isAdmin}
-          onSaveSettings={handleSaveSettings}
+          historyCount={history.length}
+          auditLogCount={auditLog.length}
+          questionsCount={questions.filter((q) => !q.archived).length}
+          hasActiveRound={Boolean(activeRound && activeRound.status !== 'finished')}
+          onSaveSettings={handleSaveRoletaSettings}
           onSaveCategories={handleSaveCategories}
+          onResetAllHistories={handleResetAllHistories}
           onNotify={onNotify}
         />
       )}
 
-      {/* TAB 9: HISTÓRICO E RESULTADOS */}
-      {activeTab === 'historico' && (
-        <RoletaHistoryPanel
+      {/* TAB 3: BANCO DE PERGUNTAS & GERADOR IA */}
+      {activeTab === 'banco' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#2c2416] bg-[#14110b] p-3">
+            <button
+              type="button"
+              data-testid="roleta-bank-subtab-perguntas"
+              onClick={() => setBankSubTab('perguntas')}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                bankSubTab === 'perguntas'
+                  ? 'border-[#d9b24c] bg-[#211a0e] text-[#f5dc8e]'
+                  : 'border-[#2c2416] bg-[#0e0c08] text-[#c8bda6]'
+              }`}
+            >
+              <Database className="h-3.5 w-3.5" />
+              <span>Banco de Perguntas ({questions.filter((q) => !q.archived).length})</span>
+            </button>
+            <button
+              type="button"
+              data-testid="roleta-bank-subtab-ia"
+              onClick={() => setBankSubTab('ia')}
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                bankSubTab === 'ia'
+                  ? 'border-[#d9b24c] bg-[#211a0e] text-[#f5dc8e]'
+                  : 'border-[#2c2416] bg-[#0e0c08] text-[#c8bda6]'
+              }`}
+            >
+              <Wand2 className="h-3.5 w-3.5" />
+              <span>Criar Perguntas com IA</span>
+            </button>
+          </div>
+
+          {bankSubTab === 'perguntas' ? (
+            <RoletaQuestionBankPanel
+              questions={questions}
+              categories={categories}
+              isAdmin={isAdmin}
+              defaultBibleVersion={roletaSettings.defaultBibleVersion}
+              onSaveQuestions={handleSaveQuestions}
+              onResetRepetitionHistory={handleResetRepetitionHistory}
+              onNotify={onNotify}
+            />
+          ) : (
+            <RoletaAiGeneratorPanel
+              categories={categories}
+              existingQuestions={questions}
+              defaultBibleVersion={roletaSettings.defaultBibleVersion}
+              readingConfig={readingConfig}
+              readingStartDate={appSettings.readingStartDate || '2027-01-01'}
+              prefillScope={aiPrefillScope}
+              onPublishQuestions={(approved) => handleSaveQuestions([...approved, ...questions])}
+              onNotify={onNotify}
+            />
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: RELATÓRIOS (Individual por Casal + Registro Geral Anual + Histórico & Auditoria) */}
+      {activeTab === 'relatorios' && (
+        <RoletaReportsPanel
+          couples={couples}
           history={history}
           categories={categories}
-          couples={couples}
+          events={events}
+          attendance={attendance}
           auditLog={auditLog}
+          settings={roletaSettings}
           groupName={appSettings.groupName}
           isAdmin={isAdmin}
-          onCorrectScore={handleCorrectHistoryScore}
-          onOpenRanking={onOpenRanking}
+          todayIso={todayIso}
+          onOpenCorrection={(round, tab) => openCorrectionForRound(round, tab || 'turns')}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* TAB 5: REGRAS E GUIA DE UTILIZAÇÃO (11 Topics) */}
+      {activeTab === 'regras' && <RoletaRulesPanel />}
+
+      {/* CORRIGIR RODADA Modal (Live & Historical Governance) */}
+      {correctionTarget && (
+        <RoletaCorrectionModal
+          round={correctionTarget.round}
+          couples={couples}
+          categories={categories}
+          auditLog={auditLog}
+          isAdmin={isAdmin}
+          actorName={actorName}
+          initialTab={correctionTarget.tab}
+          onApplyCorrection={handleApplyCorrection}
+          onClose={() => setCorrectionTarget(null)}
         />
       )}
     </div>

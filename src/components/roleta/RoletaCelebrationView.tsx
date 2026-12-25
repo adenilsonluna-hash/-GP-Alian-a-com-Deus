@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import { ROLETA_MODALITY_BY_ID } from '../../data/roletaSeed';
-import { RoletaActiveRound, RoletaCategory } from '../../types/roleta';
+import { RoletaActiveRound, RoletaCategory, RoletaSoundProfileId } from '../../types/roleta';
 import { exportRoletaRoundPdf } from '../../utils/roletaPdfGenerator';
 import { playCelebrationFanfare } from '../../utils/roletaSound';
 
@@ -18,6 +18,8 @@ interface RoletaCelebrationViewProps {
   round: RoletaActiveRound;
   categories: RoletaCategory[];
   groupName: string;
+  soundProfileId?: RoletaSoundProfileId;
+  soundVolume?: number;
   onStartNewRound: () => void;
   onOpenRanking: () => void;
   onBackToHub: () => void;
@@ -47,6 +49,8 @@ export const RoletaCelebrationView: React.FC<RoletaCelebrationViewProps> = ({
   round,
   categories,
   groupName,
+  soundProfileId,
+  soundVolume = 1,
   onStartNewRound,
   onOpenRanking,
   onBackToHub,
@@ -98,7 +102,7 @@ export const RoletaCelebrationView: React.FC<RoletaCelebrationViewProps> = ({
 
   // Celebratory fanfare + subtle gold confetti canvas
   useEffect(() => {
-    playCelebrationFanfare(round.silentMode);
+    playCelebrationFanfare(round.silentMode, soundProfileId, soundVolume);
 
     if (typeof window === 'undefined') return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
@@ -153,16 +157,36 @@ export const RoletaCelebrationView: React.FC<RoletaCelebrationViewProps> = ({
 
     frameId = window.requestAnimationFrame(render);
     return () => window.cancelAnimationFrame(frameId);
-  }, [round.silentMode]);
+  }, [round.silentMode, soundProfileId, soundVolume]);
+
+  const formatDuration = (sec?: number): string | null => {
+    if (!sec || sec <= 0) return null;
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+  };
+
+  const mvw = round.menVsWomen?.enabled ? round.menVsWomen : null;
+  const mvwWinner = useMemo(() => {
+    if (!mvw) return null;
+    if (mvw.tiebreakerWinner) return mvw.tiebreakerWinner;
+    if (mvw.teamStats.homens.points > mvw.teamStats.mulheres.points) return 'homens';
+    if (mvw.teamStats.mulheres.points > mvw.teamStats.homens.points) return 'mulheres';
+    return 'empate';
+  }, [mvw]);
 
   const handleCopyWhatsApp = async () => {
+    const durationLabel = formatDuration(round.durationSeconds);
     const lines = [
       `*${groupName} · Roleta da Verdade*`,
       `Rodada: *${round.title}*`,
       `Modalidade: ${ROLETA_MODALITY_BY_ID[round.modalityId]?.name ?? round.modalityId}`,
+      durationLabel ? `Duração: ${durationLabel}` : '',
       round.readingScopeLabel ? `Leitura: ${round.readingScopeLabel}` : '',
       '',
-      round.cooperative?.enabled
+      mvw
+        ? `*Placar Homens x Mulheres:*\n• Homens: *${mvw.teamStats.homens.points} pts* (${mvw.teamStats.homens.correct}/${mvw.teamStats.homens.answered} acertos)\n• Mulheres: *${mvw.teamStats.mulheres.points} pts* (${mvw.teamStats.mulheres.correct}/${mvw.teamStats.mulheres.answered} acertos)`
+        : round.cooperative?.enabled
         ? `Meta Coletiva: *${round.cooperative.currentPoints}/${round.cooperative.targetPoints} pts* (${
             round.cooperative.goalAchieved ? 'Meta alcançada!' : 'Concluída'
           })`
@@ -199,14 +223,34 @@ export const RoletaCelebrationView: React.FC<RoletaCelebrationViewProps> = ({
 
         <div className="relative z-10 mx-auto max-w-2xl">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#f5dc8e]/60 bg-gradient-to-b from-[#d9b24c] to-[#8a6116] text-[#141009] shadow-lg">
-            {round.cooperative?.enabled ? <Users className="h-8 w-8" /> : <Trophy className="h-8 w-8" />}
+            {mvw || round.cooperative?.enabled ? (
+              <Users className="h-8 w-8" />
+            ) : (
+              <Trophy className="h-8 w-8" />
+            )}
           </div>
 
           <p className="mt-4 text-xs font-semibold uppercase tracking-[0.22em] text-[#d9b24c]">
             Rodada Concluída · {groupName}
+            {formatDuration(round.durationSeconds) ? ` · ${formatDuration(round.durationSeconds)}` : ''}
           </p>
 
-          {round.cooperative?.enabled ? (
+          {mvw ? (
+            <>
+              <h2 className="font-serif-display mt-2 text-3xl sm:text-4xl font-semibold text-[#f5dc8e]">
+                {mvwWinner === 'homens'
+                  ? 'Equipe Homens venceu em comunhão!'
+                  : mvwWinner === 'mulheres'
+                  ? 'Equipe Mulheres venceu em comunhão!'
+                  : 'Empate abençoado em comunhão!'}
+              </h2>
+              <p className="mt-2 text-base text-[#e3d9c3]">
+                Homens <strong className="text-sky-300 tabular-nums">{mvw.teamStats.homens.points} pts</strong> × Mulheres{' '}
+                <strong className="text-rose-300 tabular-nums">{mvw.teamStats.mulheres.points} pts</strong> · Que a Palavra
+                continue edificando cada lar!
+              </p>
+            </>
+          ) : round.cooperative?.enabled ? (
             <>
               <h2 className="font-serif-display mt-2 text-3xl sm:text-4xl font-semibold text-[#f5dc8e]">
                 {round.cooperative.goalAchieved
@@ -232,7 +276,7 @@ export const RoletaCelebrationView: React.FC<RoletaCelebrationViewProps> = ({
             </>
           )}
 
-          {round.syncToRanking && (
+          {round.syncToRanking && !mvw && (
             <p className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3 py-1.5 text-xs font-medium text-emerald-200">
               <CheckCircle2 className="h-3.5 w-3.5" />
               Pontuação integrada automaticamente ao Ranking Unificado do GP (sem duplicidade)
@@ -246,48 +290,108 @@ export const RoletaCelebrationView: React.FC<RoletaCelebrationViewProps> = ({
         <div className="rounded-2xl border border-[#4a3a14]/55 bg-[#12100b] p-5 text-[#f5efe0] lg:col-span-8">
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-serif-display text-lg font-semibold text-[#f5dc8e]">
-              Desempenho dos Participantes
+              {mvw ? 'Placar Final · Homens x Mulheres' : 'Desempenho dos Participantes'}
             </h3>
             <span className="text-xs tabular-nums text-[#b5aa94]">
               {round.turns.length} pergunta(s) · {totalAccuracy}% de acerto geral
             </span>
           </div>
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#2e2618] text-xs uppercase tracking-wider text-[#a79c84]">
-                  <th className="py-2 pr-3">#</th>
-                  <th className="py-2 pr-3">Casal / Participante</th>
-                  <th className="py-2 pr-3 text-right">Acertos</th>
-                  <th className="py-2 pr-3 text-right">Erros</th>
-                  <th className="py-2 pr-3 text-right">Aproveitamento</th>
-                  <th className="py-2 text-right">Pontos</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#241d12]">
-                {ranked.map((row, idx) => (
-                  <tr key={row.participant.id} className="hover:bg-[#1a150d]">
-                    <td className="py-3 pr-3 font-semibold tabular-nums text-[#d9b24c]">
-                      {idx + 1}º
-                    </td>
-                    <td className="py-3 pr-3 font-medium text-[#f8f3e6]">
-                      {row.participant.name}
-                      {row.participant.isGuest && (
-                        <span className="ml-2 text-[11px] text-[#a99d85]">(Convidado)</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-3 text-right tabular-nums text-emerald-300">{row.hits}</td>
-                    <td className="py-3 pr-3 text-right tabular-nums text-rose-300">{row.misses}</td>
-                    <td className="py-3 pr-3 text-right tabular-nums text-[#c8bfa8]">{row.accuracy}%</td>
-                    <td className="py-3 text-right font-bold tabular-nums text-[#f5dc8e]">
-                      {row.points} pts
-                    </td>
+          {mvw ? (
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="roleta-celebration-mvw">
+              {(['homens', 'mulheres'] as const).map((teamId) => {
+                const stats = mvw.teamStats[teamId];
+                const members = teamId === 'homens' ? mvw.homens : mvw.mulheres;
+                const label = teamId === 'homens' ? 'Equipe Homens' : 'Equipe Mulheres';
+                const accuracy =
+                  stats.answered > 0 ? Math.round((stats.correct / stats.answered) * 100) : 0;
+                const isWinner = mvwWinner === teamId;
+                return (
+                  <div
+                    key={teamId}
+                    className={`rounded-2xl border p-4 ${
+                      teamId === 'homens'
+                        ? 'border-sky-500/50 bg-sky-950/25'
+                        : 'border-rose-500/50 bg-rose-950/25'
+                    } ${isWinner ? 'ring-2 ring-[#d9b24c]/60' : ''}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`text-xs font-bold uppercase tracking-widest ${
+                          teamId === 'homens' ? 'text-sky-300' : 'text-rose-300'
+                        }`}
+                      >
+                        {label} {isWinner ? '· Campeã' : ''}
+                      </span>
+                      <span className="font-serif-display text-2xl font-bold tabular-nums text-[#f5dc8e]">
+                        {stats.points} pts
+                      </span>
+                    </div>
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+                      <div className="rounded-lg bg-[#0e0c08]/70 p-2">
+                        <div className="text-[10px] uppercase text-[#a79c84]">Respondidas</div>
+                        <div className="mt-0.5 font-bold tabular-nums text-[#f7f2e7]">
+                          {stats.answered}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-[#0e0c08]/70 p-2">
+                        <div className="text-[10px] uppercase text-[#a79c84]">Acertos</div>
+                        <div className="mt-0.5 font-bold tabular-nums text-emerald-300">
+                          {stats.correct}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-[#0e0c08]/70 p-2">
+                        <div className="text-[10px] uppercase text-[#a79c84]">Aproveit.</div>
+                        <div className="mt-0.5 font-bold tabular-nums text-[#f5dc8e]">
+                          {accuracy}%
+                        </div>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-[11px] text-[#c8bda6]">
+                      Erros: <span className="tabular-nums text-rose-300">{stats.wrong}</span> ·{' '}
+                      Integrantes: {members.map((m) => m.name).join(', ')}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#2e2618] text-xs uppercase tracking-wider text-[#a79c84]">
+                    <th className="py-2 pr-3">#</th>
+                    <th className="py-2 pr-3">Casal / Participante</th>
+                    <th className="py-2 pr-3 text-right">Acertos</th>
+                    <th className="py-2 pr-3 text-right">Erros</th>
+                    <th className="py-2 pr-3 text-right">Aproveitamento</th>
+                    <th className="py-2 text-right">Pontos</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#241d12]">
+                  {ranked.map((row, idx) => (
+                    <tr key={row.participant.id} className="hover:bg-[#1a150d]">
+                      <td className="py-3 pr-3 font-semibold tabular-nums text-[#d9b24c]">
+                        {idx + 1}º
+                      </td>
+                      <td className="py-3 pr-3 font-medium text-[#f8f3e6]">
+                        {row.participant.name}
+                        {row.participant.isGuest && (
+                          <span className="ml-2 text-[11px] text-[#a99d85]">(Convidado)</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-3 text-right tabular-nums text-emerald-300">{row.hits}</td>
+                      <td className="py-3 pr-3 text-right tabular-nums text-rose-300">{row.misses}</td>
+                      <td className="py-3 pr-3 text-right tabular-nums text-[#c8bfa8]">{row.accuracy}%</td>
+                      <td className="py-3 text-right font-bold tabular-nums text-[#f5dc8e]">
+                        {row.points} pts
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Encouraging Verse & Actions */}

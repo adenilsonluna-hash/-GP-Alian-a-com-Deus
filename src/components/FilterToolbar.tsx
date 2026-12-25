@@ -7,15 +7,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Church,
-  Compass,
   LayoutGrid,
   Link2,
   List,
   MoreHorizontal,
-  Plus,
   Search,
   Share2,
-  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { MONTHS_2027 } from '../data/calendar2027';
@@ -43,12 +40,9 @@ interface FilterToolbarProps {
   categories: CalendarCategoryConfig[];
   filter: CalendarFilterState;
   onChangeFilter: (next: CalendarFilterState) => void;
-  onOpenNewEvent?: () => void;
-  onOpenLegendConfig?: () => void;
   onShareSelectedMonths?: () => void;
   onCopyShareLink?: () => void;
   visibleMonthCount?: number;
-  onOpenGuidePlanner?: () => void;
   totalVisibleEvents: number;
 }
 
@@ -74,12 +68,9 @@ export function FilterToolbar({
   categories,
   filter,
   onChangeFilter,
-  onOpenNewEvent,
-  onOpenLegendConfig,
   onShareSelectedMonths,
   onCopyShareLink,
   visibleMonthCount = 12,
-  onOpenGuidePlanner,
   totalVisibleEvents,
 }: FilterToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -226,20 +217,8 @@ export function FilterToolbar({
             )}
           </div>
 
-          {/* Right Primary Actions */}
+          {/* Right Read-Only Options */}
           <div className="flex flex-wrap items-center gap-2">
-            {onOpenNewEvent && showEventFilters && (
-              <button
-                type="button"
-                onClick={onOpenNewEvent}
-                data-testid="calendar-new-event-btn"
-                className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#d9b24c] px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[#f5dc8e] sm:text-sm"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Novo evento</span>
-              </button>
-            )}
-
             <div ref={menuRef} className="relative">
               <button
                 type="button"
@@ -258,23 +237,6 @@ export function FilterToolbar({
                   aria-label="Ações e visualizações do calendário"
                   className="absolute right-0 top-full z-30 mt-2 w-64 rounded-xl border border-[#d6c39a] bg-white p-1.5 shadow-2xl dark:border-[#4a3a14] dark:bg-black"
                 >
-                  {onOpenLegendConfig && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenLegendConfig();
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-[#1c1812] transition-colors hover:bg-[#faf6ee] hover:text-[#7a540e] dark:text-[#f5efe0] dark:hover:bg-[#0d0d0d] dark:hover:text-[#f5dc8e]"
-                    >
-                      <SlidersHorizontal
-                        className="h-3.5 w-3.5 shrink-0 text-[#8a6212] dark:text-[#d9b24c]"
-                        aria-hidden="true"
-                      />
-                      <span>Personalizar legenda e categorias</span>
-                    </button>
-                  )}
 
                   {onShareSelectedMonths && visibleMonthCount > 0 && (
                     <button
@@ -373,24 +335,6 @@ export function FilterToolbar({
                     <Church className="h-3.5 w-3.5 shrink-0 text-[#1e7f46] dark:text-[#72e0a1]" aria-hidden="true" />
                     <span>Escala de cultos na igreja</span>
                   </button>
-
-                  {onOpenGuidePlanner && (
-                    <>
-                      <div className="my-1 border-t border-[#e5d9bc] dark:border-[#261e0c]" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          onOpenGuidePlanner();
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-xs font-medium text-[#7a540e] transition-colors hover:bg-[#faf6ee] dark:text-[#f5dc8e] dark:hover:bg-[#0d0d0d]"
-                      >
-                        <Compass className="h-3.5 w-3.5 shrink-0 text-[#8a6212] dark:text-[#d9b24c]" aria-hidden="true" />
-                        <span>Planejar no Painel do Guia</span>
-                      </button>
-                    </>
-                  )}
                 </div>
               )}
             </div>

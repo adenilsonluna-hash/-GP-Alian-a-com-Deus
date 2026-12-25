@@ -12,16 +12,22 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { BarChart3, ClipboardCheck, History, Lock, Trophy, Users } from 'lucide-react';
+import { BarChart3, ClipboardCheck, FileText, Lock, Trophy, Users } from 'lucide-react';
 import {
   AnalyticsQuarterFilter,
+  AnnualPlanningState,
   AttendanceMap,
   AttendanceMetaPatch,
+  BirthdayMember,
   CalendarEvent,
+  GroupAction,
   GroupCouple,
   IndividualSpousePresence,
+  LeadershipConfig,
   LoyaltyConfig,
   MeetingGuest,
+  MeetingStudyPlan,
+  MonthlyThemePlan,
   PresenceStatus,
   ReadingProgressState,
   StudyCadence,
@@ -38,9 +44,10 @@ import {
 import { CoupleLoyaltySummary, computeLoyaltyLeaderboard } from '../utils/loyaltyMath';
 import { getWeekdayShortLower } from '../utils/studyScheduleMath';
 import { AttendanceQuickView } from './AttendanceQuickView';
-import { FrequencyHistoryFilter, FrequencyHistoryPanel } from './FrequencyHistoryPanel';
+import { FrequencyHistoryFilter } from './FrequencyHistoryPanel';
+import { MeetingMinutesView } from './MeetingMinutesView';
 
-export type PresenceWorkspaceMode = 'chamada' | 'historico' | 'painel';
+export type PresenceWorkspaceMode = 'chamada' | 'ata';
 
 export interface RankingDashboardPanelProps {
   calendarYear: number;
@@ -96,6 +103,14 @@ interface AnalyticsViewProps {
     coupleId: string,
     patch: IndividualSpousePresence
   ) => void;
+  leadership?: LeadershipConfig;
+  birthdays?: BirthdayMember[];
+  monthlyThemes?: Record<string, MonthlyThemePlan>;
+  studies?: MeetingStudyPlan[];
+  annualPlanning?: AnnualPlanningState;
+  actions?: GroupAction[];
+  onNotify?: (message: string) => void;
+  embedded?: boolean;
 }
 
 const QUARTER_OPTIONS: { value: AnalyticsQuarterFilter; label: string }[] = [
@@ -969,17 +984,8 @@ export function AnalyticsView({
   couples,
   events,
   attendance,
-  readingProgress,
-  loyaltyConfig,
-  studyCadence = 'biweekly',
-  studyWeekday = 5,
   initialEventId,
   onClearInitialEventId,
-  initialCoupleId,
-  onClearInitialCoupleId,
-  initialStatusFilter,
-  onClearInitialStatusFilter,
-  onOpenCoupleInMembers,
   isAdmin,
   onSwitchMode,
   onRequestAdminLogin,
@@ -992,6 +998,14 @@ export function AnalyticsView({
   onUpdateEventAttendance,
   onOpenEventWhatsApp,
   onSetIndividualSpousePresence,
+  leadership,
+  birthdays = [],
+  monthlyThemes = {},
+  studies = [],
+  annualPlanning,
+  actions = [],
+  onNotify,
+  embedded = false,
 }: AnalyticsViewProps) {
   const [focusedEventId, setFocusedEventId] = useState<string | null>(initialEventId ?? null);
 
@@ -1002,30 +1016,43 @@ export function AnalyticsView({
     }
   }, [initialEventId, onClearInitialEventId]);
 
+  const effectiveMode: PresenceWorkspaceMode = mode === 'ata' ? 'ata' : 'chamada';
+
   const workspaceTabs: {
     id: PresenceWorkspaceMode;
     label: string;
     icon: typeof ClipboardCheck;
   }[] = [
-    { id: 'chamada', label: 'Chamada por Encontro', icon: ClipboardCheck },
-    { id: 'historico', label: 'Consolidado e Histórico', icon: History },
-    { id: 'painel', label: 'Relatórios e Assiduidade', icon: BarChart3 },
+    {
+      id: 'chamada',
+      label: 'Chamada por Encontro',
+      icon: ClipboardCheck,
+    },
+    {
+      id: 'ata',
+      label: 'Ata da Reunião',
+      icon: FileText,
+    },
   ];
 
   return (
     <div
-      className="mx-auto max-w-[1200px] space-y-5 px-4 pb-14 pt-2 sm:px-6"
+      className={
+        embedded
+          ? 'space-y-5 pb-6 pt-1'
+          : 'mx-auto max-w-[1200px] space-y-5 px-4 pb-14 pt-2 sm:px-6'
+      }
       data-testid="frequency-hub-view"
     >
-      {/* Centralized Frequency Sub-Navigation (Single Sidebar Tab) */}
+      {/* Clean 2-Tab Frequency Workspace Bar */}
       <nav
         aria-label="Áreas da aba Frequência"
-        className="flex flex-wrap items-center justify-between gap-3 border-b border-[#dfd2b5] pb-3 dark:border-[#3e3115]"
+        className="flex flex-col gap-3 rounded-[14px] border border-[#e3d7be] bg-white p-3 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-[#3e3115] dark:bg-[#0b0a07] dark:shadow-none"
       >
-        <div role="tablist" className="flex flex-wrap items-center gap-1.5">
+        <div role="tablist" className="flex flex-wrap items-center gap-2">
           {workspaceTabs.map((tab) => {
             const Icon = tab.icon;
-            const active = mode === tab.id;
+            const active = effectiveMode === tab.id;
             return (
               <button
                 key={tab.id}
@@ -1034,21 +1061,27 @@ export function AnalyticsView({
                 aria-selected={active}
                 data-testid={`freq-tab-${tab.id}`}
                 onClick={() => onSwitchMode(tab.id)}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors sm:min-h-[40px] sm:gap-2 sm:px-3.5 sm:text-sm ${
+                className={`inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-medium transition-colors sm:text-sm ${
                   active
-                    ? 'bg-[#9a6f18] font-semibold text-white shadow-sm dark:bg-[#d9b24c] dark:text-black'
-                    : 'border border-[#e8dec9] bg-[#faf7f0]/60 text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] sm:border-transparent sm:bg-transparent dark:border-[#2c2310] dark:bg-[#0d0d0d] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e] sm:dark:border-transparent sm:dark:bg-transparent'
+                    ? 'bg-[#9a6f18] font-semibold text-white shadow-xs dark:bg-[#d9b24c] dark:text-black'
+                    : 'border border-[#e8dec9] bg-[#faf7f0] text-[#5a5143] hover:border-[#c8ab66] hover:bg-[#f2ead9] hover:text-[#1e1b14] dark:border-[#2c2310] dark:bg-[#14110a] dark:text-[#c8bfa8] dark:hover:border-[#8f6f22] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{tab.label}</span>
               </button>
             );
           })}
         </div>
+
+        <p className="text-xs text-[#6f6452] dark:text-[#a69d88]">
+          {effectiveMode === 'chamada'
+            ? 'Marque presenças, convidados e feche o encontro para alimentar a Ata automaticamente.'
+            : 'Ata sincronizada com a lista de presença, planejamento e cadastro oficial de membros.'}
+        </p>
       </nav>
 
-      {mode === 'chamada' && (
+      {effectiveMode === 'chamada' && (
         <AttendanceQuickView
           calendarYear={calendarYear}
           groupName={groupName}
@@ -1068,44 +1101,27 @@ export function AnalyticsView({
           onSetIndividualSpousePresence={onSetIndividualSpousePresence}
           controlledEventId={focusedEventId}
           onControlledEventIdChange={setFocusedEventId}
+          onOpenMinutes={() => onSwitchMode('ata')}
         />
       )}
 
-      {mode === 'historico' && (
-        <FrequencyHistoryPanel
+      {effectiveMode === 'ata' && (
+        <MeetingMinutesView
           calendarYear={calendarYear}
+          groupName={groupName}
           couples={couples}
           events={events}
           attendance={attendance}
-          initialCoupleId={initialCoupleId}
-          onClearInitialCoupleId={onClearInitialCoupleId}
-          initialStatusFilter={initialStatusFilter}
-          onClearInitialStatusFilter={onClearInitialStatusFilter}
-          onOpenMeetingAttendance={(eventId) => {
-            setFocusedEventId(eventId);
-            onSwitchMode('chamada');
-          }}
-          onOpenCoupleInMembers={onOpenCoupleInMembers}
-        />
-      )}
-
-      {mode === 'painel' && (
-        <RankingDashboardPanel
-          calendarYear={calendarYear}
-          couples={couples}
-          events={events}
-          attendance={attendance}
-          readingProgress={readingProgress}
-          loyaltyConfig={loyaltyConfig}
-          studyCadence={studyCadence}
-          studyWeekday={studyWeekday}
-          isAdmin={isAdmin}
-          onRequestAdminLogin={onRequestAdminLogin}
-          onOpenAttendanceForEvent={(eventId) => {
-            setFocusedEventId(eventId);
-            onSwitchMode('chamada');
-          }}
-          embedded
+          leadership={leadership}
+          birthdays={birthdays}
+          monthlyThemes={monthlyThemes}
+          studies={studies}
+          annualPlanning={annualPlanning}
+          actions={actions}
+          controlledEventId={focusedEventId}
+          onControlledEventIdChange={setFocusedEventId}
+          onOpenAttendanceCall={() => onSwitchMode('chamada')}
+          onNotify={onNotify}
         />
       )}
     </div>

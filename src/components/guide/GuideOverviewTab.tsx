@@ -1,25 +1,21 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  BarChart3,
-  BellRing,
+  AlertCircle,
   BookOpen,
   Cake,
-  CalendarDays,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  ClipboardCheck,
-  Edit3,
-  ExternalLink,
-  HeartHandshake,
-  Plus,
-  ShieldCheck,
+  Calendar,
+  CalendarCheck2,
+  ChevronRight,
+  Dices,
+  FileDown,
+  FileSpreadsheet,
+  Filter,
+  Heart,
   Sparkles,
-  Trash2,
+  TrendingDown,
+  TrendingUp,
   UserCheck,
-  Users,
-  X,
+  UserPlus,
 } from 'lucide-react';
 import {
   Bar,
@@ -33,56 +29,65 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { MONTHS_2027 } from '../../data/calendar2027';
 import {
   ActionStatus,
-  ApprenticePermissions,
   AttendanceMap,
   BirthdayMember,
   CalendarEvent,
   GroupAction,
-  GroupActionCategory,
   GroupCouple,
   LeadershipConfig,
-  LeadershipPerson,
-  LeadershipRole,
   MeetingStudyPlan,
   MonthlyThemePlan,
+  ReadingProgressState,
 } from '../../types/calendar';
-import { formatShortDate, pad2 } from '../../utils/calendarMath';
+import { formatShortDate } from '../../utils/calendarMath';
 import {
-  computeGuideOverviewMetrics,
-  computeMonthlyGroupEvolution,
-  getWeekdayPtBr,
-} from '../../utils/guidePlannerMath';
-import { formatFirstNamesDisplay, getCoupleFirstNames } from '../../utils/nameFormat';
+  exportUnifiedOverviewExcel,
+  exportUnifiedOverviewPdf,
+} from '../../utils/guideExport';
 import {
-  ACTION_CATEGORY_LABELS,
-  buildLeadershipMemberOptions,
-  getCurrentLeaders,
-} from '../../utils/pastoralMath';
+  GuideOverviewActivityFilter,
+  GuideOverviewFilterState,
+  GuideOverviewPeriodType,
+  buildCoupleDetailProfile,
+  computeGuideUnifiedIntelligence,
+} from '../../utils/guideIntelligenceMath';
+import { getCoupleFirstNames } from '../../utils/nameFormat';
+import {
+  ROLETA_UPDATED_EVENT,
+  loadRoletaAuditLog,
+  loadRoletaCategories,
+  loadRoletaHistory,
+} from '../../utils/roletaStorage';
 import { PresenceWorkspaceMode } from '../AnalyticsView';
 import { FrequencyHistoryFilter } from '../FrequencyHistoryPanel';
 import { MemberListFilter } from '../MembersView';
+import { GuideCoupleDetailModal } from './GuideCoupleDetailModal';
 
 interface GuideOverviewTabProps {
   calendarYear: number;
+  groupName: string;
   todayIso: string;
   couples: GroupCouple[];
   events: CalendarEvent[];
+  draftEvents: CalendarEvent[];
   attendance: AttendanceMap;
   birthdays: BirthdayMember[];
   monthlyThemes: Record<string, MonthlyThemePlan>;
   studies: MeetingStudyPlan[];
   actions: GroupAction[];
   leadership: LeadershipConfig;
+  readingProgress: ReadingProgressState;
   onNavigatePlanner: (options?: {
     month?: number;
     openTheme?: boolean;
     meetingId?: string;
     studyId?: string;
   }) => void;
-  onNavigateReports: () => void;
   onOpenBirthdays: () => void;
+  onOpenRoleta?: () => void;
   onOpenMembersTab: (coupleId?: string, statusFilter?: MemberListFilter) => void;
   onOpenAttendanceTab: (options?: {
     eventId?: string;
@@ -93,1148 +98,1121 @@ interface GuideOverviewTabProps {
   onSaveAction: (action: Omit<GroupAction, 'id'>, editingId: string | null) => void;
   onUpdateActionStatus: (actionId: string, status: ActionStatus) => void;
   onDeleteAction: (actionId: string) => void;
-  onUpdateLeadership: (next: LeadershipConfig) => void;
+  onNotify?: (message: string) => void;
 }
 
-const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
-  planejada: 'Planejada',
-  pendente: 'Pendente',
-  realizada: 'Realizada',
+const PERIOD_LABELS: Record<GuideOverviewPeriodType, string> = {
+  year: 'Anual',
+  semester: 'Semestral',
+  quarter: 'Trimestral',
+  month: 'Mensal',
+  all: 'Histórico completo',
+  custom: 'Personalizado',
+};
+
+const ACTIVITY_LABELS: Record<GuideOverviewActivityFilter, string> = {
+  all: 'Todas as atividades',
+  reunioes: 'Reuniões de casais',
+  aniversariantes: 'Aniversariantes',
+  especiais: 'Eventos especiais',
+  roleta: 'Roleta da Verdade',
+  projetos: 'Projetos bíblicos',
 };
 
 export function GuideOverviewTab({
   calendarYear,
+  groupName,
   todayIso,
   couples,
   events,
+  draftEvents,
   attendance,
   birthdays,
   monthlyThemes,
   studies,
   actions,
-  leadership,
+  readingProgress,
   onNavigatePlanner,
-  onNavigateReports,
-  onOpenBirthdays,
+  onOpenRoleta,
   onOpenMembersTab,
   onOpenAttendanceTab,
-  onSaveAction,
   onUpdateActionStatus,
-  onDeleteAction,
-  onUpdateLeadership,
+  onNotify,
 }: GuideOverviewTabProps) {
-  const metrics = useMemo(
+  // Strictly 3 unified smart filters at the top
+  const [filter, setFilter] = useState<GuideOverviewFilterState>({
+    periodType: 'year',
+    year: calendarYear,
+    month: 1,
+    quarter: 1,
+    semester: 1,
+    startDate: `${calendarYear}-01-01`,
+    endDate: `${calendarYear}-12-31`,
+    coupleOrMemberKey: 'all',
+    activityType: 'all',
+  });
+
+  useEffect(() => {
+    setFilter((prev) => ({
+      ...prev,
+      year: calendarYear,
+      startDate: `${calendarYear}-01-01`,
+      endDate: `${calendarYear}-12-31`,
+    }));
+  }, [calendarYear]);
+
+  // Hero comparative chart toggle: Por Casal vs Por Integrante
+  const [heroViewMode, setHeroViewMode] = useState<'casal' | 'integrante'>('casal');
+  const [selectedCoupleId, setSelectedCoupleId] = useState<string | null>(null);
+
+  // Live Roleta data synchronized via custom event
+  const [roletaVersion, setRoletaVersion] = useState(0);
+  useEffect(() => {
+    const sync = () => setRoletaVersion((v) => v + 1);
+    window.addEventListener(ROLETA_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(ROLETA_UPDATED_EVENT, sync);
+  }, []);
+
+  const roletaHistory = useMemo(() => {
+    void roletaVersion;
+    return loadRoletaHistory();
+  }, [roletaVersion]);
+  const roletaCategories = useMemo(() => {
+    void roletaVersion;
+    return loadRoletaCategories();
+  }, [roletaVersion]);
+  const roletaAuditLog = useMemo(() => {
+    void roletaVersion;
+    return loadRoletaAuditLog();
+  }, [roletaVersion]);
+
+  const intel = useMemo(
     () =>
-      computeGuideOverviewMetrics({
-        year: calendarYear,
+      computeGuideUnifiedIntelligence({
+        filter,
         todayIso,
         couples,
         events,
+        draftEvents,
         attendance,
         birthdays,
         monthlyThemes,
         studies,
+        actions,
+        readingProgress,
+        roletaHistory,
+        roletaCategories,
+        roletaAuditLog,
       }),
-    [calendarYear, todayIso, couples, events, attendance, birthdays, monthlyThemes, studies]
+    [
+      filter,
+      todayIso,
+      couples,
+      events,
+      draftEvents,
+      attendance,
+      birthdays,
+      monthlyThemes,
+      studies,
+      actions,
+      readingProgress,
+      roletaHistory,
+      roletaCategories,
+      roletaAuditLog,
+    ]
   );
 
-  const evolution = useMemo(
-    () =>
-      computeMonthlyGroupEvolution({
-        year: calendarYear,
-        couples,
-        events,
-        attendance,
-        monthlyThemes,
-      }),
-    [calendarYear, couples, events, attendance, monthlyThemes]
-  );
-
-  const currentLeaders = useMemo(() => getCurrentLeaders(leadership), [leadership]);
-  const leadershipMemberOptions = useMemo(
-    () => buildLeadershipMemberOptions(couples),
-    [couples]
-  );
-
-  const pendingActions = useMemo(
-    () => actions.filter((a) => a.status !== 'realizada'),
-    [actions]
-  );
-
-  // Expandable Liderança & Ações Pastorais drawer
-  const [adminDrawerOpen, setAdminDrawerOpen] = useState(false);
-
-  // Action CRUD state
-  const [editingActionId, setEditingActionId] = useState<string | null>(null);
-  const [actionTitle, setActionTitle] = useState('');
-  const [actionCategory, setActionCategory] = useState<GroupActionCategory>('visita');
-  const [actionDate, setActionDate] = useState(todayIso);
-  const [actionResponsible, setActionResponsible] = useState(
-    currentLeaders.guia?.name || 'Guia do Grupo'
-  );
-  const [actionCoupleId, setActionCoupleId] = useState('');
-  const [actionObjective, setActionObjective] = useState('');
-  const [actionStatus, setActionStatus] = useState<ActionStatus>('planejada');
-  const [actionError, setActionError] = useState('');
-
-  // Leadership editing state
-  const [editingLeaderId, setEditingLeaderId] = useState<string | null>(null);
-  const [substitutingRole, setSubstitutingRole] = useState<LeadershipRole | null>(null);
-  const [leaderMemberKey, setLeaderMemberKey] = useState('');
-  const [leaderCoupleId, setLeaderCoupleId] = useState<string | undefined>(undefined);
-  const [leaderName, setLeaderName] = useState('');
-  const [leaderPhone, setLeaderPhone] = useState('');
-  const [leaderPeriodStart, setLeaderPeriodStart] = useState(String(calendarYear));
-  const [leaderNotes, setLeaderNotes] = useState('');
-
-  const resetActionForm = () => {
-    setEditingActionId(null);
-    setActionTitle('');
-    setActionCategory('visita');
-    setActionDate(todayIso);
-    setActionResponsible(currentLeaders.guia?.name || 'Guia do Grupo');
-    setActionCoupleId('');
-    setActionObjective('');
-    setActionStatus('planejada');
-    setActionError('');
-  };
-
-  const handleActionSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (actionTitle.trim().length < 2) {
-      setActionError('Informe o título da ação pastoral.');
-      return;
-    }
-    const targetCouple = couples.find((c) => c.id === actionCoupleId);
-    onSaveAction(
-      {
-        title: actionTitle.trim(),
-        category: actionCategory,
-        date: actionDate || todayIso,
-        responsible: actionResponsible.trim() || 'Guia do Grupo',
-        targetCoupleId: actionCoupleId || undefined,
-        targetAudience: targetCouple ? getCoupleFirstNames(targetCouple) : 'Todos os casais',
-        objective: actionObjective.trim() || 'Acompanhamento pastoral do grupo',
-        status: actionStatus,
-      },
-      editingActionId
-    );
-    resetActionForm();
-  };
-
-  const handleEditAction = (act: GroupAction) => {
-    setEditingActionId(act.id);
-    setActionTitle(act.title);
-    setActionCategory(act.category);
-    setActionDate(act.date);
-    setActionResponsible(act.responsible);
-    setActionCoupleId(act.targetCoupleId ?? '');
-    setActionObjective(act.objective);
-    setActionStatus(act.status);
-    setActionError('');
-    setAdminDrawerOpen(true);
-  };
-
-  const openEditLeader = (person: LeadershipPerson) => {
-    setSubstitutingRole(null);
-    setEditingLeaderId(person.id);
-    setLeaderMemberKey(person.memberKey ?? '');
-    setLeaderCoupleId(person.coupleId);
-    setLeaderName(person.name);
-    setLeaderPhone(person.phone);
-    setLeaderPeriodStart(person.periodStart);
-    setLeaderNotes(person.historyNotes);
-  };
-
-  const openSubstituteLeader = (role: LeadershipRole) => {
-    setEditingLeaderId(null);
-    setSubstitutingRole(role);
-    setLeaderMemberKey('');
-    setLeaderCoupleId(undefined);
-    setLeaderName('');
-    setLeaderPhone('');
-    setLeaderPeriodStart(String(calendarYear));
-    setLeaderNotes('');
-  };
-
-  const handleSelectMemberForLeader = (selectedKey: string) => {
-    setLeaderMemberKey(selectedKey);
-    const found = leadershipMemberOptions.find((opt) => opt.key === selectedKey);
-    if (found) {
-      setLeaderCoupleId(found.coupleId);
-      setLeaderName(found.name);
-      if (found.phone) setLeaderPhone(found.phone);
-    }
-  };
-
-  const handleSaveLeader = (e: FormEvent) => {
-    e.preventDefault();
-    if (leaderName.trim().length < 2) return;
-
-    if (editingLeaderId) {
-      onUpdateLeadership({
-        ...leadership,
-        leaders: leadership.leaders.map((l) =>
-          l.id === editingLeaderId
-            ? {
-                ...l,
-                name: leaderName.trim(),
-                phone: leaderPhone.trim(),
-                periodStart: leaderPeriodStart.trim() || String(calendarYear),
-                historyNotes: leaderNotes.trim(),
-                coupleId: leaderCoupleId,
-                memberKey: leaderMemberKey || undefined,
-              }
-            : l
-        ),
-      });
-    } else if (substitutingRole) {
-      const archived = leadership.leaders.map((l) =>
-        l.role === substitutingRole && l.isCurrent
-          ? { ...l, isCurrent: false, periodEnd: l.periodEnd || String(calendarYear) }
-          : l
-      );
-      const created: LeadershipPerson = {
-        id: `ldr-${substitutingRole}-${Date.now()}`,
-        role: substitutingRole,
-        name: leaderName.trim(),
-        phone: leaderPhone.trim(),
-        periodStart: leaderPeriodStart.trim() || String(calendarYear),
-        isCurrent: true,
-        historyNotes: leaderNotes.trim(),
-        coupleId: leaderCoupleId,
-        memberKey: leaderMemberKey || undefined,
-      };
-      onUpdateLeadership({ ...leadership, leaders: [created, ...archived] });
-    }
-    setEditingLeaderId(null);
-    setSubstitutingRole(null);
-  };
-
-  const handleTogglePermission = (key: keyof ApprenticePermissions) => {
-    onUpdateLeadership({
-      ...leadership,
-      apprenticePermissions: {
-        ...leadership.apprenticePermissions,
-        [key]: !leadership.apprenticePermissions[key],
-      },
+  const selectedCoupleProfile = useMemo(() => {
+    if (!selectedCoupleId) return null;
+    const target = couples.find((c) => c.id === selectedCoupleId);
+    if (!target) return null;
+    return buildCoupleDetailProfile({
+      couple: target,
+      intelligence: intel,
+      events,
+      attendance,
+      roletaHistory,
+      roletaCategories,
+      actions,
+      readingProgress,
     });
+  }, [
+    selectedCoupleId,
+    couples,
+    intel,
+    events,
+    attendance,
+    roletaHistory,
+    roletaCategories,
+    actions,
+    readingProgress,
+  ]);
+
+  const heroChartData = useMemo(() => {
+    if (heroViewMode === 'casal') {
+      return intel.coupleEvolutionSeries.map((c) => ({
+        id: c.coupleId,
+        coupleId: c.coupleId,
+        name: c.shortName,
+        fullName: c.fullName,
+        frequencia: c.chartFrequencia,
+        roleta: c.chartRoletaScore,
+        projetos: c.chartProjetos,
+        rawFrequencia: c.frequenciaPct,
+        rawPresenca: `${c.presencaCount}/${c.meetingsEvaluated}`,
+        rawRoletaPts: c.roletaPoints,
+        rawProjetos: c.projetosCount,
+        rawEvolucao: c.evolucaoDeltaPct,
+      }));
+    }
+    return intel.memberEvolutionSeries.map((m) => ({
+      id: m.memberKey,
+      coupleId: m.coupleId,
+      name: m.memberName,
+      fullName: `${m.memberName} (${m.coupleShortName})`,
+      frequencia: m.chartFrequencia,
+      roleta: m.chartRoletaScore,
+      projetos: m.chartProjetos,
+      rawFrequencia: m.frequenciaPct,
+      rawPresenca: `${m.presencaCount}/${m.meetingsEvaluated}`,
+      rawRoletaPts: m.roletaPoints,
+      rawProjetos: m.projetosCount,
+      rawEvolucao: m.evolucaoDeltaPct,
+    }));
+  }, [heroViewMode, intel.coupleEvolutionSeries, intel.memberEvolutionSeries]);
+
+  const heroChartHeight = Math.max(340, heroChartData.length * 44);
+
+  const handleExportPdf = () => {
+    const filename = exportUnifiedOverviewPdf(groupName, intel);
+    onNotify?.(`Relatório consolidado PDF gerado: ${filename}`);
   };
 
-  const strategicKpis = [
-    {
-      id: 'kpi-active-couples',
-      label: 'Casais ativos',
-      value: String(metrics.activeLinkedCouplesCount),
-      sub:
-        metrics.individualMembersCount > 0
-          ? `+ ${metrics.individualMembersCount} individual(is) · inativos fora`
-          : `${metrics.inactiveCouplesCount} afastado(s) excluído(s)`,
-      tone: 'text-[#166534] dark:text-[#72e0a1]',
-      onClick: () => onOpenMembersTab(undefined, 'ativo'),
-    },
-    {
-      id: 'kpi-total-members',
-      label: 'Membros cadastrados',
-      value: String(metrics.totalMembersCount),
-      sub: `${metrics.activeMembersCount} ativos · ${metrics.inactiveMembersCount} inativos`,
-      tone: 'text-[#7a540e] dark:text-[#f5dc8e]',
-      onClick: () => onOpenMembersTab(undefined, 'all'),
-    },
-    {
-      id: 'kpi-new-members',
-      label: 'Novos e visitantes',
-      value: `${metrics.newCouplesCount + metrics.visitorCouplesCount}`,
-      sub: `${metrics.newCouplesCount} novo(s) (${metrics.newMembersCount} pess.) · ${metrics.visitorCouplesCount} visit.`,
-      tone: 'text-[#9a6f18] dark:text-[#ffc069]',
-      onClick: () =>
-        onOpenMembersTab(
-          undefined,
-          metrics.newCouplesCount > 0 ? 'novo' : 'visitante'
-        ),
-    },
-    {
-      id: 'kpi-avg-attendance',
-      label: 'Frequência média',
-      value: `${metrics.averageAttendancePct}%`,
-      sub: `${metrics.regularCouplesCount} regulares · ${metrics.driftingCouplesCount} em atenção`,
-      tone:
-        metrics.averageAttendancePct >= 75
-          ? 'text-[#166534] dark:text-[#72e0a1]'
-          : 'text-[#9a6f18] dark:text-[#f5dc8e]',
-      onClick: () => onOpenAttendanceTab({ mode: 'historico' }),
-    },
-    {
-      id: 'kpi-month-schedule',
-      label: `Reuniões · ${metrics.currentMonthName}`,
-      value: `${metrics.meetingsThisMonthCompleted}/${metrics.meetingsThisMonthPlanned}`,
-      sub: metrics.currentMonthTheme?.title || 'Definir tema do mês',
-      tone: 'text-[#1e1b14] dark:text-[#f5efe0]',
-      onClick: () => onNavigatePlanner({ month: metrics.currentMonth }),
-    },
-  ];
+  const handleExportExcel = () => {
+    const filename = exportUnifiedOverviewExcel(groupName, intel);
+    onNotify?.(`Planilha consolidada exportada: ${filename}`);
+  };
 
-  const totalPendingFollowUps = pendingActions.length + metrics.attentionCouples.length;
+  const fmtPct = (v: number | null) => (v === null ? 'Sem registro' : `${v}%`);
+  const fmtPts = (v: number | null) => (v === null ? 'Sem registro' : `${v} pts`);
 
   return (
-    <div className="space-y-5" data-testid="guide-overview-tab">
-      {/* Header & Strategic Quick Actions */}
-      <section aria-label="Indicadores estratégicos do Painel do Guia" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-serif-display text-2xl font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-              Painel Estratégico do Grupo
-            </h2>
-            <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Indicadores automáticos integrados ao Cadastro de Membros, Frequência e Calendário (
-              {calendarYear}). Membros inativos não entram nos ativos.
-            </p>
+    <div className="space-y-6" data-testid="guide-overview-tab">
+      {/* Compact Single-Row Filter + Export Bar (clean, zero verbose header text) */}
+      <section
+        aria-label="Filtros da Visão Geral"
+        data-testid="guide-overview-filter-bar"
+        className="rounded-xl border border-[#dfd2b5] bg-[#faf7f0]/80 p-3 dark:border-[#3e3115] dark:bg-[#080808]"
+      >
+        <div
+          className="flex flex-wrap items-center justify-between gap-2.5"
+          data-testid="overview-three-smart-filters"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Filter 1: Período */}
+            <div className="flex items-center gap-1.5">
+              <Filter className="h-3.5 w-3.5 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
+              <label htmlFor="overview-filter-period" className="sr-only">
+                Período
+              </label>
+              <select
+                id="overview-filter-period"
+                data-testid="overview-filter-period-select"
+                value={filter.periodType}
+                onChange={(e) =>
+                  setFilter((prev) => ({
+                    ...prev,
+                    periodType: e.target.value as GuideOverviewPeriodType,
+                  }))
+                }
+                className="min-h-[38px] flex-1 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs font-medium text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+              >
+                {(Object.keys(PERIOD_LABELS) as GuideOverviewPeriodType[]).map((key) => (
+                  <option key={key} value={key}>
+                    {PERIOD_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+
+              {filter.periodType === 'month' && (
+                <select
+                  aria-label="Mês"
+                  value={filter.month ?? 1}
+                  onChange={(e) =>
+                    setFilter((prev) => ({ ...prev, month: Number(e.target.value) }))
+                  }
+                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-2 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+                >
+                  {MONTHS_2027.map((m) => (
+                    <option key={m.month} value={m.month}>
+                      {m.shortName}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {filter.periodType === 'quarter' && (
+                <select
+                  aria-label="Trimestre"
+                  value={filter.quarter ?? 1}
+                  onChange={(e) =>
+                    setFilter((prev) => ({
+                      ...prev,
+                      quarter: Number(e.target.value) as 1 | 2 | 3 | 4,
+                    }))
+                  }
+                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-2 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+                >
+                  <option value={1}>1º Trim</option>
+                  <option value={2}>2º Trim</option>
+                  <option value={3}>3º Trim</option>
+                  <option value={4}>4º Trim</option>
+                </select>
+              )}
+
+              {filter.periodType === 'semester' && (
+                <select
+                  aria-label="Semestre"
+                  value={filter.semester ?? 1}
+                  onChange={(e) =>
+                    setFilter((prev) => ({
+                      ...prev,
+                      semester: Number(e.target.value) as 1 | 2,
+                    }))
+                  }
+                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-2 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+                >
+                  <option value={1}>1º Sem</option>
+                  <option value={2}>2º Sem</option>
+                </select>
+              )}
+              {filter.periodType === 'custom' && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    aria-label="Data inicial"
+                    value={filter.startDate ?? `${calendarYear}-01-01`}
+                    onChange={(e) => setFilter((prev) => ({ ...prev, startDate: e.target.value }))}
+                    className="min-h-[34px] rounded-lg border border-[#d6c39a] bg-white px-2 text-[11px] tabular-nums text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+                  />
+                  <input
+                    type="date"
+                    aria-label="Data final"
+                    value={filter.endDate ?? `${calendarYear}-12-31`}
+                    onChange={(e) => setFilter((prev) => ({ ...prev, endDate: e.target.value }))}
+                    className="min-h-[34px] rounded-lg border border-[#d6c39a] bg-white px-2 text-[11px] tabular-nums text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Filter 2: Casal ou integrante */}
+            <label htmlFor="overview-filter-couple" className="sr-only">
+              Casal ou integrante
+            </label>
+            <select
+              id="overview-filter-couple"
+              data-testid="overview-filter-couple-select"
+              value={filter.coupleOrMemberKey}
+              onChange={(e) =>
+                setFilter((prev) => ({ ...prev, coupleOrMemberKey: e.target.value }))
+              }
+              className="min-h-[36px] max-w-[220px] rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs font-medium text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+            >
+              <option value="all">Todos os casais ({couples.length})</option>
+              {couples.map((c) => (
+                <optgroup key={c.id} label={getCoupleFirstNames(c)}>
+                  <option value={`couple:${c.id}`}>Casal: {c.names}</option>
+                  {c.spouse1?.name && (
+                    <option value={`spouse1:${c.id}`}>{c.spouse1.name}</option>
+                  )}
+                  {c.spouse2?.name && (
+                    <option value={`spouse2:${c.id}`}>{c.spouse2.name}</option>
+                  )}
+                </optgroup>
+              ))}
+            </select>
+
+            {/* Filter 3: Tipo de atividade */}
+            <label htmlFor="overview-filter-activity" className="sr-only">
+              Tipo de atividade
+            </label>
+            <select
+              id="overview-filter-activity"
+              data-testid="overview-filter-activity-select"
+              value={filter.activityType}
+              onChange={(e) =>
+                setFilter((prev) => ({
+                  ...prev,
+                  activityType: e.target.value as GuideOverviewActivityFilter,
+                }))
+              }
+              className="min-h-[36px] rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs font-medium text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
+            >
+              {(Object.keys(ACTIVITY_LABELS) as GuideOverviewActivityFilter[]).map((key) => (
+                <option key={key} value={key}>
+                  {ACTIVITY_LABELS[key]}
+                </option>
+              ))}
+            </select>
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onOpenMembersTab()}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-white px-3 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#9a6f18] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+              data-testid="overview-export-pdf-btn"
+              onClick={handleExportPdf}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3 py-1 text-xs font-semibold text-white hover:bg-[#7a540e] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
             >
-              <Users className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Membros e Casais</span>
+              <FileDown className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>PDF</span>
             </button>
             <button
               type="button"
-              onClick={() => onOpenAttendanceTab({ mode: 'chamada' })}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-white px-3 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#9a6f18] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+              data-testid="overview-export-excel-btn"
+              onClick={handleExportExcel}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-white px-3 py-1 text-xs font-semibold text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e]"
             >
-              <ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Frequência</span>
+              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Excel</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 5.1 — 11 REAL CALCULATED GENERAL KPIs */}
+      <section aria-label="Indicadores gerais do grupo" data-testid="overview-kpis-grid">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Casais cadastrados
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-[#7a540e] dark:text-[#f5dc8e]">
+              {intel.kpis.totalCouplesRegistered}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              {intel.kpis.activeCouplesRegistered} ativo(s)
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Total de integrantes
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+              {intel.kpis.totalMembersRegistered}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              membros reais (sem convidados)
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Filhos e familiares
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+              {intel.kpis.totalFamilyMembers}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              vinculados às famílias
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Reuniões realizadas
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+              {intel.kpis.meetingsHeldCount}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              no período selecionado
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Atividades planejadas
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+              {intel.kpis.plannedActivitiesCount}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              {intel.activityLifecycle.publicadas} publicada(s)
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Média geral de presença
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#7a540e] dark:text-[#f5dc8e]">
+              {fmtPct(intel.kpis.averagePresencePct)}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              chamadas concluídas
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Participação do grupo
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+              {fmtPct(intel.kpis.participationRatePct)}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              encontros e atividades
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Roleta da Verdade
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#7a540e] dark:text-[#f5dc8e]">
+              {fmtPts(intel.kpis.roletaAccumulatedPoints)}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              {intel.roletaSummary.roundsCount} rodada(s)
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Projetos bíblicos
+            </p>
+            <p className="mt-1 text-xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+              {fmtPct(intel.kpis.biblicalProjectsParticipationPct)}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              Leitura 365 · Estudos · Ações
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
+            <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
+              Convidados recebidos
+            </p>
+            <p className="mt-1 text-2xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+              {intel.kpis.guestsReceivedCount}
+            </p>
+            <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+              visitantes confirmados
+            </p>
+          </div>
+
+          <div className="col-span-2 rounded-xl border border-[#d6c39a] bg-[#faf7f0] p-3.5 sm:col-span-2 dark:border-[#4a3a14] dark:bg-[#120e06]">
+            <p className="text-[11px] font-semibold text-[#7a540e] dark:text-[#d9b24c]">
+              Evolução geral do grupo (vs período anterior)
+            </p>
+            <div className="mt-1 flex items-center gap-2">
+              {intel.kpis.groupEvolutionTrend === 'crescimento' ? (
+                <TrendingUp className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+              ) : intel.kpis.groupEvolutionTrend === 'reducao' ? (
+                <TrendingDown className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+              ) : (
+                <Sparkles className="h-5 w-5 text-[#9a6f18] dark:text-[#d9b24c]" />
+              )}
+              <p className="text-xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                {intel.kpis.groupEvolutionDeltaPct !== null
+                  ? `${intel.kpis.groupEvolutionDeltaPct > 0 ? '+' : ''}${intel.kpis.groupEvolutionDeltaPct}%`
+                  : 'Sem base anterior'}
+              </p>
+            </div>
+            <p className="text-[11px] text-[#5a5143] dark:text-[#b5ac96]">
+              {intel.previousRange
+                ? `Comparativo com ${intel.previousRange.label}`
+                : 'Visão histórica acumulada'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 5.2 — HERO VISUAL HIGHLIGHT: EVOLUÇÃO DOS CASAIS E INTEGRANTES */}
+      <section
+        aria-label="Evolução dos Casais e Integrantes"
+        data-testid="overview-hero-evolution-chart"
+        className="rounded-2xl border-2 border-[#d6c39a] bg-white p-4 shadow-sm sm:p-5 dark:border-[#6e5519] dark:bg-[#080808]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-serif-display text-lg font-bold text-[#1e1b14] sm:text-xl dark:text-[#f5dc8e]">
+            Evolução dos Casais e Integrantes ({heroChartData.length})
+          </h3>
+
+          <div
+            role="group"
+            aria-label="Alternar visualização do gráfico"
+            className="inline-flex rounded-xl border border-[#d6c39a] bg-[#faf7f0] p-1 dark:border-[#4a3a14] dark:bg-black"
+          >
+            <button
+              type="button"
+              data-testid="hero-toggle-casal"
+              aria-pressed={heroViewMode === 'casal'}
+              onClick={() => setHeroViewMode('casal')}
+              className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition-colors ${
+                heroViewMode === 'casal'
+                  ? 'bg-[#9a6f18] text-white dark:bg-[#d9b24c] dark:text-black'
+                  : 'text-[#5a5143] hover:text-[#1e1b14] dark:text-[#c8bfa8]'
+              }`}
+            >
+              Por Casal ({intel.coupleEvolutionSeries.length})
             </button>
             <button
               type="button"
-              onClick={() => onNavigatePlanner({ month: metrics.currentMonth })}
-              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#7a540e] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
+              data-testid="hero-toggle-integrante"
+              aria-pressed={heroViewMode === 'integrante'}
+              onClick={() => setHeroViewMode('integrante')}
+              className={`min-h-[34px] rounded-lg px-3 text-xs font-semibold transition-colors ${
+                heroViewMode === 'integrante'
+                  ? 'bg-[#9a6f18] text-white dark:bg-[#d9b24c] dark:text-black'
+                  : 'text-[#5a5143] hover:text-[#1e1b14] dark:text-[#c8bfa8]'
+              }`}
             >
-              <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Planejar calendário</span>
+              Por Integrante ({intel.memberEvolutionSeries.length})
             </button>
           </div>
         </div>
 
-        {/* 5 Strategic KPIs */}
-        <div
-          className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
-          data-testid="guide-strategic-kpis"
-        >
-          {strategicKpis.map((kpi) => (
-            <button
-              key={kpi.id}
-              type="button"
-              data-testid={kpi.id}
-              onClick={kpi.onClick}
-              className="rounded-xl border border-[#e3d7be] bg-white p-3.5 text-left transition-colors hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-[#080808] dark:hover:border-[#d9b24c]"
-            >
-              <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#c8bfa8]">
-                {kpi.label}
-              </p>
-              <p className={`mt-1 text-2xl font-semibold tracking-tight tabular-nums ${kpi.tone}`}>
-                {kpi.value}
-              </p>
-              <p className="mt-0.5 truncate text-[11px] text-[#7a6f5d] dark:text-[#a69d88]">
-                {kpi.sub}
-              </p>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Strategic Decision Grid: Upcoming Meetings, Notices, Follow-up Pendencies */}
-      <section
-        aria-label="Agenda, avisos e pendências de acompanhamento"
-        className="grid gap-4 lg:grid-cols-3"
-      >
-        {/* 1. Próximas reuniões e eventos */}
-        <article className="flex flex-col justify-between rounded-xl border border-[#e3d7be] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#9a6f18] dark:text-[#d9b24c]">
-                <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Próximas Reuniões</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigatePlanner({ month: metrics.currentMonth })}
-                className="text-xs font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-              >
-                Planejamento
-              </button>
-            </div>
-
-            {metrics.upcomingMeetings.length === 0 ? (
-              <p className="mt-3 text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-                Nenhuma reunião pendente encontrada neste ano.
-              </p>
-            ) : (
-              <ul className="mt-2.5 divide-y divide-[#efe6d2] dark:divide-[#241c0c]">
-                {metrics.upcomingMeetings.slice(0, 3).map((evt, idx) => (
-                  <li key={evt.id} className="py-2 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                          {evt.title}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-[#6b5f4d] tabular-nums dark:text-[#c8bfa8]">
-                          {formatShortDate(evt.date)} · {getWeekdayPtBr(evt.date)} ·{' '}
-                          {evt.time || '20:00'}
-                        </p>
-                        {evt.host && (
-                          <p className="truncate text-[11px] text-[#7a6f5d] dark:text-[#a69d88]">
-                            Anfitrião: {evt.host}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNavigatePlanner({
-                              month: Number(evt.date.slice(5, 7)) || metrics.currentMonth,
-                              meetingId: evt.id,
-                            })
-                          }
-                          title="Configurar no Planejamento"
-                          className="rounded-md border border-[#d6c39a] p-1 text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:text-[#f5dc8e]"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                        {idx === 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onOpenAttendanceTab({ eventId: evt.id, mode: 'chamada' })
-                            }
-                            title="Abrir chamada na aba Frequência"
-                            className="rounded-md bg-[#9a6f18] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#7a540e] dark:bg-[#d9b24c] dark:text-black"
-                          >
-                            Chamada
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {metrics.nextMeetingStudy && (
-              <div className="mt-2.5 rounded-lg border border-[#efe6d2] bg-[#faf7f0] px-3 py-2 text-[11px] dark:border-[#2c220d] dark:bg-black">
-                <p className="flex items-center gap-1 font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
-                  <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">Estudo: {metrics.nextMeetingStudy.title}</span>
-                </p>
-                {metrics.nextMeetingStudy.mainBibleText && (
-                  <p className="mt-0.5 text-[#6b5f4d] dark:text-[#c8bfa8]">
-                    {metrics.nextMeetingStudy.mainBibleText}
-                    {metrics.nextMeetingStudy.minister
-                      ? ` · Min.: ${metrics.nextMeetingStudy.minister}`
-                      : ''}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        </article>
-
-        {/* 2. Avisos e compromissos importantes */}
-        <article className="flex flex-col justify-between rounded-xl border border-[#e3d7be] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#9a6f18] dark:text-[#d9b24c]">
-                <BellRing className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Avisos e Compromissos</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigatePlanner({ month: metrics.currentMonth, openTheme: true })}
-                className="text-xs font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-              >
-                Tema do mês
-              </button>
-            </div>
-
-            {metrics.importantNotices.length === 0 ? (
-              <p className="mt-3 text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-                Nenhum aviso pendente para o período. Configure temas ou observações das reuniões no
-                Planejamento.
-              </p>
-            ) : (
-              <ul className="mt-2.5 divide-y divide-[#efe6d2] dark:divide-[#241c0c]">
-                {metrics.importantNotices.map((notice) => (
-                  <li key={notice.id} className="py-2 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                          {notice.title}
-                        </p>
-                        <p className="mt-0.5 line-clamp-2 text-[11px] text-[#6b5f4d] dark:text-[#c8bfa8]">
-                          {notice.detail}
-                        </p>
-                      </div>
-                      {notice.kind === 'aniversario' ? (
-                        <button
-                          type="button"
-                          onClick={onOpenBirthdays}
-                          className="shrink-0 text-[11px] font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-                        >
-                          Ver
-                        </button>
-                      ) : notice.eventId ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onNavigatePlanner({
-                              month: Number(notice.date.slice(5, 7)) || metrics.currentMonth,
-                              meetingId: notice.eventId,
-                            })
-                          }
-                          className="shrink-0 text-[11px] font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-                        >
-                          Editar
-                        </button>
-                      ) : (
-                        <Sparkles
-                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="mt-3 flex items-center justify-between border-t border-[#efe6d2] pt-2.5 text-[11px] dark:border-[#241c0c]">
-            <span className="inline-flex items-center gap-1 text-[#6b5f4d] dark:text-[#c8bfa8]">
-              <Cake className="h-3.5 w-3.5 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
-              <span>
-                {metrics.birthdaysThisMonth.length} aniversariante(s) em {metrics.currentMonthName}
-              </span>
-            </span>
-            <button
-              type="button"
-              onClick={onOpenBirthdays}
-              className="font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-            >
-              Abrir lista
-            </button>
-          </div>
-        </article>
-
-        {/* 3. Pendências de acompanhamento */}
-        <article className="flex flex-col justify-between rounded-xl border border-[#e3d7be] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#991b1b] dark:text-[#fca5a5]">
-                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>Acompanhamento ({totalPendingFollowUps})</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onOpenAttendanceTab({ mode: 'historico', statusFilter: 'afastando' })}
-                className="text-xs font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-              >
-                Frequência
-              </button>
-            </div>
-
-            {metrics.attentionCouples.length === 0 && pendingActions.length === 0 ? (
-              <p className="mt-3 text-xs text-[#166534] dark:text-[#72e0a1]">
-                Nenhuma pendência pastoral aberta. Todos os membros ativos estão acompanhando bem.
-              </p>
-            ) : (
-              <ul className="mt-2.5 divide-y divide-[#efe6d2] dark:divide-[#241c0c]">
-                {metrics.attentionCouples.slice(0, 3).map((item) => (
-                  <li
-                    key={item.coupleId}
-                    className="flex items-center justify-between gap-2 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                        {item.shortName}
-                      </p>
-                      <p className="truncate text-[11px] text-[#991b1b] dark:text-[#fca5a5]">
-                        {item.attentionReason}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenAttendanceTab({ mode: 'historico', coupleId: item.coupleId })
-                      }
-                      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#d6c39a] px-2 py-1 text-[11px] font-medium text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:text-[#f5dc8e]"
-                    >
-                      <span>Ver</span>
-                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-
-                {pendingActions.slice(0, 2).map((act) => (
-                  <li
-                    key={act.id}
-                    className="flex items-center justify-between gap-2 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                        {act.title}
-                      </p>
-                      <p className="truncate text-[11px] text-[#6b5f4d] tabular-nums dark:text-[#c8bfa8]">
-                        {formatShortDate(act.date)} · {act.targetAudience}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleEditAction(act)}
-                      className="shrink-0 text-[11px] font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-                    >
-                      Ação
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#efe6d2] pt-2.5 text-[11px] dark:border-[#241c0c]">
-            <button
-              type="button"
-              onClick={() => onOpenMembersTab(undefined, 'atencao')}
-              className="font-medium text-[#7a540e] hover:underline dark:text-[#f5dc8e]"
-            >
-              Filtrar em Membros
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdminDrawerOpen(true)}
-              className="font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-            >
-              + Nova ação pastoral
-            </button>
-          </div>
-        </article>
-      </section>
-
-      {/* General Group Health Summary Strip */}
-      <section
-        aria-label="Resumo geral da situação do grupo"
-        className="grid gap-4 md:grid-cols-2"
-      >
-        <article className="rounded-xl border border-[#e3d7be] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-              Situação Geral do Grupo
-            </h3>
-            <button
-              type="button"
-              onClick={onNavigateReports}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-            >
-              <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Relatórios</span>
-            </button>
-          </div>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center tabular-nums">
-            <button
-              type="button"
-              onClick={() => onOpenAttendanceTab({ mode: 'historico', statusFilter: 'regular' })}
-              className="rounded-lg border border-[#e8dec9] bg-[#faf7f0] p-2.5 transition-colors hover:border-[#166534] dark:border-[#2b220d] dark:bg-black"
-            >
-              <p className="text-xl font-bold text-[#166534] dark:text-[#72e0a1]">
-                {metrics.regularCouplesCount}
-              </p>
-              <p className="text-[11px] text-[#6b5f4d] dark:text-[#c8bfa8]">Regulares</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenAttendanceTab({ mode: 'historico', statusFilter: 'afastando' })}
-              className="rounded-lg border border-[#e8dec9] bg-[#faf7f0] p-2.5 transition-colors hover:border-[#b84a14] dark:border-[#2b220d] dark:bg-black"
-            >
-              <p className="text-xl font-bold text-[#b84a14] dark:text-[#ffc069]">
-                {metrics.driftingCouplesCount}
-              </p>
-              <p className="text-[11px] text-[#6b5f4d] dark:text-[#c8bfa8]">Em atenção</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenMembersTab(undefined, 'afastado')}
-              className="rounded-lg border border-[#e8dec9] bg-[#faf7f0] p-2.5 transition-colors hover:border-[#991b1b] dark:border-[#2b220d] dark:bg-black"
-            >
-              <p className="text-xl font-bold text-[#991b1b] dark:text-[#fca5a5]">
-                {metrics.inactiveCouplesCount}
-              </p>
-              <p className="text-[11px] text-[#6b5f4d] dark:text-[#c8bfa8]">Inativos</p>
-            </button>
-          </div>
-        </article>
-
-        <article className="rounded-xl border border-[#e3d7be] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-              Recém-chegados e Visitantes
-            </h3>
-            <button
-              type="button"
-              onClick={() => onOpenMembersTab(undefined, 'novo')}
-              className="text-xs font-medium text-[#9a6f18] hover:underline dark:text-[#d9b24c]"
-            >
-              Abrir em Membros
-            </button>
-          </div>
-          {metrics.recentCouples.length === 0 ? (
-            <p className="mt-3 text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Nenhum novo casal ou visitante em integração no momento. Atualize a situação direto no
-              Cadastro de Membros.
-            </p>
-          ) : (
-            <ul className="mt-2 divide-y divide-[#efe6d2] dark:divide-[#241c0c]">
-              {metrics.recentCouples.slice(0, 4).map((c) => (
-                <li key={c.id} className="flex items-center justify-between gap-2 py-1.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => onOpenMembersTab(c.id)}
-                    className="truncate font-medium text-[#1e1b14] hover:text-[#9a6f18] dark:text-[#f5efe0] dark:hover:text-[#f5dc8e]"
-                  >
-                    {getCoupleFirstNames(c)}
-                  </button>
-                  <span className="shrink-0 text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
-                    {c.groupStatus === 'visitante' ? 'Visitante' : 'Novo casal'}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </article>
-      </section>
-
-      {/* Evolution Charts */}
-      <section aria-label="Gráficos de evolução do grupo" className="grid gap-5 lg:grid-cols-12">
-        <div className="rounded-xl border border-[#e3d7be] bg-white p-5 lg:col-span-7 dark:border-[#3e3115] dark:bg-[#080808]">
-          <div className="mb-3">
-            <h3 className="font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-              Evolução do Grupo e Frequência Mensal ({calendarYear})
-            </h3>
-            <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Reuniões realizadas por mês e taxa média de presença dos membros ativos (%) —
-              reuniões canceladas são excluídas da média.
-            </p>
-          </div>
-          <div className="h-[240px] w-full">
+        {/* Scrollable Comparative Bar Chart sized so EVERY couple/member name is readable */}
+        <div className="mt-4 max-h-[540px] overflow-y-auto rounded-xl border border-[#efe6d2] bg-[#faf7f0]/40 p-2 sm:p-3 dark:border-[#241c0c] dark:bg-black/50">
+          <div style={{ width: '100%', height: heroChartHeight }}>
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={evolution} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#8f6f22" strokeOpacity={0.2} />
-                <XAxis dataKey="monthShort" tick={{ fontSize: 11, fill: '#9a8f7a' }} />
-                <YAxis
-                  yAxisId="left"
+              <BarChart
+                data={heroChartData}
+                layout="vertical"
+                margin={{ top: 8, right: 20, left: 8, bottom: 8 }}
+                barGap={3}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#d6c39a" opacity={0.3} />
+                <XAxis
+                  type="number"
                   domain={[0, 100]}
-                  tick={{ fontSize: 11, fill: '#9a8f7a' }}
-                  unit="%"
+                  tickFormatter={(v) => `${v}%`}
+                  tick={{ fontSize: 11, fill: '#8a7a5a' }}
                 />
+                <YAxis
+                  type="category"
+                  dataKey="name"
+                  width={150}
+                  tick={{ fontSize: 11, fill: '#9a7a38', fontWeight: 600 }}
+                />
+                <Tooltip
+                  content={({ active, payload }) => {
+                    if (!active || !payload || payload.length === 0) return null;
+                    const item = payload[0]?.payload as (typeof heroChartData)[number];
+                    return (
+                      <div className="rounded-xl border border-[#d6c39a] bg-white/95 p-3 text-xs shadow-lg dark:border-[#4a3a14] dark:bg-[#0d0d0d]/95">
+                        <p className="font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+                          {item.fullName}
+                        </p>
+                        <div className="mt-1.5 space-y-1 text-[#3b3428] dark:text-[#dcd3be]">
+                          <p>
+                            Presença: <strong>{item.rawPresenca}</strong> · Frequência:{' '}
+                            <strong>
+                              {item.rawFrequencia !== null ? `${item.rawFrequencia}%` : 'Sem registro'}
+                            </strong>
+                          </p>
+                          <p>
+                            Roleta da Verdade: <strong>{item.rawRoletaPts} pts</strong>
+                          </p>
+                          <p>
+                            Projetos / Atividades: <strong>{item.rawProjetos}</strong>
+                          </p>
+                          <p>
+                            Evolução vs período anterior:{' '}
+                            <strong>
+                              {item.rawEvolucao !== null
+                                ? `${item.rawEvolucao > 0 ? '+' : ''}${item.rawEvolucao}%`
+                                : 'Sem base'}
+                            </strong>
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  }}
+                />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar
+                  dataKey="frequencia"
+                  name="Frequência (%)"
+                  fill="#9a6f18"
+                  radius={[0, 4, 4, 0]}
+                  barSize={10}
+                />
+                <Bar
+                  dataKey="roleta"
+                  name="Roleta (índice rel.)"
+                  fill="#2d8a61"
+                  radius={[0, 4, 4, 0]}
+                  barSize={10}
+                />
+                <Bar
+                  dataKey="projetos"
+                  name="Projetos Bíblicos (%)"
+                  fill="#3b6ea5"
+                  radius={[0, 4, 4, 0]}
+                  barSize={10}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Interactive Clickable Couple Directory Cards */}
+        <div className="mt-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {intel.coupleEvolutionSeries.map((row) => (
+              <button
+                key={row.coupleId}
+                type="button"
+                data-testid={`overview-couple-card-${row.coupleId}`}
+                onClick={() => setSelectedCoupleId(row.coupleId)}
+                className="flex items-center justify-between gap-2 rounded-xl border border-[#efe6d2] bg-[#faf7f0]/60 px-3 py-2.5 text-left transition-colors hover:border-[#9a6f18] hover:bg-[#faf2df] dark:border-[#2b220f] dark:bg-black/70 dark:hover:border-[#d9b24c]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-[#1e1b14] dark:text-[#f5efe0]">
+                    {row.shortName}
+                  </p>
+                  <p className="mt-0.5 text-[11px] tabular-nums text-[#6b5f4d] dark:text-[#b5ac96]">
+                    Freq.: <strong>{fmtPct(row.frequenciaPct)}</strong> · Roleta:{' '}
+                    <strong>{row.roletaPoints} pts</strong> · Proj.: {row.projetosCount}
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]" />
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* SECTION 5.3 & 5.4 — EVOLUÇÃO POR PERÍODO + FREQUÊNCIA E PRESENÇA */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <section
+          aria-label="Evolução por período"
+          className="rounded-xl border border-[#e3d7be] bg-white p-5 lg:col-span-7 dark:border-[#3e3115] dark:bg-[#080808]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+              Evolução por Período · {intel.range.label}
+            </h3>
+          </div>
+
+          <div className="mt-4 h-[250px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <ComposedChart data={intel.periodTimeline} margin={{ top: 8, right: 12, left: -14, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#d6c39a" opacity={0.25} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#8a7a5a' }} />
+                <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#8a7a5a' }} />
                 <YAxis
                   yAxisId="right"
                   orientation="right"
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#9a8f7a' }}
+                  domain={[0, 100]}
+                  tickFormatter={(v) => `${v}%`}
+                  tick={{ fontSize: 11, fill: '#2d8a61' }}
                 />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#111111',
-                    borderColor: '#4a3a14',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: '#f5efe0',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Bar
-                  yAxisId="right"
-                  dataKey="completedMeetings"
+                  yAxisId="left"
+                  dataKey="reunioesRealizadas"
                   name="Reuniões realizadas"
-                  fill="#d9b24c"
+                  fill="#9a6f18"
                   radius={[4, 4, 0, 0]}
-                  maxBarSize={24}
+                />
+                <Bar
+                  yAxisId="left"
+                  dataKey="roletaRodadas"
+                  name="Rodadas Roleta"
+                  fill="#3b6ea5"
+                  radius={[4, 4, 0, 0]}
                 />
                 <Line
-                  yAxisId="left"
+                  yAxisId="right"
                   type="monotone"
-                  dataKey="avgAttendancePct"
-                  name="Frequência média (%)"
-                  stroke="#22c55e"
+                  dataKey="frequenciaPct"
+                  name="Frequência (%)"
+                  stroke="#2d8a61"
                   strokeWidth={2.5}
                   dot={{ r: 3 }}
                 />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
 
-        <div className="rounded-xl border border-[#e3d7be] bg-white p-5 lg:col-span-5 dark:border-[#3e3115] dark:bg-[#080808]">
-          <div className="mb-3">
-            <h3 className="font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-              Crescimento e Visitantes por Mês
-            </h3>
-            <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Comparativo mensal de novos casais/membros integrados e convidados confirmados.
-            </p>
-          </div>
-          <div className="h-[240px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={evolution} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#8f6f22" strokeOpacity={0.2} />
-                <XAxis dataKey="monthShort" tick={{ fontSize: 11, fill: '#9a8f7a' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#9a8f7a' }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#111111',
-                    borderColor: '#4a3a14',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: '#f5efe0',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '11px' }} />
-                <Bar
-                  dataKey="newCouplesCount"
-                  name="Novos no mês"
-                  fill="#9a6f18"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={18}
-                />
-                <Bar
-                  dataKey="visitorsCount"
-                  name="Convidados"
-                  fill="#3b82f6"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={18}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </section>
-
-      {/* Collapsible Leadership & Pastoral Actions Drawer */}
-      <section className="rounded-xl border border-[#e3d7be] bg-white dark:border-[#3e3115] dark:bg-[#080808]">
-        <button
-          type="button"
-          onClick={() => setAdminDrawerOpen((prev) => !prev)}
-          aria-expanded={adminDrawerOpen}
-          className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left"
+        <section
+          aria-label="Frequência e presença"
+          className="rounded-xl border border-[#e3d7be] bg-white p-5 lg:col-span-5 dark:border-[#3e3115] dark:bg-[#080808]"
         >
-          <div className="flex flex-wrap items-center gap-3">
-            <ShieldCheck className="h-4 w-4 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                Liderança do Grupo e Ações Pastorais
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-serif-display inline-flex items-center gap-1.5 text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+              <UserCheck className="h-4 w-4" />
+              <span>Frequência e Presença</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => onOpenAttendanceTab({ mode: 'chamada' })}
+              className="text-xs font-semibold text-[#8a6212] hover:underline dark:text-[#f5dc8e]"
+            >
+              Abrir chamada
+            </button>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[#6b5f4d] dark:text-[#b5ac96]">Média por reunião</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                {intel.attendanceSummary.avgCouplesPerMeeting !== null
+                  ? `${intel.attendanceSummary.avgCouplesPerMeeting} casais`
+                  : 'Sem registro'}
               </p>
-              <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-                Guia: {currentLeaders.guia?.name || 'Não definido'} · Aprendiz:{' '}
-                {currentLeaders.aprendiz?.name || 'A definir'} · {pendingActions.length} ação(ões)
-                em andamento
+            </div>
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[#6b5f4d] dark:text-[#b5ac96]">Casais regulares</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                {intel.attendanceSummary.regularCouplesCount}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[#6b5f4d] dark:text-[#b5ac96]">Presenças parciais</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                {intel.attendanceSummary.totalPartialPresences}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[#6b5f4d] dark:text-[#b5ac96]">Cuidado pastoral</p>
+              <p className="mt-0.5 text-lg font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                {intel.attendanceSummary.attentionCouplesCount}
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-[#7a540e] dark:text-[#f5dc8e]">
-            <span>{adminDrawerOpen ? 'Recolher' : 'Gerenciar'}</span>
-            {adminDrawerOpen ? (
-              <ChevronUp className="h-4 w-4" aria-hidden="true" />
+
+          <div className="mt-3.5 border-t border-[#efe6d2] pt-3 dark:border-[#241c0c]">
+            <p className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
+              <Heart className="h-3.5 w-3.5" />
+              <span>Casais para acompanhamento carinhoso</span>
+            </p>
+            {intel.attendanceSummary.driftingCouples.length === 0 ? (
+              <p className="text-xs text-[#6b5f4d] dark:text-[#a69d88]">
+                Nenhum casal sinalizado para atenção especial no momento.
+              </p>
             ) : (
-              <ChevronDown className="h-4 w-4" aria-hidden="true" />
-            )}
-          </span>
-        </button>
-
-        {adminDrawerOpen && (
-          <div className="grid gap-6 border-t border-[#efe6d2] p-5 lg:grid-cols-12 dark:border-[#241c0c]">
-            {/* Left: Leadership */}
-            <div className="space-y-4 lg:col-span-5">
-              <div className="flex items-center justify-between">
-                <h3 className="font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-                  Liderança Atual
-                </h3>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openSubstituteLeader('guia')}
-                    className="rounded-lg border border-[#d6c39a] px-2.5 py-1 text-[11px] font-medium text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:text-[#f5dc8e]"
-                  >
-                    Substituir Guia
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openSubstituteLeader('aprendiz')}
-                    className="rounded-lg border border-[#d6c39a] px-2.5 py-1 text-[11px] font-medium text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:text-[#f5dc8e]"
-                  >
-                    Substituir Aprendiz
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                {(['guia', 'aprendiz'] as LeadershipRole[]).map((role) => {
-                  const person = role === 'guia' ? currentLeaders.guia : currentLeaders.aprendiz;
-                  return (
-                    <div
-                      key={role}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[#efe6d2] p-3 dark:border-[#2b220d]"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#9a6f18] dark:text-[#d9b24c]">
-                          {role === 'guia' ? 'Guia do Grupo' : 'Aprendiz do Guia'}
-                        </p>
-                        <p className="truncate text-sm font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                          {person?.name || 'Não definido'}
-                        </p>
-                        <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-                          {person?.periodStart ? `Desde ${person.periodStart}` : 'Sem período'}
-                          {person?.phone ? ` · ${person.phone}` : ''}
-                        </p>
-                      </div>
-                      {person && (
-                        <button
-                          type="button"
-                          onClick={() => openEditLeader(person)}
-                          className="shrink-0 rounded-lg border border-[#d6c39a] px-2.5 py-1 text-xs font-medium text-[#7a540e] dark:border-[#4a3a14] dark:text-[#f5dc8e]"
-                        >
-                          Editar
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {(editingLeaderId || substitutingRole) && (
-                <form
-                  onSubmit={handleSaveLeader}
-                  className="space-y-2.5 rounded-lg border border-[#d6c39a] bg-[#faf7f0] p-3.5 dark:border-[#4a3a14] dark:bg-black"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
-                      {substitutingRole
-                        ? `Novo ${substitutingRole === 'guia' ? 'Guia' : 'Aprendiz'}`
-                        : 'Editar liderança'}
-                    </p>
+              <ul className="space-y-1.5">
+                {intel.attendanceSummary.driftingCouples.slice(0, 4).map((c) => (
+                  <li key={c.coupleId}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingLeaderId(null);
-                        setSubstitutingRole(null);
-                      }}
-                      className="text-[#6b5f4d] hover:text-[#1e1b14] dark:text-[#c8bfa8]"
+                      onClick={() => setSelectedCoupleId(c.coupleId)}
+                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-50/50 px-2.5 py-1.5 text-left text-xs hover:border-amber-500 dark:bg-amber-950/20"
                     >
-                      <X className="h-4 w-4" />
+                      <span className="truncate font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                        {c.shortName}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-amber-800 dark:text-amber-300">
+                        {c.attentionReason || 'Acompanhar'}
+                      </span>
                     </button>
-                  </div>
-                  <select
-                    value={leaderMemberKey}
-                    onChange={(e) => handleSelectMemberForLeader(e.target.value)}
-                    className="min-h-[36px] w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-[#0d0d0d] dark:text-[#f5efe0]"
-                  >
-                    <option value="">Selecionar membro cadastrado...</option>
-                    {leadershipMemberOptions.map((opt) => (
-                      <option key={opt.key} value={opt.key}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={leaderName}
-                    onChange={(e) => setLeaderName(e.target.value)}
-                    placeholder="Nome completo"
-                    className="min-h-[36px] w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-[#0d0d0d] dark:text-[#f5efe0]"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={leaderPhone}
-                      onChange={(e) => setLeaderPhone(e.target.value)}
-                      placeholder="Telefone"
-                      className="min-h-[36px] w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-[#0d0d0d] dark:text-[#f5efe0]"
-                    />
-                    <input
-                      type="text"
-                      value={leaderPeriodStart}
-                      onChange={(e) => setLeaderPeriodStart(e.target.value)}
-                      placeholder="Desde (ex: 2027)"
-                      className="min-h-[36px] w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-[#0d0d0d] dark:text-[#f5efe0]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#9a6f18] px-3 py-1 text-xs font-semibold text-white dark:bg-[#d9b24c] dark:text-black"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>Salvar liderança</span>
-                  </button>
-                </form>
-              )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+      </div>
 
-              {/* Apprentice permissions */}
-              <div className="rounded-lg border border-[#efe6d2] p-3 dark:border-[#2b220d]">
-                <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                  <UserCheck className="h-3.5 w-3.5 text-[#9a6f18] dark:text-[#d9b24c]" />
-                  <span>Permissões do Aprendiz</span>
-                </p>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  {(
-                    [
-                      ['canPlanMeetings', 'Planejar reuniões'],
-                      ['canTakeAttendance', 'Registrar presenças'],
-                      ['canAccessCare', 'Acompanhamento pastoral'],
-                      ['canPlanActions', 'Gerenciar ações'],
-                    ] as [keyof ApprenticePermissions, string][]
-                  ).map(([permKey, label]) => (
-                    <label
-                      key={permKey}
-                      className="flex cursor-pointer items-center gap-2 text-[#4a4235] dark:text-[#c8bfa8]"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={leadership.apprenticePermissions[permKey]}
-                        onChange={() => handleTogglePermission(permKey)}
-                        className="h-3.5 w-3.5 accent-[#9a6f18] dark:accent-[#d9b24c]"
-                      />
-                      <span>{label}</span>
-                    </label>
-                  ))}
+      {/* SECTION 5.5 & 5.6 — ROLETA DA VERDADE + PROJETOS BÍBLICOS */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <section
+          aria-label="Roleta da Verdade integrada"
+          data-testid="overview-roleta-section"
+          className="rounded-xl border border-[#e3d7be] bg-white p-5 dark:border-[#3e3115] dark:bg-[#080808]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-serif-display inline-flex items-center gap-1.5 text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+              <Dices className="h-4 w-4" />
+              <span>Roleta da Verdade</span>
+            </h3>
+            {onOpenRoleta && (
+              <button
+                type="button"
+                onClick={onOpenRoleta}
+                className="text-xs font-semibold text-[#8a6212] hover:underline dark:text-[#f5dc8e]"
+              >
+                Abrir Roleta
+              </button>
+            )}
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">Rodadas</p>
+              <p className="text-lg font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                {intel.roletaSummary.roundsCount}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">Perguntas</p>
+              <p className="text-lg font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                {intel.roletaSummary.questionsAnswered}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">Aproveitamento</p>
+              <p className="text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                {fmtPct(intel.roletaSummary.accuracyPct)}
+              </p>
+            </div>
+            <div className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 dark:border-[#2b220f] dark:bg-black/60">
+              <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">Pontos</p>
+              <p className="text-lg font-bold tabular-nums text-[#7a540e] dark:text-[#f5dc8e]">
+                {intel.roletaSummary.hasScoringData ? intel.roletaSummary.totalPoints : '—'}
+              </p>
+            </div>
+          </div>
+
+          {intel.roletaSummary.topCategories.length > 0 ? (
+            <div className="mt-4 space-y-2">
+              <p className="text-xs font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
+                Categorias bíblicas mais trabalhadas
+              </p>
+              {intel.roletaSummary.topCategories.slice(0, 5).map((cat) => (
+                <div key={cat.id} className="space-y-0.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
+                      {cat.name}
+                    </span>
+                    <span className="tabular-nums text-[#6b5f4d] dark:text-[#b5ac96]">
+                      {cat.count} ({cat.pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#efe6d2] dark:bg-[#1f190c]">
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${cat.pct}%`, backgroundColor: cat.color }}
+                    />
+                  </div>
                 </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-4 rounded-lg border border-dashed border-[#d6c39a] py-4 text-center text-xs text-[#6b5f4d] dark:border-[#3e3115] dark:text-[#a69d88]">
+              Sem rodadas da Roleta da Verdade registradas neste período.
+            </p>
+          )}
+
+          {intel.roletaSummary.recentCorrections.length > 0 && (
+            <div className="mt-4 border-t border-[#efe6d2] pt-3 dark:border-[#241c0c]">
+              <p className="text-xs font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
+                Correções administrativas registradas ({intel.roletaSummary.recentCorrections.length})
+              </p>
+              <ul className="mt-1.5 space-y-1 text-[11px] text-[#5a5143] dark:text-[#c8bfa8]">
+                {intel.roletaSummary.recentCorrections.slice(0, 3).map((entry) => (
+                  <li key={entry.id} className="truncate">
+                    • {entry.coupleName}: {entry.previousPoints} → {entry.newPoints} pts (
+                    {entry.reason})
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+
+        <section
+          aria-label="Projetos e atividades bíblicas"
+          data-testid="overview-biblical-projects-section"
+          className="rounded-xl border border-[#e3d7be] bg-white p-5 dark:border-[#3e3115] dark:bg-[#080808]"
+        >
+          <h3 className="font-serif-display inline-flex items-center gap-1.5 text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+            <BookOpen className="h-4 w-4" />
+            <span>Projetos e Atividades Bíblicas</span>
+          </h3>
+
+          <div className="mt-3 space-y-3">
+            {/* Leitura Bíblica 365 Dias */}
+            <div className="rounded-xl border border-[#efe6d2] bg-[#faf7f0]/60 p-3.5 dark:border-[#2b220f] dark:bg-black/60">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                  Leitura Bíblica 365 Dias
+                </span>
+                <span className="font-bold tabular-nums text-[#7a540e] dark:text-[#f5dc8e]">
+                  {intel.biblicalProjectsSummary.readingCompletedDays}/365 (
+                  {intel.biblicalProjectsSummary.readingPct}%)
+                </span>
+              </div>
+              <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#e6dcc6] dark:bg-[#241c0c]">
+                <div
+                  className="h-full rounded-full bg-[#9a6f18] dark:bg-[#d9b24c]"
+                  style={{ width: `${intel.biblicalProjectsSummary.readingPct}%` }}
+                />
+              </div>
+              <p className="mt-1.5 text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">
+                {intel.biblicalProjectsSummary.readingCompletedDays > 0
+                  ? `${intel.biblicalProjectsSummary.readingNotesCount} anotação(ões) devocional(is) registrada(s).`
+                  : 'Nenhum dia concluído registrado ainda — os dados serão exibidos conforme o grupo avançar.'}
+              </p>
+            </div>
+
+            {/* Estudos & Ações */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl border border-[#efe6d2] bg-[#faf7f0]/60 p-3 dark:border-[#2b220f] dark:bg-black/60">
+                <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">Estudos Bíblicos</p>
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                  {intel.biblicalProjectsSummary.studiesPublished}{' '}
+                  <span className="text-xs font-normal text-[#6b5f4d]">publicado(s)</span>
+                </p>
+                <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+                  {intel.biblicalProjectsSummary.studiesDraft} em rascunho
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#efe6d2] bg-[#faf7f0]/60 p-3 dark:border-[#2b220f] dark:bg-black/60">
+                <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">
+                  Ações e Devocionais
+                </p>
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {intel.biblicalProjectsSummary.actionsCompleted}{' '}
+                  <span className="text-xs font-normal text-[#6b5f4d]">realizada(s)</span>
+                </p>
+                <p className="text-[11px] text-[#6b5f4d] dark:text-[#a69d88]">
+                  {intel.biblicalProjectsSummary.actionsPlanned} planejada(s) ·{' '}
+                  {intel.biblicalProjectsSummary.actionsPending} pendente(s)
+                </p>
               </div>
             </div>
 
-            {/* Right: Pastoral Group Actions */}
-            <div className="space-y-4 lg:col-span-7">
-              <h3 className="font-serif-display flex items-center gap-2 text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-                <HeartHandshake className="h-4 w-4 text-[#9a6f18] dark:text-[#d9b24c]" />
-                <span>Ações Pastorais do Grupo</span>
-              </h3>
-
-              <form onSubmit={handleActionSubmit} className="grid gap-2.5 sm:grid-cols-12">
-                <input
-                  type="text"
-                  value={actionTitle}
-                  onChange={(e) => setActionTitle(e.target.value)}
-                  placeholder="Nova ação (ex: Visita ao casal...)"
-                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] sm:col-span-5 dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
-                />
-                <select
-                  value={actionCategory}
-                  onChange={(e) => setActionCategory(e.target.value as GroupActionCategory)}
-                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] sm:col-span-3 dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
-                >
-                  {Object.entries(ACTION_CATEGORY_LABELS).map(([k, lbl]) => (
-                    <option key={k} value={k}>
-                      {lbl}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="date"
-                  value={actionDate}
-                  onChange={(e) => setActionDate(e.target.value)}
-                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] tabular-nums sm:col-span-4 dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
-                />
-                <input
-                  type="text"
-                  value={actionObjective}
-                  onChange={(e) => setActionObjective(e.target.value)}
-                  placeholder="Objetivo ou observação"
-                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] sm:col-span-6 dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
-                />
-                <select
-                  value={actionCoupleId}
-                  onChange={(e) => setActionCoupleId(e.target.value)}
-                  className="min-h-[38px] rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] sm:col-span-3 dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
-                >
-                  <option value="">Todos os casais</option>
-                  {couples.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {getCoupleFirstNames(c)}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="submit"
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg bg-[#9a6f18] px-3 text-xs font-semibold text-white hover:bg-[#7a540e] sm:col-span-3 dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{editingActionId ? 'Atualizar' : 'Adicionar'}</span>
-                </button>
-                {actionError && (
-                  <p className="text-xs text-red-600 sm:col-span-12 dark:text-red-400">
-                    {actionError}
-                  </p>
-                )}
-              </form>
-
-              {actions.length === 0 ? (
-                <p className="py-3 text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-                  Nenhuma ação pastoral registrada ainda.
+            {/* Quick Pastoral Actions List */}
+            {actions.length > 0 && (
+              <div className="border-t border-[#efe6d2] pt-3 dark:border-[#241c0c]">
+                <p className="mb-2 text-xs font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
+                  Ações pastorais recentes
                 </p>
-              ) : (
-                <ul className="divide-y divide-[#efe6d2] dark:divide-[#241c0c]">
-                  {actions.slice(0, 8).map((act) => (
+                <ul className="space-y-1.5">
+                  {actions.slice(0, 3).map((act) => (
                     <li
                       key={act.id}
-                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-[#efe6d2] px-2.5 py-1.5 text-xs dark:border-[#2b220f]"
                     >
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                          {act.title}
-                        </p>
-                        <p className="text-[11px] text-[#6b5f4d] dark:text-[#c8bfa8]">
-                          {formatShortDate(act.date)} · {ACTION_CATEGORY_LABELS[act.category]} ·{' '}
-                          {act.targetAudience}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <select
-                          aria-label={`Situação da ação ${act.title}`}
-                          value={act.status}
-                          onChange={(e) =>
-                            onUpdateActionStatus(act.id, e.target.value as ActionStatus)
-                          }
-                          className="min-h-[30px] rounded-md border border-[#d6c39a] bg-white px-2 text-[11px] font-medium text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
-                        >
-                          {Object.entries(ACTION_STATUS_LABELS).map(([k, lbl]) => (
-                            <option key={k} value={k}>
-                              {lbl}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleEditAction(act)}
-                          title="Editar ação"
-                          className="rounded-md border border-[#d6c39a] p-1.5 text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:text-[#f5dc8e]"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteAction(act.id)}
-                          title="Excluir ação"
-                          className="rounded-md border border-red-300 p-1.5 text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/30"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      <span className="truncate text-[#1e1b14] dark:text-[#f5efe0]">
+                        {formatShortDate(act.date)} · {act.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateActionStatus(
+                            act.id,
+                            act.status === 'realizada' ? 'planejada' : 'realizada'
+                          )
+                        }
+                        className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                          act.status === 'realizada'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                        }`}
+                      >
+                        {act.status === 'realizada' ? 'Realizada' : 'Marcar realizada'}
+                      </button>
                     </li>
                   ))}
                 </ul>
-              )}
-            </div>
+              </div>
+            )}
           </div>
-        )}
+        </section>
+      </div>
+
+      {/* SECTION 5.7 — ACOMPANHAMENTO DAS ATIVIDADES E LINHA DO TEMPO COMPACTA */}
+      <section
+        aria-label="Acompanhamento das atividades e linha do tempo"
+        data-testid="overview-activities-timeline"
+        className="rounded-xl border border-[#e3d7be] bg-white p-5 dark:border-[#3e3115] dark:bg-[#080808]"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-serif-display inline-flex items-center gap-1.5 text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+            <CalendarCheck2 className="h-4 w-4" />
+            <span>Situação das Atividades e Próximos Eventos</span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigatePlanner()}
+            className="text-xs font-semibold text-[#8a6212] hover:underline dark:text-[#f5dc8e]"
+          >
+            Planejamento
+          </button>
+        </div>
+
+        {/* Status counters */}
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            { label: 'Planejadas', value: intel.activityLifecycle.planejadas, tone: 'text-[#7a540e] dark:text-[#f5dc8e]' },
+            { label: 'Publicadas', value: intel.activityLifecycle.publicadas, tone: 'text-[#1e1b14] dark:text-[#f5efe0]' },
+            { label: 'Realizadas', value: intel.activityLifecycle.realizadas, tone: 'text-emerald-700 dark:text-emerald-400' },
+            { label: 'Pendentes', value: intel.activityLifecycle.pendentes, tone: 'text-amber-700 dark:text-amber-400' },
+            { label: 'Canceladas', value: intel.activityLifecycle.canceladas, tone: 'text-red-700 dark:text-red-400' },
+            { label: 'Em rascunho', value: intel.activityLifecycle.rascunhosNaoPublicados, tone: 'text-sky-700 dark:text-sky-400' },
+          ].map((stat) => (
+            <div
+              key={stat.label}
+              className="rounded-lg border border-[#efe6d2] bg-[#faf7f0]/60 p-2.5 text-center dark:border-[#2b220f] dark:bg-black/60"
+            >
+              <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">{stat.label}</p>
+              <p className={`mt-0.5 text-xl font-bold tabular-nums ${stat.tone}`}>{stat.value}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Compact Upcoming Timeline */}
+        <div className="mt-4 border-t border-[#efe6d2] pt-3.5 dark:border-[#241c0c]">
+          <p className="mb-2.5 text-xs font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
+            Linha do tempo — próximas reuniões, aniversariantes e programações especiais
+          </p>
+          {intel.upcomingTimeline.length === 0 ? (
+            <p className="flex items-center gap-1.5 text-xs text-[#6b5f4d] dark:text-[#a69d88]">
+              <AlertCircle className="h-3.5 w-3.5" />
+              <span>Nenhuma atividade futura cadastrada a partir de hoje.</span>
+            </p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {intel.upcomingTimeline.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-start gap-2.5 rounded-xl border border-[#efe6d2] bg-[#faf7f0]/50 p-3 dark:border-[#2b220f] dark:bg-black/60"
+                >
+                  {item.kind === 'aniversario' ? (
+                    <Cake className="mt-0.5 h-4 w-4 shrink-0 text-pink-600 dark:text-pink-400" />
+                  ) : item.kind === 'especial' ? (
+                    <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                  ) : (
+                    <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold tabular-nums text-[#7a540e] dark:text-[#d9b24c]">
+                      {formatShortDate(item.date)} · {item.label}
+                    </p>
+                    <p className="truncate text-xs font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                      {item.title}
+                    </p>
+                    <p className="truncate text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">
+                      {item.subtitle}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
+
+      {/* INLINE COUPLE DETAIL MODAL (Section 5.8 — no extra tab!) */}
+      <GuideCoupleDetailModal
+        profile={selectedCoupleProfile}
+        groupName={groupName}
+        periodLabel={intel.range.label}
+        onClose={() => setSelectedCoupleId(null)}
+        onOpenInMembers={(cid) => onOpenMembersTab(cid)}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

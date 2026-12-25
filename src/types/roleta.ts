@@ -43,7 +43,77 @@ export type RoletaModalityId =
   | 'desafio_adversario'
   | 'rodada_cooperativa'
   | 'sequencia_acertos'
-  | 'grande_desafio_final';
+  | 'grande_desafio_final'
+  | 'homens_vs_mulheres';
+
+export type SpecialResourceId =
+  | 'dobro_pontos'
+  | 'passa_ou_repassa'
+  | 'segunda_chance'
+  | 'desafio_surpresa'
+  | 'oportunidade_resposta'
+  | 'pergunta_relampago'
+  | 'todos_participam'
+  | 'recurso_coringa';
+
+export interface SpecialResourceSpec {
+  id: SpecialResourceId;
+  title: string;
+  shortLabel: string;
+  description: string;
+  accentColor: string;
+  badgeClass: string;
+}
+
+export interface RoundSpecialResourceState {
+  enabled: boolean;
+  mode: 'aleatorio' | 'manual';
+  activeResourceId: SpecialResourceId | null;
+  resolvedCoringaResourceId?: SpecialResourceId | null;
+  usageCountByOwner: Record<string, number>;
+  history: Array<{
+    turnNumber: number;
+    resourceId: SpecialResourceId;
+    ownerId: string;
+    ownerName: string;
+  }>;
+}
+
+export type MenVsWomenTeamId = 'homens' | 'mulheres';
+
+export interface MenVsWomenMember {
+  id: string;
+  name: string;
+  coupleId?: string;
+  coupleName?: string;
+  team: MenVsWomenTeamId;
+}
+
+export interface MenVsWomenTeamStats {
+  points: number;
+  answered: number;
+  correct: number;
+  wrong: number;
+  reboundsWon: number;
+}
+
+export interface MenVsWomenState {
+  enabled: boolean;
+  homens: MenVsWomenMember[];
+  mulheres: MenVsWomenMember[];
+  startingTeam: MenVsWomenTeamId | null;
+  activeTeam: MenVsWomenTeamId | null;
+  activeRepresentativeId?: string;
+  activeRepresentativeName?: string;
+  representativeMode: 'auto' | 'manual';
+  alternateTeamsPerRound: boolean;
+  allowOpponentRebound: boolean;
+  teamStats: Record<MenVsWomenTeamId, MenVsWomenTeamStats>;
+  reboundPendingForTeam?: MenVsWomenTeamId | null;
+  tiebreakerActive?: boolean;
+  tiebreakerWinner?: MenVsWomenTeamId | null;
+  usedRepresentativeIds: Record<MenVsWomenTeamId, string[]>;
+}
 
 export type RoletaCategoryIconId =
   | 'heart'
@@ -116,6 +186,10 @@ export interface RoletaQuestion {
   hints?: string[];
   bibleRef: RoletaBibleRef;
   explanation: string;
+  /** Practical Christian application for daily life, marriage, and family */
+  practicalApplication?: string;
+  /** Optional dialogue prompt for couples to reflect together */
+  coupleDialoguePrompt?: string;
   categoryId: string;
   modalityId: RoletaModalityId;
   difficulty: RoletaDifficulty;
@@ -208,6 +282,35 @@ export interface RoletaScoringSettings {
   cooperativeIndividualBonus: number;
 }
 
+export type RoletaParticipationOrder = 'sorteio' | 'sequencia';
+
+export type RoletaPlayScope = 'casal' | 'individual';
+
+export type RoletaClosureModel = 'resumo_educativo' | 'completo_pdf' | 'silencioso';
+
+export type RoletaCorrectionAction =
+  | 'corrigir'
+  | 'anular'
+  | 'restaurar'
+  | 'reabrir'
+  | 'registrar_participacao'
+  | 'reordenar'
+  | 'recuperar';
+
+export type RoletaSoundProfileId =
+  | 'auditorio_classico'
+  | 'roleta_madeira'
+  | 'sino_igreja'
+  | 'arcade_vibrante'
+  | 'trombeta_real'
+  | 'bateria_festa'
+  | 'marimba_alegre'
+  | 'cristal_brilhante'
+  | 'orgao_triunfante'
+  | 'show_premios';
+
+export type SpecialResourcesMode = 'aleatorio' | 'manual';
+
 export interface RoletaSettings {
   defaultBibleVersion: RoletaBibleVersion;
   wheelDrawMode: WheelDrawMode;
@@ -216,10 +319,24 @@ export interface RoletaSettings {
   repetitionPolicy: RepetitionPolicy;
   defaultTimerSec: number;
   defaultQuestionCount: number;
+  defaultDifficulty: 'all' | RoletaDifficulty;
+  participationOrder: RoletaParticipationOrder;
+  playScope: RoletaPlayScope;
+  scoringEnabled: boolean;
+  allowRepetition: boolean;
+  timerEnabled: boolean;
+  closureModel: RoletaClosureModel;
+  publicRankingAuthorized: boolean;
+  savedParticipantIds: string[];
+  savedCategoryIds: string[];
   silentMode: boolean;
+  soundProfileId?: RoletaSoundProfileId;
+  soundVolume?: number;
   familyMode: boolean;
   accessibilityMode: boolean;
   autoSyncToRanking: boolean;
+  specialResourcesEnabled?: boolean;
+  specialResourcesMode?: SpecialResourcesMode;
   scoring: RoletaScoringSettings;
 }
 
@@ -256,9 +373,17 @@ export type RoletaRoundStatus =
   | 'answer_revealed'
   | 'paused'
   | 'tiebreaker'
-  | 'finished';
+  | 'finished'
+  | 'annulled';
 
-export type RoletaTurnOutcome = 'correct' | 'wrong' | 'passed_correct' | 'passed_wrong' | 'skipped';
+export type RoletaTurnOutcome =
+  | 'correct'
+  | 'needs_complement'
+  | 'wrong'
+  | 'passed_correct'
+  | 'passed_wrong'
+  | 'skipped'
+  | 'annulled';
 
 export interface RoletaTurnRecord {
   turnId: string;
@@ -266,6 +391,7 @@ export interface RoletaTurnRecord {
   questionId: string;
   questionPrompt: string;
   questionAnswer: string;
+  questionExplanation?: string;
   bibleRefLabel: string;
   bibleBookId: string;
   bibleChapter: number;
@@ -288,6 +414,22 @@ export interface RoletaTurnRecord {
   timestamp: string;
   /** Deterministic idempotency key for unified GP scoring ledger */
   ledgerIdempotencyKey?: string;
+  /** Strict turn nonce to prevent duplicate scoring on double-clicks */
+  turnNonce?: number;
+  selectedAnswerText?: string;
+  correctAnswerText?: string;
+  teamId?: MenVsWomenTeamId;
+  representativeName?: string;
+  specialResourceUsed?: SpecialResourceId;
+  isRebound?: boolean;
+  isTiebreaker?: boolean;
+  /** Correction & annulment audit metadata */
+  annulled?: boolean;
+  annulReason?: string;
+  previousOutcomeBeforeAnnul?: RoletaTurnOutcome;
+  previousPointsBeforeAnnul?: number;
+  lastCorrectedAt?: string;
+  correctionCount?: number;
 }
 
 export interface BattleMatch {
@@ -324,9 +466,13 @@ export interface CooperativeState {
 export interface RoletaActiveRound {
   id: string;
   title: string;
+  year?: number;
   createdAt: string;
   updatedAt: string;
   finishedAt?: string;
+  annulledAt?: string;
+  annulReason?: string;
+  reopenedAt?: string;
   eventId?: string;
   eventTitle?: string;
   eventDate?: string;
@@ -338,6 +484,11 @@ export interface RoletaActiveRound {
   difficultyFilter: 'all' | RoletaDifficulty;
   totalPlannedQuestions: number;
   timerSec: number;
+  timerEnabled?: boolean;
+  scoringEnabled?: boolean;
+  participationOrder?: RoletaParticipationOrder;
+  playScope?: RoletaPlayScope;
+  closureModel?: RoletaClosureModel;
   status: RoletaRoundStatus;
   participants: RoletaParticipant[];
   currentParticipantIndex: number;
@@ -351,6 +502,14 @@ export interface RoletaActiveRound {
   currentModalityId?: RoletaModalityId;
   currentQuestionId?: string;
   currentSpouseName?: string;
+  currentShuffledAlternatives?: string[];
+  currentCorrectIndex?: number;
+  recentCorrectPositions?: number[];
+  currentTurnNonce?: number;
+  selectedAlternativeIndex?: number | null;
+  secondChanceRemaining?: boolean;
+  secondChanceEliminatedIndex?: number | null;
+  reboundActive?: boolean;
   currentHintsRevealed: number;
   currentEliminatedOptions: string[];
   currentPassedToParticipantId?: string;
@@ -363,8 +522,13 @@ export interface RoletaActiveRound {
   accessibilityMode: boolean;
   syncToRanking: boolean;
   allowRepetitionOverride: boolean;
+  coupleAnswerMode?: 'conjunto' | 'individual';
+  startedAt?: string;
+  durationSeconds?: number;
   battle?: BattleState;
   cooperative?: CooperativeState;
+  menVsWomen?: MenVsWomenState;
+  specialResources?: RoundSpecialResourceState;
   /** Tiebreaker state */
   tiedParticipantIds?: string[];
   /** Snapshot synced flag */
@@ -389,6 +553,7 @@ export interface RoletaScoreAuditEntry {
   id: string;
   timestamp: string;
   roundId: string;
+  roundTitle?: string;
   eventId?: string;
   coupleId: string;
   coupleName: string;
@@ -396,6 +561,12 @@ export interface RoletaScoreAuditEntry {
   newPoints: number;
   reason: string;
   actor: string;
+  action?: RoletaCorrectionAction;
+  targetType?: 'turn' | 'round' | 'order';
+  turnId?: string;
+  fieldLabel?: string;
+  previousValue?: string;
+  correctedValue?: string;
 }
 
 export interface RoletaValidationIssue {

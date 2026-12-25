@@ -8,6 +8,7 @@ import {
   clampIsoDateToYear,
   cloneDefaultCalendarCategories,
   countEventsByCategory,
+  createDefaultCalendarAdminFilter,
   deleteCalendarCategory,
   getActiveLegendCategories,
   getBirthdaysOnMonthDay,
@@ -16,13 +17,16 @@ import {
   getSelectableEventCategories,
   getWeekDatesForIso,
   isChurchServiceIsoDate,
+  normalizeCalendarAdminFilter,
   normalizeCalendarCategories,
   resolveCategoryConfig,
+  resolveEffectiveCalendarFilter,
   stepIsoDateByDays,
   toggleCalendarCategoryActive,
   updateCalendarCategory,
 } from './calendarCategories';
-import { getCategoryDisplayName, getPrimaryMarker } from './calendarMath';
+import { filterMonthsForGrid, getCategoryDisplayName, getPrimaryMarker } from './calendarMath';
+import { MONTHS_2027 } from '../data/calendar2027';
 
 test('default legend categories match updated specification (no Confraternização, green-bordered Culto)', () => {
   const defaults = cloneDefaultCalendarCategories();
@@ -227,4 +231,61 @@ test('week, day, year clamp, church service, and member birthday helpers are exa
 
   assert.equal(getReadableTextColor('#ff9a1f'), '#000000');
   assert.equal(getReadableTextColor('#1e7f46'), '#ffffff');
+});
+
+test('centralized calendar admin filter defaults to disabled (all 12 months and authorized events visible)', () => {
+  const defaults = createDefaultCalendarAdminFilter();
+  assert.equal(defaults.enabled, false);
+  assert.equal(defaults.displayMode, 'annual');
+  assert.equal(defaults.category, 'all');
+  assert.equal(defaults.quarter, 'all');
+
+  // Even if filter values are stored while disabled, effective filter shows all authorized events
+  const disabledWithValues = normalizeCalendarAdminFilter({
+    enabled: false,
+    category: 'birthday',
+    quarter: 1,
+    month: 3,
+    search: 'aniversario',
+    displayMode: 'annual',
+  });
+  const effectiveOff = resolveEffectiveCalendarFilter(disabledWithValues);
+  assert.deepEqual(effectiveOff, {
+    search: '',
+    category: 'all',
+    quarter: 'all',
+    month: 1,
+  });
+  const visibleMonthsOff = filterMonthsForGrid(MONTHS_2027, DEFAULT_EVENTS_2027, effectiveOff);
+  assert.equal(visibleMonthsOff.length, 12);
+
+  // When admin explicitly enables the filter in Painel do Guia, effective filter applies cleanly
+  const enabledFilter = normalizeCalendarAdminFilter({
+    enabled: true,
+    category: 'study',
+    quarter: 1,
+    month: 2,
+    search: '',
+    displayMode: 'annual',
+  });
+  const effectiveOn = resolveEffectiveCalendarFilter(enabledFilter);
+  assert.equal(effectiveOn.category, 'study');
+  assert.equal(effectiveOn.quarter, 1);
+  const visibleMonthsOn = filterMonthsForGrid(MONTHS_2027, DEFAULT_EVENTS_2027, effectiveOn);
+  assert.equal(visibleMonthsOn.length, 3);
+  assert.deepEqual(
+    visibleMonthsOn.map((m) => m.month.month),
+    [1, 2, 3]
+  );
+
+  // Invalid inputs sanitize safely
+  const sanitized = normalizeCalendarAdminFilter({
+    enabled: true,
+    quarter: 99,
+    month: 42,
+    displayMode: 'invalid',
+  });
+  assert.equal(sanitized.quarter, 'all');
+  assert.equal(sanitized.month, 1);
+  assert.equal(sanitized.displayMode, 'annual');
 });

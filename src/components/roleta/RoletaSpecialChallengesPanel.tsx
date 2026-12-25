@@ -261,7 +261,7 @@ export const RoletaSpecialChallengesPanel: React.FC<RoletaSpecialChallengesPanel
             <span>Catálogo Completo de Dinâmicas</span>
           </div>
           <h3 className="font-serif-display text-xl font-bold text-[#f7f2e7]">
-            Todas as 20 Modalidades de Jogo
+            Todas as 20 Modalidades de Desafio
           </h3>
         </div>
 

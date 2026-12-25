@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Cake,
@@ -9,6 +9,7 @@ import {
   Lock,
   MessageCircle,
   RotateCcw,
+  Save,
   Search,
   Sparkles,
   Unlock,
@@ -31,15 +32,27 @@ import {
   getBirthdaysForMonths,
   getLockedBirthdayMonthsMap,
   getNextUpcomingBirthdays,
-  getUnassignedBirthdayMonths,
   groupBirthdaysBySchedule,
   isCalendarSyncedWithSchedule,
-  lockCelebrationRule,
   normalizeText,
   pad2,
   pickNextCelebrationRule,
-  unlockCelebrationRule,
 } from '../utils/calendarMath';
+import {
+  areBirthdaySchedulesEqual,
+  clearDraftMonthSelection,
+  createBirthdayDraftState,
+  getDraftOpenMonths,
+  getEffectiveDraftCelebrationMonth,
+  getValidDraftMonths,
+  lockDraftIntoWorkingRules,
+  prepareRulesForSave,
+  selectAllOpenDraftMonths,
+  setCustomDraftCelebrationMonth,
+  toggleDraftMonthSelection,
+  unlockAllWorkingRules,
+  unlockSingleWorkingRule,
+} from '../utils/birthdayScheduleDraft';
 import { formatBirthdayNoteShort, formatFirstNamesDisplay } from '../utils/nameFormat';
 import { TabDashboardSummary } from './TabDashboardSummary';
 
@@ -55,6 +68,7 @@ interface BirthdaysViewProps {
   onCopySuccess: (message: string) => void;
   isAdmin?: boolean;
   onOpenMembers?: () => void;
+  embedded?: boolean;
 }
 
 type KindFilter = 'all' | BirthdayKind;
@@ -71,30 +85,42 @@ export function BirthdaysView({
   onCopySuccess,
   isAdmin = false,
   onOpenMembers,
+  embedded = false,
 }: BirthdaysViewProps) {
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [onlyWithDates, setOnlyWithDates] = useState(false);
 
-  // Draft state for the single "Comemoração:" builder line
-  const [isRebuildingAll, setIsRebuildingAll] = useState(false);
-  const [draftMonths, setDraftMonths] = useState<number[]>([]);
-  const [draftCelebrationMonth, setDraftCelebrationMonth] = useState<number | null>(null);
-  const [draftCelMonthCustom, setDraftCelMonthCustom] = useState(false);
+  // Explicit working draft state for Travar / Destravar -> Salvar flow
+  const [draftState, setDraftState] = useState(() => createBirthdayDraftState(schedule));
   const [selectedPreviewRuleId, setSelectedPreviewRuleId] = useState<string | null>(null);
+  const [lastActionHint, setLastActionHint] = useState<
+    'locked' | 'unlocked' | 'saved' | null
+  >(null);
 
   const [copiedGroupId, setCopiedGroupId] = useState<string | null>(null);
   const [copiedMemberId, setCopiedMemberId] = useState<string | null>(null);
 
   const builderRef = useRef<HTMLElement | null>(null);
+  const prevSavedScheduleRef = useRef<BirthdayCelebrationRule[]>(schedule);
+
+  useEffect(() => {
+    if (!areBirthdaySchedulesEqual(prevSavedScheduleRef.current, schedule)) {
+      prevSavedScheduleRef.current = schedule;
+      setDraftState(createBirthdayDraftState(schedule));
+      setSelectedPreviewRuleId(null);
+    }
+  }, [schedule]);
+
   const today = useMemo(() => new Date(), []);
   const currentMonthNum = today.getMonth() + 1;
   const currentDayNum = today.getDate();
 
-  // Active locked rules shown in the configurator (empty while user clicked "Destravar tudo" before locking 1st)
-  const lockedRules = useMemo(
-    () => (isRebuildingAll ? [] : schedule.filter((r) => r.months.length > 0)),
-    [isRebuildingAll, schedule]
+  const lockedRules = draftState.workingRules;
+
+  const hasUnsavedChanges = useMemo(
+    () => !areBirthdaySchedulesEqual(lockedRules, schedule),
+    [lockedRules, schedule]
   );
 
   const lockedMonthsMap = useMemo(
@@ -102,24 +128,14 @@ export function BirthdaysView({
     [lockedRules]
   );
 
-  const openMonths = useMemo(
-    () => getUnassignedBirthdayMonths(lockedRules),
-    [lockedRules]
-  );
+  const openMonths = useMemo(() => getDraftOpenMonths(draftState), [draftState]);
 
-  // Ensure draftMonths only contains currently open months
-  const validDraftMonths = useMemo(
-    () => draftMonths.filter((m) => !lockedMonthsMap.has(m)).sort((a, b) => a - b),
-    [draftMonths, lockedMonthsMap]
-  );
+  const validDraftMonths = useMemo(() => getValidDraftMonths(draftState), [draftState]);
 
-  const effectiveDraftCelMonth = useMemo(() => {
-    if (validDraftMonths.length === 0) return null;
-    if (draftCelMonthCustom && draftCelebrationMonth !== null) {
-      return draftCelebrationMonth;
-    }
-    return validDraftMonths[validDraftMonths.length - 1];
-  }, [validDraftMonths, draftCelMonthCustom, draftCelebrationMonth]);
+  const effectiveDraftCelMonth = useMemo(
+    () => getEffectiveDraftCelebrationMonth(draftState),
+    [draftState]
+  );
 
   const filteredByKindBirthdays = useMemo(() => {
     if (kindFilter === 'all') return birthdays;
@@ -135,18 +151,18 @@ export function BirthdaysView({
   const coveredMonthsCount = 12 - openMonths.length;
 
   const calendarSynced = useMemo(
-    () => !isRebuildingAll && isCalendarSyncedWithSchedule(events, schedule),
-    [isRebuildingAll, events, schedule]
+    () => !hasUnsavedChanges && isCalendarSyncedWithSchedule(events, schedule),
+    [hasUnsavedChanges, events, schedule]
   );
 
   const scheduleSummaryLabel = useMemo(() => {
-    if (isRebuildingAll || activeCelebrationsCount === 0) {
-      return 'Montando comemorações (12 meses abertos)';
+    if (activeCelebrationsCount === 0) {
+      return 'Todos os 12 meses destravados e abertos';
     }
     return `${activeCelebrationsCount} ${
       activeCelebrationsCount === 1 ? 'comemoração' : 'comemorações'
     } · ${coveredMonthsCount}/12 meses travados`;
-  }, [isRebuildingAll, activeCelebrationsCount, coveredMonthsCount]);
+  }, [activeCelebrationsCount, coveredMonthsCount]);
 
   // Next overall birthday for the compact top summary bar
   const nextOverallBirthday = useMemo(
@@ -269,103 +285,82 @@ export function BirthdaysView({
   }, [groups, search, onlyWithDates]);
 
   const handleUnlockAll = () => {
-    setIsRebuildingAll(true);
-    setDraftMonths([]);
-    setDraftCelebrationMonth(null);
-    setDraftCelMonthCustom(false);
+    setDraftState(unlockAllWorkingRules());
     setSelectedPreviewRuleId(null);
+    setLastActionHint('unlocked');
   };
 
-  const handleCancelRebuild = () => {
-    setIsRebuildingAll(false);
-    setDraftMonths([]);
-    setDraftCelebrationMonth(null);
-    setDraftCelMonthCustom(false);
+  const handleDiscardChanges = () => {
+    setDraftState(createBirthdayDraftState(schedule));
     setSelectedPreviewRuleId(null);
+    setLastActionHint(null);
   };
 
   const handleToggleDraftMonth = (month: number) => {
-    if (lockedMonthsMap.has(month)) return;
-    setDraftMonths((prev) => {
-      const cleanPrev = prev.filter((m) => !lockedMonthsMap.has(m));
-      const exists = cleanPrev.includes(month);
-      const next = exists
-        ? cleanPrev.filter((m) => m !== month)
-        : [...cleanPrev, month].sort((a, b) => a - b);
-      if (next.length === 0) {
-        setDraftCelebrationMonth(null);
-        setDraftCelMonthCustom(false);
-      } else if (!draftCelMonthCustom) {
-        setDraftCelebrationMonth(next[next.length - 1]);
-      }
-      return next;
-    });
+    setDraftState((prev) => toggleDraftMonthSelection(prev, month));
+    if (lastActionHint === 'saved') setLastActionHint(null);
   };
 
   const handleSelectAllOpenMonths = () => {
-    if (openMonths.length === 0) return;
-    setDraftMonths([...openMonths]);
-    if (!draftCelMonthCustom) {
-      setDraftCelebrationMonth(openMonths[openMonths.length - 1]);
-    }
+    setDraftState((prev) => selectAllOpenDraftMonths(prev));
+    if (lastActionHint === 'saved') setLastActionHint(null);
   };
 
   const handleClearDraft = () => {
-    setDraftMonths([]);
-    setDraftCelebrationMonth(null);
-    setDraftCelMonthCustom(false);
+    setDraftState((prev) => clearDraftMonthSelection(prev));
   };
 
   const handleLockCelebration = () => {
     if (validDraftMonths.length === 0) return;
-    const celMonth = effectiveDraftCelMonth ?? validDraftMonths[validDraftMonths.length - 1];
-    const nextSchedule = lockCelebrationRule(lockedRules, validDraftMonths, celMonth);
-    const newlyAdded = nextSchedule.find(
-      (r) =>
-        r.celebrationMonth === celMonth &&
-        r.months.length === validDraftMonths.length &&
-        r.months.every((m, idx) => m === validDraftMonths[idx])
-    );
-    setIsRebuildingAll(false);
-    setDraftMonths([]);
-    setDraftCelebrationMonth(null);
-    setDraftCelMonthCustom(false);
-    setSelectedPreviewRuleId(newlyAdded?.id ?? null);
-    onChangeSchedule(nextSchedule);
+    const nextState = lockDraftIntoWorkingRules(draftState);
+    setDraftState(nextState);
+    setSelectedPreviewRuleId(nextState.lastLockedRuleId);
+    setLastActionHint('locked');
   };
 
   const handleUnlockRule = (ruleId: string, scrollToTop = false) => {
-    const { nextRules, releasedMonths, releasedCelebrationMonth } = unlockCelebrationRule(
-      lockedRules,
-      ruleId
-    );
-    if (releasedMonths.length === 0) return;
-
+    const nextState = unlockSingleWorkingRule(draftState, ruleId);
+    if (nextState === draftState) return;
+    setDraftState(nextState);
     if (selectedPreviewRuleId === ruleId) {
       setSelectedPreviewRuleId(null);
     }
-
-    if (nextRules.length === 0) {
-      setIsRebuildingAll(true);
-    } else {
-      setIsRebuildingAll(false);
-      onChangeSchedule(nextRules);
-    }
-
-    // If the builder line is empty, pre-select the unlocked rule's months for fast editing;
-    // otherwise keep current draft selection so the user can combine months across unlocked groups.
-    if (validDraftMonths.length === 0) {
-      setDraftMonths(releasedMonths);
-      setDraftCelebrationMonth(releasedCelebrationMonth ?? releasedMonths[releasedMonths.length - 1]);
-      setDraftCelMonthCustom(
-        releasedCelebrationMonth !== null &&
-          releasedCelebrationMonth !== releasedMonths[releasedMonths.length - 1]
-      );
-    }
-
+    setLastActionHint('unlocked');
     if (scrollToTop) {
       builderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
+  };
+
+  const handleSaveSchedule = () => {
+    const rulesToSave = prepareRulesForSave(draftState);
+    prevSavedScheduleRef.current = rulesToSave;
+    setDraftState((prev) => ({
+      ...prev,
+      workingRules: rulesToSave,
+    }));
+    onChangeSchedule(rulesToSave);
+    setLastActionHint('saved');
+    onCopySuccess(
+      rulesToSave.length === 0
+        ? 'Meses destravados salvos! Agora você pode marcar as opções livremente.'
+        : `Comemorações salvas (${rulesToSave.length} ${
+            rulesToSave.length === 1 ? 'comemoração travada' : 'comemorações travadas'
+          }).`
+    );
+  };
+
+  const handleSyncCalendarClick = () => {
+    const rulesToApply = prepareRulesForSave(draftState);
+    if (hasUnsavedChanges) {
+      prevSavedScheduleRef.current = rulesToApply;
+      setDraftState((prev) => ({
+        ...prev,
+        workingRules: rulesToApply,
+      }));
+      onChangeSchedule(rulesToApply);
+      setLastActionHint('saved');
+    }
+    onSyncCalendarWithSchedule(rulesToApply);
   };
 
   const handleCopyGroupWhatsApp = async (group: BirthdayCelebrationGroup) => {
@@ -413,7 +408,14 @@ export function BirthdaysView({
   const nextOrder = lockedRules.length + 1;
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-5 px-4 pb-14 pt-2 sm:px-6">
+    <div
+      className={
+        embedded
+          ? 'space-y-5 pb-6 pt-1'
+          : 'mx-auto max-w-[1200px] space-y-5 px-4 pb-14 pt-2 sm:px-6'
+      }
+      data-testid="birthdays-view"
+    >
       {/* 1. Compact Top Summary */}
       <TabDashboardSummary
         ariaLabel="Resumo dos aniversariantes do grupo"
@@ -481,7 +483,7 @@ export function BirthdaysView({
         data-testid="birthday-schedule-configurator"
         className="rounded-2xl border border-[#e3d7be] bg-white p-4 shadow-xs sm:p-5 dark:border-[#4a3a14] dark:bg-black dark:shadow-none"
       >
-        {/* Header + Calendar Sync CTA */}
+        {/* Header + Save / Unlock / Calendar Sync CTAs */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <h2 className="font-serif-display text-2xl font-bold leading-tight text-[#8a6012] dark:text-[#f5dc8e]">
@@ -491,26 +493,22 @@ export function BirthdaysView({
               Marque os meses na linha{' '}
               <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">
                 Comemoração:
-              </strong>{' '}
-              e clique em{' '}
+              </strong>
+              , clique em{' '}
               <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">Travar</strong>{' '}
-              — os meses escolhidos ficam travados e só os demais permanecem abertos.
+              e depois em{' '}
+              <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">Salvar</strong>.
+              Ao destravar, clique em{' '}
+              <strong className="font-semibold text-[#1c1812] dark:text-[#f5efe0]">Salvar</strong>{' '}
+              para liberar os meses e marcar novamente sem erros.
             </p>
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {isRebuildingAll ? (
+            {lockedRules.length > 0 && (
               <button
                 type="button"
-                onClick={handleCancelRebuild}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e3d7be] bg-white px-3 py-1.5 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#b88622] hover:text-[#1c1812] dark:border-[#3e3115] dark:bg-[#080808] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c]"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Restaurar anterior</span>
-              </button>
-            ) : (
-              <button
-                type="button"
+                data-testid="birthday-unlock-all-btn"
                 onClick={handleUnlockAll}
                 className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#fdf5e0] px-3 py-1.5 text-xs font-semibold text-[#7a520c] transition-colors hover:bg-[#f8e7be] dark:border-[#d9b24c]/70 dark:bg-[#1f1808] dark:text-[#f5dc8e] dark:hover:bg-[#2d220b]"
               >
@@ -518,6 +516,42 @@ export function BirthdaysView({
                 <span>Destravar tudo</span>
               </button>
             )}
+
+            {hasUnsavedChanges && (
+              <button
+                type="button"
+                data-testid="birthday-discard-btn"
+                onClick={handleDiscardChanges}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e3d7be] bg-white px-3 py-1.5 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#b88622] hover:text-[#1c1812] dark:border-[#3e3115] dark:bg-[#080808] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Descartar</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="birthday-save-schedule-btn"
+              onClick={handleSaveSchedule}
+              disabled={!hasUnsavedChanges}
+              className={`inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                hasUnsavedChanges
+                  ? 'bg-[#166534] text-white shadow-xs hover:bg-[#14532d] dark:bg-[#22c55e] dark:text-black dark:hover:bg-[#4ade80]'
+                  : 'cursor-default border border-[#bbf7d0] bg-[#f0fdf4] text-[#166534] dark:border-[#1e7f46]/50 dark:bg-[#071a0f] dark:text-[#72e0a1]'
+              }`}
+            >
+              {hasUnsavedChanges ? (
+                <>
+                  <Save className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Salvar</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Salvo</span>
+                </>
+              )}
+            </button>
 
             {calendarSynced ? (
               <span
@@ -531,7 +565,8 @@ export function BirthdaysView({
               lockedRules.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => onSyncCalendarWithSchedule(lockedRules)}
+                  data-testid="birthday-sync-calendar-btn"
+                  onClick={handleSyncCalendarClick}
                   className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#b88622] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#9c7019] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
                 >
                   <CalendarSync className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -543,7 +578,7 @@ export function BirthdaysView({
               )
             )}
 
-            {isAdmin && onOpenMembers && (
+            {isAdmin && onOpenMembers && !embedded && (
               <button
                 type="button"
                 onClick={onOpenMembers}
@@ -556,6 +591,27 @@ export function BirthdaysView({
             )}
           </div>
         </div>
+
+        {/* Pending Save Status Note */}
+        {hasUnsavedChanges && (
+          <div
+            data-testid="birthday-unsaved-banner"
+            role="status"
+            className="mt-3 rounded-xl border border-[#d9b24c] bg-[#fdf5e0]/85 px-3.5 py-2 text-xs text-[#7a520c] dark:border-[#d9b24c]/65 dark:bg-[#1a1407] dark:text-[#f5dc8e]"
+          >
+            {lastActionHint === 'unlocked' ? (
+              <>
+                <strong>Meses destravados.</strong> Clique em <strong>Salvar</strong> acima para
+                confirmar e marcar as opções sem erros (ou já marque e clique em Travar).
+              </>
+            ) : (
+              <>
+                <strong>Alteração pendente após travar.</strong> Clique em{' '}
+                <strong>Salvar</strong> acima para confirmar esta configuração.
+              </>
+            )}
+          </div>
+        )}
 
         {/* Single "Comemoração:" Line */}
         <div
@@ -688,8 +744,10 @@ export function BirthdaysView({
                   disabled={validDraftMonths.length === 0}
                   value={effectiveDraftCelMonth ?? ''}
                   onChange={(e) => {
-                    setDraftCelebrationMonth(Number(e.target.value));
-                    setDraftCelMonthCustom(true);
+                    const nextVal = Number(e.target.value);
+                    if (Number.isInteger(nextVal) && nextVal >= 1 && nextVal <= 12) {
+                      setDraftState((prev) => setCustomDraftCelebrationMonth(prev, nextVal));
+                    }
                   }}
                   className="min-h-[36px] rounded-lg border border-[#e3d7be] bg-white px-2 py-1 text-xs font-semibold text-[#1c1812] focus:border-[#b88622] focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#4a3a14] dark:bg-[#0d0b08] dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
                 >
@@ -707,6 +765,7 @@ export function BirthdaysView({
 
               <button
                 type="button"
+                data-testid="birthday-lock-btn"
                 disabled={validDraftMonths.length === 0}
                 onClick={handleLockCelebration}
                 className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#b88622] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#9c7019] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"

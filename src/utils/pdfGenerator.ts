@@ -265,27 +265,22 @@ function drawMonthCard(
   const innerW = width - padX * 2;
   let cursorY = y + 6.2;
 
-  // Month name + quarterly indicator
+  // Month name + quarterly indicator (centered)
+  const cardCenterX = x + width / 2;
   doc.setFont('times', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(...palette.goldPrimary);
-  doc.text(sanitizePdfText(monthMeta.name), x + padX, cursorY);
+  const monthHeading = monthMeta.isQuarterlyCelebration
+    ? `${monthMeta.name} · ${monthMeta.quarter}º tri`
+    : monthMeta.name;
+  doc.text(sanitizePdfText(monthHeading), cardCenterX, cursorY, { align: 'center' });
 
-  if (monthMeta.isQuarterlyCelebration) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.2);
-    doc.setTextColor(...palette.textMuted);
-    doc.text(`${monthMeta.quarter}º trimestre`, x + width - padX, cursorY - 0.5, {
-      align: 'right',
-    });
-  }
-
-  // Monthly theme
+  // Monthly theme (centered)
   cursorY += 4.1;
   doc.setFont('times', 'italic');
   doc.setFontSize(8.8);
   doc.setTextColor(...palette.goldTitle);
-  doc.text(sanitizePdfText(monthMeta.theme), x + padX, cursorY);
+  doc.text(sanitizePdfText(monthMeta.theme), cardCenterX, cursorY, { align: 'center' });
 
   // Calendar grid headers
   cursorY += 4.5;

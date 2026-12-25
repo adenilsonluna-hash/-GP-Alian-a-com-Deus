@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FastForward,
+  FileText,
   Lock,
   MapPin,
   Minus,
@@ -95,6 +96,7 @@ interface AttendanceQuickViewProps {
   ) => void;
   controlledEventId?: string | null;
   onControlledEventIdChange?: (eventId: string) => void;
+  onOpenMinutes?: () => void;
 }
 
 const CATEGORY_TEXT: Record<EventCategory, string> = {
@@ -122,6 +124,7 @@ export function AttendanceQuickView({
   onSetIndividualSpousePresence,
   controlledEventId,
   onControlledEventIdChange,
+  onOpenMinutes,
 }: AttendanceQuickViewProps) {
   const sortedEvents = useMemo(
     () => [...events].sort((a, b) => a.date.localeCompare(b.date)),
@@ -707,7 +710,7 @@ export function AttendanceQuickView({
       id: 'all',
       label: 'Todos',
       count: activeCouples.length,
-      activeClass: 'bg-[#d9b24c] text-black',
+      activeClass: 'bg-[#9a6f18] text-white dark:bg-[#d9b24c] dark:text-black',
     },
     {
       id: 'present',
@@ -725,7 +728,7 @@ export function AttendanceQuickView({
       id: 'guests',
       label: 'Com convidados',
       count: couplesWithGuestsCount,
-      activeClass: 'bg-[#d9b24c] text-black',
+      activeClass: 'bg-[#9a6f18] text-white dark:bg-[#d9b24c] dark:text-black',
     },
     {
       id: 'partial',
@@ -737,7 +740,7 @@ export function AttendanceQuickView({
       id: 'pending',
       label: 'Pendentes',
       count: meetingCounts.unmarked,
-      activeClass: 'bg-[#2a210d] text-[#f5dc8e]',
+      activeClass: 'bg-[#4a3a14] text-[#f5dc8e] dark:bg-[#2a210d] dark:text-[#f5dc8e]',
     },
   ];
 
@@ -749,9 +752,13 @@ export function AttendanceQuickView({
         testId="frequency-dashboard-summary"
         headerLeft={
           <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
-            <strong className="font-semibold text-[#f5dc8e]">{selectedEvent.title}</strong>
+            <strong className="font-semibold text-[#1c1812] dark:text-[#f5dc8e]">
+              {selectedEvent.title}
+            </strong>
             <span aria-hidden="true">·</span>
-            <span className="text-[#ffc069]">{formatShortDate(selectedEvent.date)}</span>
+            <span className="font-semibold text-[#9a6f18] dark:text-[#ffc069]">
+              {formatShortDate(selectedEvent.date)}
+            </span>
             {selectedEvent.time && (
               <>
                 <span aria-hidden="true">·</span>
@@ -763,7 +770,7 @@ export function AttendanceQuickView({
           </span>
         }
         headerRight={
-          <span className="text-[11px] text-[#a69d88] tabular-nums">
+          <span className="text-[11px] text-[#6f6452] tabular-nums dark:text-[#a69d88]">
             {completedCount}/{sortedEvents.length} encontros preenchidos no ano
           </span>
         }
@@ -831,16 +838,16 @@ export function AttendanceQuickView({
       {/* Compact Month & Meeting Date Selector */}
       <section
         aria-label="Seleção de mês e data do encontro"
-        className="rounded-[14px] border border-[#4a3a14] bg-black p-4 sm:p-5"
+        className="rounded-[14px] border border-[#e3d7be] bg-white p-4 shadow-xs sm:p-5 dark:border-[#4a3a14] dark:bg-[#0b0a07] dark:shadow-none"
       >
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="flex flex-col gap-3.5 lg:flex-row lg:items-end lg:justify-between">
           {/* Month + Meeting Date Selectors */}
           <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-12">
             {/* Month Select */}
             <div className="sm:col-span-4">
               <label
                 htmlFor="freq-month-select"
-                className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]"
+                className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a6012] dark:text-[#d9b24c]"
               >
                 <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Mês ({calendarYear})</span>
@@ -849,7 +856,7 @@ export function AttendanceQuickView({
                 id="freq-month-select"
                 value={activeMonthNum}
                 onChange={(e) => handleSelectMonth(Number(e.target.value))}
-                className="h-10 w-full rounded-lg border border-[#4a3a14] bg-black px-3 text-sm font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
+                className="h-10 w-full rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 text-sm font-medium text-[#1c1812] focus:border-[#9a6f18] focus:outline-none dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
               >
                 {monthlyGroups
                   .filter((group) => group.items.length > 0)
@@ -865,7 +872,7 @@ export function AttendanceQuickView({
             <div className="sm:col-span-8">
               <label
                 htmlFor="freq-event-select"
-                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]"
+                className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8a6012] dark:text-[#d9b24c]"
               >
                 Data do encontro
               </label>
@@ -875,7 +882,7 @@ export function AttendanceQuickView({
                   onClick={() => handleStepMeeting(-1)}
                   disabled={selectedEventIndex <= 0}
                   aria-label="Encontro anterior"
-                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-[#3a2d10] bg-black text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-35"
+                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-[#dfd2b5] bg-[#faf7f0] text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#1c1812] disabled:opacity-35 dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
                 >
                   <ChevronLeft className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -883,7 +890,7 @@ export function AttendanceQuickView({
                   id="freq-event-select"
                   value={selectedEvent.id}
                   onChange={(e) => setSelectedEventId(e.target.value)}
-                  className="h-10 min-w-0 flex-1 rounded-lg border border-[#4a3a14] bg-black px-3 text-sm font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
+                  className="h-10 min-w-0 flex-1 rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 text-sm font-medium text-[#1c1812] focus:border-[#9a6f18] focus:outline-none dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
                 >
                   {(currentMonthGroup?.items ?? []).map((item) => (
                     <option key={item.event.id} value={item.event.id}>
@@ -901,7 +908,7 @@ export function AttendanceQuickView({
                   onClick={() => handleStepMeeting(1)}
                   disabled={selectedEventIndex >= sortedEvents.length - 1}
                   aria-label="Próximo encontro"
-                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-[#3a2d10] bg-black text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:opacity-35"
+                  className="flex h-10 w-9 shrink-0 items-center justify-center rounded-lg border border-[#dfd2b5] bg-[#faf7f0] text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#1c1812] disabled:opacity-35 dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
                 >
                   <ChevronRight className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -915,7 +922,7 @@ export function AttendanceQuickView({
               <button
                 type="button"
                 onClick={() => setSelectedEventId(nextPendingEventId)}
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#1c1812] dark:border-[#3a2d10] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
               >
                 <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Próximo pendente</span>
@@ -927,7 +934,7 @@ export function AttendanceQuickView({
                 type="button"
                 data-testid="header-unlock-meeting-btn"
                 onClick={requestUnlockForEdit}
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46] bg-[#081a0f] px-3 text-xs font-semibold text-[#72e0a1] transition-colors hover:border-[#72e0a1]"
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46] bg-[#ecfdf3] px-3 text-xs font-semibold text-[#166534] transition-colors hover:bg-[#d8f8e4] dark:bg-[#081a0f] dark:text-[#72e0a1] dark:hover:border-[#72e0a1]"
               >
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Fechado e travado · Editar</span>
@@ -937,7 +944,7 @@ export function AttendanceQuickView({
                 type="button"
                 data-testid="header-relock-meeting-btn"
                 onClick={handleRelockMeeting}
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#d9b24c] px-3 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#825c12] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
               >
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Travar encontro novamente</span>
@@ -947,19 +954,31 @@ export function AttendanceQuickView({
                 type="button"
                 data-testid="close-lock-meeting-btn"
                 onClick={requestCloseAndLockMeeting}
-                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#d9b24c] px-3 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#825c12] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
               >
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Fechar e travar encontro</span>
               </button>
             )}
 
+            {onOpenMinutes && (
+              <button
+                type="button"
+                data-testid="quick-open-minutes-btn"
+                onClick={onOpenMinutes}
+                className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#c8ab66] bg-[#faf4e4] px-3 text-xs font-semibold text-[#7a540e] transition-colors hover:bg-[#f3e6c6] dark:border-[#8f6f22] dark:bg-[#191408] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+              >
+                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Gerar Ata</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => onOpenEventWhatsApp(selectedEvent)}
-              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+              className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#1c1812] dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+              <Sparkles className="h-3.5 w-3.5 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
               <span>Convite IA</span>
             </button>
           </div>
@@ -967,7 +986,7 @@ export function AttendanceQuickView({
 
         {/* Month Date Chips + Optional Location */}
         {((currentMonthGroup && currentMonthGroup.items.length > 1) || selectedEvent.location) && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#261e0c] pt-3">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#ece3d0] pt-3 dark:border-[#261e0c]">
             {currentMonthGroup && currentMonthGroup.items.length > 1 ? (
               <div
                 role="group"
@@ -981,15 +1000,15 @@ export function AttendanceQuickView({
                   const dotClass =
                     evt.category === 'study'
                       ? active
-                        ? 'bg-black'
-                        : 'bg-[#ff9a1f]'
+                        ? 'bg-white dark:bg-black'
+                        : 'bg-[#d97706] dark:bg-[#ff9a1f]'
                       : evt.category === 'fellowship'
                         ? active
-                          ? 'border-[1.5px] border-black'
-                          : 'border-[1.5px] border-[#ff9a1f]'
+                          ? 'border-[1.5px] border-white dark:border-black'
+                          : 'border-[1.5px] border-[#d97706] dark:border-[#ff9a1f]'
                         : active
-                          ? 'bg-black ring-1 ring-white/70'
-                          : 'bg-white ring-1 ring-[#ff9a1f]';
+                          ? 'bg-white dark:bg-black ring-1 ring-white/70'
+                          : 'bg-[#9a6f18] dark:bg-white ring-1 ring-[#d97706]';
                   return (
                     <button
                       key={evt.id}
@@ -998,8 +1017,8 @@ export function AttendanceQuickView({
                       onClick={() => setSelectedEventId(evt.id)}
                       className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
                         active
-                          ? 'border-[#d9b24c] bg-[#d9b24c] font-semibold text-black'
-                          : 'border-[#2f2510] bg-black text-[#cfc6b0] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                          ? 'border-[#9a6f18] bg-[#9a6f18] font-semibold text-white dark:border-[#d9b24c] dark:bg-[#d9b24c] dark:text-black'
+                          : 'border-[#e5dac2] bg-[#faf7f0] text-[#4b4336] hover:border-[#b89238] hover:text-[#1c1812] dark:border-[#2f2510] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#8f6f22] dark:hover:text-[#f5dc8e]'
                       }`}
                     >
                       <span
@@ -1007,19 +1026,23 @@ export function AttendanceQuickView({
                         className={`inline-block h-2 w-2 shrink-0 rounded-full ${dotClass}`}
                       />
                       <span>{formatShortDate(evt.date)}</span>
-                      <span className={active ? 'text-black/75' : 'text-[#8a816e]'}>·</span>
+                      <span className={active ? 'opacity-75' : 'text-[#8a816e]'}>·</span>
                       <span className="max-w-[140px] truncate">
                         {evt.label || CATEGORY_TEXT[evt.category]}
                       </span>
                       {attendance[evt.id]?.locked ? (
                         <Lock
-                          className={`h-3 w-3 shrink-0 ${active ? 'text-black' : 'text-[#72e0a1]'}`}
+                          className={`h-3 w-3 shrink-0 ${
+                            active ? 'text-white dark:text-black' : 'text-[#166534] dark:text-[#72e0a1]'
+                          }`}
                           aria-label="Fechado e travado"
                         />
                       ) : (
                         done && (
                           <Check
-                            className={`h-3 w-3 shrink-0 ${active ? 'text-black' : 'text-[#72e0a1]'}`}
+                            className={`h-3 w-3 shrink-0 ${
+                              active ? 'text-white dark:text-black' : 'text-[#166534] dark:text-[#72e0a1]'
+                            }`}
                             aria-label="Realizado"
                           />
                         )
@@ -1033,8 +1056,8 @@ export function AttendanceQuickView({
             )}
 
             {selectedEvent.location && (
-              <span className="inline-flex items-center gap-1 text-xs text-[#a69d88]">
-                <MapPin className="h-3.5 w-3.5 text-[#8f6f22]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1 text-xs text-[#6f6452] dark:text-[#a69d88]">
+                <MapPin className="h-3.5 w-3.5 text-[#9a6f18] dark:text-[#8f6f22]" aria-hidden="true" />
                 <span>{selectedEvent.location}</span>
               </span>
             )}
@@ -1047,9 +1070,9 @@ export function AttendanceQuickView({
         <div
           role="alert"
           data-testid="canceled-meeting-banner"
-          className="flex items-start gap-2.5 rounded-[14px] border border-red-700/70 bg-[#1a0808] px-4 py-3 text-xs text-red-200"
+          className="flex items-start gap-2.5 rounded-[14px] border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-900 dark:border-red-700/70 dark:bg-[#1a0808] dark:text-red-200"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden="true" />
           <p>
             <strong>Reunião marcada como cancelada.</strong> Ela não entra nas médias de frequência
             do grupo, preservando o histórico real dos encontros realizados.
@@ -1063,20 +1086,20 @@ export function AttendanceQuickView({
           role="status"
           aria-live="polite"
           data-testid="attendance-locked-banner"
-          className="flex flex-col gap-3 rounded-[14px] border border-[#1e7f46]/70 bg-[#06140c] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+          className="flex flex-col gap-3 rounded-[14px] border border-[#1e7f46]/50 bg-[#ecfdf3] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-[#1e7f46]/70 dark:bg-[#06140c]"
         >
           <div className="flex items-start gap-3">
             <span
-              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#1e7f46] bg-[#0a2415] text-[#72e0a1]"
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#1e7f46]/40 bg-white text-[#166534] dark:border-[#1e7f46] dark:bg-[#0a2415] dark:text-[#72e0a1]"
               aria-hidden="true"
             >
               <Lock className="h-4 w-4" />
             </span>
             <div>
-              <p className="text-sm font-semibold text-[#72e0a1]">
+              <p className="text-sm font-semibold text-[#166534] dark:text-[#72e0a1]">
                 Encontro fechado e travado
               </p>
-              <p className="mt-0.5 text-xs text-[#c8e6d5]">
+              <p className="mt-0.5 text-xs text-[#22543d] dark:text-[#c8e6d5]">
                 A chamada está protegida contra cliques e desmarcações acidentais
                 {closedAtFormatted ? ` · Fechado em ${closedAtFormatted}` : ''}.
               </p>
@@ -1087,7 +1110,7 @@ export function AttendanceQuickView({
             type="button"
             data-testid="unlock-meeting-btn"
             onClick={requestUnlockForEdit}
-            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d9b24c] bg-[#161205] px-3.5 text-xs font-semibold text-[#f5dc8e] transition-colors hover:bg-[#d9b24c] hover:text-black"
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#9a6f18] bg-white px-3.5 text-xs font-semibold text-[#7a540e] transition-colors hover:bg-[#9a6f18] hover:text-white dark:border-[#d9b24c] dark:bg-[#161205] dark:text-[#f5dc8e] dark:hover:bg-[#d9b24c] dark:hover:text-black"
           >
             <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Desbloquear para editar</span>
@@ -1098,20 +1121,20 @@ export function AttendanceQuickView({
           role="status"
           aria-live="polite"
           data-testid="attendance-temp-edit-banner"
-          className="flex flex-col gap-3 rounded-[14px] border border-[#d9b24c]/80 bg-[#1a1305] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+          className="flex flex-col gap-3 rounded-[14px] border border-[#c8ab66] bg-[#fdf8ea] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-[#d9b24c]/80 dark:bg-[#1a1305]"
         >
           <div className="flex items-start gap-3">
             <span
-              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#d9b24c]/70 bg-[#261c07] text-[#f5dc8e]"
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#c8ab66] bg-white text-[#8a6012] dark:border-[#d9b24c]/70 dark:bg-[#261c07] dark:text-[#f5dc8e]"
               aria-hidden="true"
             >
               <Unlock className="h-4 w-4" />
             </span>
             <div>
-              <p className="text-sm font-semibold text-[#f5dc8e]">
+              <p className="text-sm font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
                 Modo de edição temporária ativo
               </p>
-              <p className="mt-0.5 text-xs text-[#e0d2b0]">
+              <p className="mt-0.5 text-xs text-[#614e2a] dark:text-[#e0d2b0]">
                 Alterações liberadas com confirmação neste encontro fechado. Ao concluir, trave
                 novamente (trocar de data trava automaticamente).
               </p>
@@ -1123,7 +1146,7 @@ export function AttendanceQuickView({
               type="button"
               data-testid="reopen-meeting-btn"
               onClick={requestReopenMeeting}
-              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black px-3 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#ffc069] hover:text-[#ffc069]"
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#b45309] hover:text-[#b45309] dark:border-[#4a3a14] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#ffc069] dark:hover:text-[#ffc069]"
             >
               <span>Reabrir encontro</span>
             </button>
@@ -1131,7 +1154,7 @@ export function AttendanceQuickView({
               type="button"
               data-testid="relock-meeting-btn"
               onClick={handleRelockMeeting}
-              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#d9b24c] px-3.5 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c]"
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#825c12] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
             >
               <Lock className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Concluir e travar novamente</span>
@@ -1141,13 +1164,14 @@ export function AttendanceQuickView({
       ) : (
         <div
           data-testid="attendance-safety-hint"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#32270f] bg-[#080704] px-4 py-2.5 text-xs text-[#c8bfa8]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#e6dbc3] bg-[#faf6ee] px-4 py-2.5 text-xs text-[#5a5143] dark:border-[#32270f] dark:bg-[#080704] dark:text-[#c8bfa8]"
         >
           <span className="inline-flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-[#d9b24c]" aria-hidden="true" />
+            <ShieldCheck className="h-4 w-4 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
             <span>
               Trava ativa: casais já marcados exigem confirmação para alterar ou desmarcar. Ao
-              finalizar, clique em <strong className="text-[#f5dc8e]">Fechar e travar encontro</strong>.
+              finalizar, clique em{' '}
+              <strong className="text-[#1c1812] dark:text-[#f5dc8e]">Fechar e travar encontro</strong>.
             </span>
           </span>
         </div>
@@ -1157,10 +1181,10 @@ export function AttendanceQuickView({
       <section
         aria-label="Lista de frequência dos casais"
         data-locked={isMeetingLocked ? 'true' : 'false'}
-        className="overflow-hidden rounded-[14px] border border-[#4a3a14] bg-black"
+        className="overflow-hidden rounded-[14px] border border-[#e3d7be] bg-white shadow-xs dark:border-[#4a3a14] dark:bg-[#0b0a07] dark:shadow-none"
       >
         {/* List Toolbar: Row 1 Quick Filters, Row 2 Search + Bulk Actions */}
-        <div className="space-y-3 border-b border-[#382b12] px-4 py-3.5 sm:px-5">
+        <div className="space-y-3 border-b border-[#ece3d0] bg-[#fcfaf5] px-4 py-3.5 sm:px-5 dark:border-[#382b12] dark:bg-[#090806]">
           {/* Prominent Quick Filters Bar */}
           <div
             role="group"
@@ -1179,11 +1203,13 @@ export function AttendanceQuickView({
                   className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold whitespace-nowrap tabular-nums transition-colors ${
                     active
                       ? `border-transparent ${tab.activeClass}`
-                      : 'border-[#3a2d10] bg-[#080808] text-[#cfc6b0] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                      : 'border-[#e5dac2] bg-white text-[#5a5143] hover:border-[#b89238] hover:text-[#1c1812] dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#cfc6b0] dark:hover:border-[#8f6f22] dark:hover:text-[#f5dc8e]'
                   }`}
                 >
                   <span>{tab.label}</span>
-                  <span className={active ? 'opacity-90' : 'text-[#a69d88]'}>({tab.count})</span>
+                  <span className={active ? 'opacity-90' : 'text-[#7c715e] dark:text-[#a69d88]'}>
+                    ({tab.count})
+                  </span>
                 </button>
               );
             })}
@@ -1195,7 +1221,7 @@ export function AttendanceQuickView({
                 Buscar código, casal ou convidado
               </label>
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a69d88]"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7c715e] dark:text-[#a69d88]"
                 aria-hidden="true"
               />
               <input
@@ -1204,7 +1230,7 @@ export function AttendanceQuickView({
                 value={coupleQuery}
                 onChange={(e) => setCoupleQuery(e.target.value)}
                 placeholder="Buscar código, casal ou convidado..."
-                className="h-8 w-full rounded-lg border border-[#3f3112] bg-black py-1 pl-8 pr-3 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                className="h-9 w-full rounded-lg border border-[#dfd2b5] bg-white py-1 pl-8 pr-3 text-xs text-[#1c1812] placeholder:text-[#8a7f6c] focus:border-[#9a6f18] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
               />
             </div>
 
@@ -1218,7 +1244,7 @@ export function AttendanceQuickView({
                     : 'Marcar todos os casais ativos como presentes (com confirmação)'
                 }
                 onClick={handleMarkAllPresent}
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46]/70 bg-black px-3 text-xs font-medium text-[#72e0a1] transition-colors hover:border-[#72e0a1] disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#1e7f46]/60 bg-[#ecfdf3] px-3 text-xs font-semibold text-[#166534] transition-colors hover:border-[#1e7f46] hover:bg-[#d8f8e4] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#1e7f46]/70 dark:bg-black dark:text-[#72e0a1] dark:hover:border-[#72e0a1]"
               >
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Todos presentes</span>
@@ -1232,7 +1258,7 @@ export function AttendanceQuickView({
                     : 'Limpar todas as marcações deste encontro (com confirmação)'
                 }
                 onClick={handleClearMeeting}
-                className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-3 text-xs font-medium text-[#c8bfa8] transition-colors hover:border-[#ff9a1f] hover:text-[#ffc069] disabled:cursor-not-allowed disabled:opacity-40"
+                className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#b45309] hover:text-[#b45309] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#3a2d10] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#ff9a1f] dark:hover:text-[#ffc069]"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Limpar chamada</span>
@@ -1245,9 +1271,9 @@ export function AttendanceQuickView({
         {filteredCouples.length > 0 && (
           <div
             aria-hidden="true"
-            className="hidden grid-cols-12 items-center gap-3 border-b border-[#2c220d] bg-[#050505] px-5 py-2 text-[11px] font-medium text-[#a69d88] lg:grid"
+            className="hidden grid-cols-12 items-center gap-3 border-b border-[#ece3d0] bg-[#f7f2e7] px-5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#6f6452] lg:grid dark:border-[#2c220d] dark:bg-[#050505] dark:text-[#a69d88]"
           >
-            <div className="col-span-5">Cód. · Casal</div>
+            <div className="col-span-5">Cód. · Casal / Membro</div>
             <div className="col-span-4">Presença / Falta</div>
             <div className="col-span-3 text-right">Convidados</div>
           </div>
@@ -1256,15 +1282,18 @@ export function AttendanceQuickView({
         {/* Couples Attendance List */}
         {filteredCouples.length === 0 ? (
           <div className="px-6 py-12 text-center">
-            <p className="text-sm font-medium text-[#f5efe0]">
+            <p className="text-sm font-medium text-[#1c1812] dark:text-[#f5efe0]">
               Nenhum casal encontrado para o filtro atual.
             </p>
-            <p className="mt-1 text-xs text-[#a69d88]">
+            <p className="mt-1 text-xs text-[#6f6452] dark:text-[#a69d88]">
               Limpe a busca ou alterne o filtro rápido acima para ver todos os casais ativos.
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-[#251d0b]" data-testid="frequency-couple-list">
+          <ul
+            className="divide-y divide-[#efe6d4] dark:divide-[#251d0b]"
+            data-testid="frequency-couple-list"
+          >
             {filteredCouples.map((couple, idx) => {
               const status = getExplicitCouplePresenceStatus(record, couple.id);
               const isPresent = status === 'present';
@@ -1299,12 +1328,12 @@ export function AttendanceQuickView({
                   data-testid={`freq-row-${displayCode}`}
                   className={`transition-colors ${
                     isPresent
-                      ? 'bg-[#040c07]/60 hover:bg-[#06120a]'
+                      ? 'bg-[#f1fbf5] hover:bg-[#e7f8ee] dark:bg-[#040c07]/60 dark:hover:bg-[#06120a]'
                       : isPartial
-                        ? 'bg-[#0e0a03]/60 hover:bg-[#130e04]'
+                        ? 'bg-[#fdf9ee] hover:bg-[#faf2de] dark:bg-[#0e0a03]/60 dark:hover:bg-[#130e04]'
                         : isAbsent
-                          ? 'bg-[#120703]/60 hover:bg-[#180a04]'
-                          : 'hover:bg-[#080808]'
+                          ? 'bg-[#fef4ef] hover:bg-[#fdebe2] dark:bg-[#120703]/60 dark:hover:bg-[#180a04]'
+                          : 'hover:bg-[#faf7f0] dark:hover:bg-[#0f0d09]'
                   }`}
                 >
                   <div className="grid grid-cols-1 items-center gap-3 px-4 py-3 sm:px-5 lg:grid-cols-12">
@@ -1313,12 +1342,12 @@ export function AttendanceQuickView({
                       <span
                         className={`flex min-h-[38px] min-w-[48px] shrink-0 flex-col items-center justify-center rounded-lg border px-2 py-1 font-mono text-[11px] font-bold leading-tight tracking-wider tabular-nums ${
                           isPresent
-                            ? 'border-[#1e7f46] bg-black text-[#72e0a1]'
+                            ? 'border-[#1e7f46] bg-[#ecfdf3] text-[#166534] dark:bg-black dark:text-[#72e0a1]'
                             : isPartial
-                              ? 'border-[#d9b24c] bg-black text-[#f5dc8e]'
+                              ? 'border-[#c8ab66] bg-[#fdf8ea] text-[#7a540e] dark:border-[#d9b24c] dark:bg-black dark:text-[#f5dc8e]'
                               : isAbsent
-                                ? 'border-[#b84a14] bg-black text-[#ffc069]'
-                                : 'border-[#3a2d10] bg-[#0a0a0a] text-[#cfc6b0]'
+                                ? 'border-[#c86a3a] bg-[#fef2ec] text-[#9a3412] dark:border-[#b84a14] dark:bg-black dark:text-[#ffc069]'
+                                : 'border-[#dfd2b5] bg-[#faf7f0] text-[#5a5143] dark:border-[#3a2d10] dark:bg-[#0a0a0a] dark:text-[#cfc6b0]'
                         }`}
                       >
                         <span>{displayCode}</span>
@@ -1329,30 +1358,32 @@ export function AttendanceQuickView({
 
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="font-serif-display truncate text-lg font-bold leading-tight text-[#f5dc8e]">
+                          <p className="font-serif-display truncate text-base font-bold leading-tight text-[#1c1812] sm:text-lg dark:text-[#f5dc8e]">
                             {couple.names}
                           </p>
-                          <span className="rounded border border-[#3a2d10] bg-[#0b0904] px-1.5 py-0.5 text-[10px] font-medium text-[#c8bfa8]">
-                            {isLinkedCouple ? 'Casal' : 'Individual'}
+                          <span className="text-[11px] font-medium text-[#7c715e] dark:text-[#9c927d]">
+                            · {isLinkedCouple ? 'Casal' : 'Individual'}
                           </span>
                           {couple.groupStatus === 'visitante' && (
-                            <span className="rounded border border-[#2d4a7a] bg-[#091324] px-1.5 py-0.5 text-[10px] font-medium text-[#93c5fd]">
-                              Visitante
+                            <span className="text-[11px] font-semibold text-blue-700 dark:text-[#93c5fd]">
+                              · Visitante
                             </span>
                           )}
                           {couple.groupStatus === 'novo' && (
-                            <span className="rounded border border-[#8f6f22]/70 bg-[#1a1406] px-1.5 py-0.5 text-[10px] font-medium text-[#ffc069]">
-                              Novo
+                            <span className="text-[11px] font-semibold text-[#9a6f18] dark:text-[#ffc069]">
+                              · Novo
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#a69d88] tabular-nums">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[#6f6452] tabular-nums dark:text-[#a69d88]">
                           {shortNames.toLowerCase() !== couple.names.trim().toLowerCase() && (
                             <span>{shortNames}</span>
                           )}
-                          {isUnmarked && <span className="text-[#8a816e]">Sem marcação</span>}
+                          {isUnmarked && (
+                            <span className="text-[#8a7f6c] dark:text-[#8a816e]">Sem marcação</span>
+                          )}
                           {isLinkedCouple && isPartial && spouseNames && (
-                            <span className="text-[#f5dc8e]">
+                            <span className="font-medium text-[#8a6012] dark:text-[#f5dc8e]">
                               ·{' '}
                               {effectiveSpouse1Present && !effectiveSpouse2Present
                                 ? `Só ${spouseNames[0]}`
@@ -1362,7 +1393,7 @@ export function AttendanceQuickView({
                             </span>
                           )}
                           {confirmedCoupleGuests > 0 && (
-                            <span className="font-medium text-[#72e0a1]">
+                            <span className="font-medium text-[#166534] dark:text-[#72e0a1]">
                               · {confirmedCoupleGuests}{' '}
                               {confirmedCoupleGuests === 1
                                 ? 'convidado compareceu'
@@ -1370,7 +1401,7 @@ export function AttendanceQuickView({
                             </span>
                           )}
                           {pendingCoupleGuests > 0 && (
-                            <span className="text-[#ffc069]">
+                            <span className="text-[#b45309] dark:text-[#ffc069]">
                               · {pendingCoupleGuests} aguardando confirmação
                             </span>
                           )}
@@ -1402,7 +1433,7 @@ export function AttendanceQuickView({
                           className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
                             isPresent
                               ? 'border-[#1e7f46] bg-[#1e7f46] text-white disabled:opacity-90'
-                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#72e0a1] hover:text-[#72e0a1] disabled:opacity-35'
+                              : 'border-[#dfd2b5] bg-white text-[#4b4336] hover:border-[#1e7f46] hover:text-[#166534] disabled:opacity-35 dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#72e0a1] dark:hover:text-[#72e0a1]'
                           }`}
                         >
                           <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1425,8 +1456,8 @@ export function AttendanceQuickView({
                           onClick={() => handleToggleStatus(couple, 'absent', status)}
                           className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
                             isAbsent
-                              ? 'border-[#b84a14] bg-[#2a1106] text-[#ffc069] disabled:opacity-90'
-                              : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#ff9a1f] hover:text-[#ffc069] disabled:opacity-35'
+                              ? 'border-[#b84a14] bg-[#b84a14] text-white disabled:opacity-90 dark:bg-[#2a1106] dark:text-[#ffc069]'
+                              : 'border-[#dfd2b5] bg-white text-[#4b4336] hover:border-[#b84a14] hover:text-[#9a3412] disabled:opacity-35 dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#ff9a1f] dark:hover:text-[#ffc069]'
                           }`}
                         >
                           <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1451,8 +1482,8 @@ export function AttendanceQuickView({
                           }
                           className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed ${
                             isPartial
-                              ? 'border-[#d9b24c] bg-[#1a1406] text-[#f5dc8e] disabled:opacity-90'
-                              : 'border-[#2f2510] bg-black text-[#a69d88] hover:border-[#8f6f22] hover:text-[#f5dc8e] disabled:opacity-35'
+                              ? 'border-[#9a6f18] bg-[#f8edd4] text-[#7a540e] disabled:opacity-90 dark:border-[#d9b24c] dark:bg-[#1a1406] dark:text-[#f5dc8e]'
+                              : 'border-[#e5dac2] bg-white text-[#6f6452] hover:border-[#9a6f18] hover:text-[#7a540e] disabled:opacity-35 dark:border-[#2f2510] dark:bg-black dark:text-[#a69d88] dark:hover:border-[#8f6f22] dark:hover:text-[#f5dc8e]'
                           }`}
                         >
                           <Minus className="h-3 w-3" aria-hidden="true" />
@@ -1471,8 +1502,8 @@ export function AttendanceQuickView({
                             }
                             className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
                               isIndividualPanelOpen
-                                ? 'border-[#d9b24c] bg-[#1a1406] text-[#f5dc8e]'
-                                : 'border-[#2f2510] bg-black text-[#a69d88] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                                ? 'border-[#9a6f18] bg-[#f8edd4] text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#1a1406] dark:text-[#f5dc8e]'
+                                : 'border-[#e5dac2] bg-white text-[#6f6452] hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#2f2510] dark:bg-black dark:text-[#a69d88] dark:hover:border-[#8f6f22] dark:hover:text-[#f5dc8e]'
                             }`}
                           >
                             <Users className="h-3 w-3" aria-hidden="true" />
@@ -1487,7 +1518,9 @@ export function AttendanceQuickView({
                       {coupleGuests.length > 0 && (
                         <span
                           className={`text-xs font-semibold tabular-nums ${
-                            confirmedCoupleGuests > 0 ? 'text-[#72e0a1]' : 'text-[#ffc069]'
+                            confirmedCoupleGuests > 0
+                              ? 'text-[#166534] dark:text-[#72e0a1]'
+                              : 'text-[#b45309] dark:text-[#ffc069]'
                           }`}
                         >
                           {confirmedCoupleGuests}/{coupleGuests.length} conf.
@@ -1518,8 +1551,8 @@ export function AttendanceQuickView({
                         }}
                         className={`inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                           isGuestFormOpen || coupleGuests.length > 0
-                            ? 'border-[#d9b24c]/75 bg-[#120e05] text-[#f5dc8e] hover:border-[#d9b24c]'
-                            : 'border-[#3a2d10] bg-black text-[#cfc6b0] hover:border-[#d9b24c] hover:text-[#f5dc8e]'
+                            ? 'border-[#c8ab66] bg-[#faf4e4] text-[#7a540e] hover:border-[#9a6f18] dark:border-[#d9b24c]/75 dark:bg-[#120e05] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]'
+                            : 'border-[#dfd2b5] bg-white text-[#5a5143] hover:border-[#9a6f18] hover:text-[#1c1812] dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]'
                         }`}
                       >
                         <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1536,11 +1569,11 @@ export function AttendanceQuickView({
 
                   {/* Inline Individual Spouse & Justified Details (zero duplicate records) */}
                   {isIndividualPanelOpen && (
-                    <div className="border-t border-[#261e0c] bg-[#070603] px-4 py-2.5 sm:px-5 lg:pl-[74px]">
+                    <div className="border-t border-[#ece3d0] bg-[#faf7f0] px-4 py-2.5 sm:px-5 lg:pl-[74px] dark:border-[#261e0c] dark:bg-[#070603]">
                       <div className="flex flex-wrap items-center gap-3">
                         {isLinkedCouple && onSetIndividualSpousePresence && spouseNames && (
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-[#cfc6b0]">
-                            <span className="text-[11px] font-medium text-[#d9b24c]">
+                          <div className="flex flex-wrap items-center gap-3 text-xs text-[#4b4336] dark:text-[#cfc6b0]">
+                            <span className="text-[11px] font-semibold text-[#8a6012] dark:text-[#d9b24c]">
                               Presença individual (consolidada no casal):
                             </span>
                             <label
@@ -1563,7 +1596,7 @@ export function AttendanceQuickView({
                                     }
                                   )
                                 }
-                                className="h-3.5 w-3.5 accent-[#d9b24c]"
+                                className="h-3.5 w-3.5 accent-[#9a6f18] dark:accent-[#d9b24c]"
                               />
                               <span>{spouseNames[0]}</span>
                             </label>
@@ -1587,7 +1620,7 @@ export function AttendanceQuickView({
                                     }
                                   )
                                 }
-                                className="h-3.5 w-3.5 accent-[#d9b24c]"
+                                className="h-3.5 w-3.5 accent-[#9a6f18] dark:accent-[#d9b24c]"
                               />
                               <span>{spouseNames[1]}</span>
                             </label>
@@ -1610,7 +1643,7 @@ export function AttendanceQuickView({
                               );
                             }}
                             placeholder="Motivo ou observação (ex.: viagem, trabalho, apenas um cônjuge)..."
-                            className="h-8 min-w-[220px] flex-1 rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none disabled:cursor-not-allowed disabled:opacity-65"
+                            className="h-8 min-w-[220px] flex-1 rounded-lg border border-[#dfd2b5] bg-white px-2.5 text-xs text-[#1c1812] placeholder:text-[#8a7f6c] focus:border-[#9a6f18] focus:outline-none disabled:cursor-not-allowed disabled:opacity-65 dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                           />
                         )}
                       </div>
@@ -1619,10 +1652,10 @@ export function AttendanceQuickView({
 
                   {/* Inline Guest List (with explicit Compareceu confirmation) & Quick Add */}
                   {(isGuestFormOpen || coupleGuests.length > 0) && (
-                    <div className="border-t border-[#241c0c] bg-[#050505] px-4 py-2.5 sm:px-5 lg:pl-[74px]">
+                    <div className="border-t border-[#ece3d0] bg-[#faf7f0] px-4 py-2.5 sm:px-5 lg:pl-[74px] dark:border-[#241c0c] dark:bg-[#050505]">
                       {coupleGuests.length > 0 && (
                         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
-                          <span className="text-[11px] font-medium text-[#d9b24c]">
+                          <span className="text-[11px] font-semibold text-[#8a6012] dark:text-[#d9b24c]">
                             Convidados trazidos:
                           </span>
                           {coupleGuests.map((guest) => {
@@ -1632,13 +1665,13 @@ export function AttendanceQuickView({
                                 key={guest.id}
                                 className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 ${
                                   confirmed
-                                    ? 'border-[#1e7f46] bg-[#06140c] text-[#f5efe0]'
-                                    : 'border-[#3a2d10] bg-black text-[#cfc6b0]'
+                                    ? 'border-[#1e7f46] bg-[#ecfdf3] text-[#166534] dark:bg-[#06140c] dark:text-[#f5efe0]'
+                                    : 'border-[#dfd2b5] bg-white text-[#4b4336] dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0]'
                                 }`}
                               >
                                 <span className="font-medium">{guest.name}</span>
                                 {guest.broughtByGroup && guest.broughtByGroup !== groupName && (
-                                  <span className="text-[11px] text-[#a69d88]">
+                                  <span className="text-[11px] text-[#6f6452] dark:text-[#a69d88]">
                                     ({guest.broughtByGroup})
                                   </span>
                                 )}
@@ -1655,7 +1688,7 @@ export function AttendanceQuickView({
                                   className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                                     confirmed
                                       ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
-                                      : 'border-[#d9b24c]/70 bg-[#141005] text-[#f5dc8e] hover:bg-[#d9b24c] hover:text-black'
+                                      : 'border-[#c8ab66] bg-[#faf4e4] text-[#7a540e] hover:bg-[#9a6f18] hover:text-white dark:border-[#d9b24c]/70 dark:bg-[#141005] dark:text-[#f5dc8e] dark:hover:bg-[#d9b24c] dark:hover:text-black'
                                   }`}
                                 >
                                   <UserCheck className="h-3 w-3" aria-hidden="true" />
@@ -1666,7 +1699,7 @@ export function AttendanceQuickView({
                                   disabled={isMeetingLocked}
                                   aria-label={`Remover convidado ${guest.name}`}
                                   onClick={() => handleRemoveGuestSafe(guest)}
-                                  className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] transition-colors hover:text-[#ffc069] disabled:cursor-not-allowed disabled:opacity-35"
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded text-[#7c715e] transition-colors hover:text-[#b45309] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#9e9581] dark:hover:text-[#ffc069]"
                                 >
                                   <Trash2 className="h-3 w-3" aria-hidden="true" />
                                 </button>
@@ -1691,7 +1724,7 @@ export function AttendanceQuickView({
                                 if (rowGuestError) setRowGuestError('');
                               }}
                               placeholder="Nome do convidado ou casal visitante..."
-                              className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                              className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#dfd2b5] bg-white px-2.5 text-xs text-[#1c1812] placeholder:text-[#8a7f6c] focus:border-[#9a6f18] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                             />
                             <input
                               type="text"
@@ -1699,22 +1732,25 @@ export function AttendanceQuickView({
                               value={rowGuestGroup}
                               onChange={(e) => setRowGuestGroup(e.target.value)}
                               placeholder="Grupo / origem"
-                              className="h-8 w-44 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                              className="h-8 w-44 rounded-lg border border-[#dfd2b5] bg-white px-2.5 text-xs text-[#1c1812] placeholder:text-[#8a7f6c] focus:border-[#9a6f18] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                             />
                             <button
                               type="submit"
-                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#d9b24c] px-3 text-xs font-semibold text-black hover:bg-[#f2d98c]"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#9a6f18] px-3 text-xs font-semibold text-white hover:bg-[#825c12] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
                             >
                               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Adicionar</span>
                             </button>
                           </form>
-                          <p className="text-[11px] text-[#8a816e]">
-                            O convidado só é contabilizado na presença e nos gráficos após clicar em{' '}
-                            <strong className="font-medium text-[#c8bfa8]">Confirmar</strong>.
+                          <p className="text-[11px] text-[#6f6452] dark:text-[#8a816e]">
+                            O convidado só é contabilizado na presença e na Ata após clicar em{' '}
+                            <strong className="font-medium text-[#1c1812] dark:text-[#c8bfa8]">
+                              Confirmar
+                            </strong>
+                            .
                           </p>
                           {rowGuestError && (
-                            <p role="alert" className="text-xs text-[#ffc069]">
+                            <p role="alert" className="text-xs text-[#b45309] dark:text-[#ffc069]">
                               {rowGuestError}
                             </p>
                           )}
@@ -1729,16 +1765,16 @@ export function AttendanceQuickView({
         )}
 
         {/* Slim Footer for Unlinked Guests (visitors not tied to a specific couple) */}
-        <div className="border-t border-[#2c220d] bg-[#050505] px-4 py-3 sm:px-5">
+        <div className="border-t border-[#ece3d0] bg-[#faf6ee] px-4 py-3 sm:px-5 dark:border-[#2c220d] dark:bg-[#050505]">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#a69d88]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#6f6452] dark:text-[#a69d88]">
               <span>
                 Convidados avulsos:{' '}
-                <strong className="font-semibold text-[#f5efe0] tabular-nums">
+                <strong className="font-semibold text-[#1c1812] tabular-nums dark:text-[#f5efe0]">
                   {unlinkedConfirmedCount}
                 </strong>
                 {unlinkedGuests.length > unlinkedConfirmedCount && (
-                  <span className="text-[#8a816e] tabular-nums">
+                  <span className="text-[#8a7f6c] tabular-nums dark:text-[#8a816e]">
                     {' '}
                     de {unlinkedGuests.length}
                   </span>
@@ -1751,8 +1787,8 @@ export function AttendanceQuickView({
                     key={guest.id}
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 ${
                       confirmed
-                        ? 'border-[#1e7f46] bg-[#06140c] text-[#f5efe0]'
-                        : 'border-[#3a2d10] bg-black text-[#cfc6b0]'
+                        ? 'border-[#1e7f46] bg-[#ecfdf3] text-[#166534] dark:bg-[#06140c] dark:text-[#f5efe0]'
+                        : 'border-[#dfd2b5] bg-white text-[#4b4336] dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0]'
                     }`}
                   >
                     <span>{guest.name}</span>
@@ -1769,7 +1805,7 @@ export function AttendanceQuickView({
                       className={`inline-flex h-5 items-center gap-1 rounded border px-1.5 text-[10px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                         confirmed
                           ? 'border-[#1e7f46] bg-[#1e7f46] text-white'
-                          : 'border-[#d9b24c]/70 bg-[#141005] text-[#f5dc8e] hover:bg-[#d9b24c] hover:text-black'
+                          : 'border-[#c8ab66] bg-[#faf4e4] text-[#7a540e] hover:bg-[#9a6f18] hover:text-white dark:border-[#d9b24c]/70 dark:bg-[#141005] dark:text-[#f5dc8e] dark:hover:bg-[#d9b24c] dark:hover:text-black'
                       }`}
                     >
                       <span>{confirmed ? 'Compareceu' : 'Confirmar'}</span>
@@ -1779,7 +1815,7 @@ export function AttendanceQuickView({
                       disabled={isMeetingLocked}
                       aria-label={`Remover convidado avulso ${guest.name}`}
                       onClick={() => handleRemoveGuestSafe(guest)}
-                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#9e9581] hover:text-[#ffc069] disabled:cursor-not-allowed disabled:opacity-35"
+                      className="inline-flex h-5 w-5 items-center justify-center rounded text-[#7c715e] hover:text-[#b45309] disabled:cursor-not-allowed disabled:opacity-35 dark:text-[#9e9581] dark:hover:text-[#ffc069]"
                     >
                       <Trash2 className="h-3 w-3" aria-hidden="true" />
                     </button>
@@ -1801,7 +1837,7 @@ export function AttendanceQuickView({
                 setShowUnlinkedGuestForm((prev) => !prev);
                 setUnlinkedGuestError('');
               }}
-              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#3a2d10] bg-black px-2.5 text-xs font-medium text-[#cfc6b0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-2.5 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#1c1812] disabled:cursor-not-allowed disabled:opacity-40 dark:border-[#3a2d10] dark:bg-black dark:text-[#cfc6b0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
             >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{showUnlinkedGuestForm ? 'Cancelar' : 'Convidado avulso'}</span>
@@ -1822,7 +1858,7 @@ export function AttendanceQuickView({
                   if (unlinkedGuestError) setUnlinkedGuestError('');
                 }}
                 placeholder="Nome do visitante..."
-                className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                className="h-8 min-w-[200px] flex-1 rounded-lg border border-[#dfd2b5] bg-white px-2.5 text-xs text-[#1c1812] placeholder:text-[#8a7f6c] focus:border-[#9a6f18] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
               />
               <input
                 type="text"
@@ -1830,17 +1866,17 @@ export function AttendanceQuickView({
                 value={unlinkedGuestGroup}
                 onChange={(e) => setUnlinkedGuestGroup(e.target.value)}
                 placeholder="Grupo / origem"
-                className="h-8 w-44 rounded-lg border border-[#3f3112] bg-black px-2.5 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none"
+                className="h-8 w-44 rounded-lg border border-[#dfd2b5] bg-white px-2.5 text-xs text-[#1c1812] placeholder:text-[#8a7f6c] focus:border-[#9a6f18] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
               />
               <button
                 type="submit"
-                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#d9b24c] px-3 text-xs font-semibold text-black hover:bg-[#f2d98c]"
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#9a6f18] px-3 text-xs font-semibold text-white hover:bg-[#825c12] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Registrar</span>
               </button>
               {unlinkedGuestError && (
-                <p role="alert" className="w-full text-xs text-[#ffc069]">
+                <p role="alert" className="w-full text-xs text-[#b45309] dark:text-[#ffc069]">
                   {unlinkedGuestError}
                 </p>
               )}

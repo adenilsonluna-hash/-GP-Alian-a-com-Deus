@@ -1,29 +1,54 @@
-import { useEffect, useState } from 'react';
-import { BarChart3, CalendarDays, LayoutDashboard } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Cake,
+  CalendarDays,
+  ClipboardCheck,
+  LayoutDashboard,
+  Users,
+} from 'lucide-react';
 import {
   ActionStatus,
+  AnnualPlanningState,
+  AppSettings,
   AttendanceMap,
+  AttendanceMetaPatch,
+  BirthdayCelebrationRule,
   BirthdayMember,
+  CalendarAdminFilterConfig,
   CalendarCategoryConfig,
   CalendarEvent,
+  CalendarPublishHistoryEntry,
+  CalendarPublishPeriodFilter,
+  CoupleGroupStatus,
   GroupAction,
   GroupCouple,
+  IndividualSpousePresence,
   LeadershipConfig,
   LoyaltyConfig,
+  MeetingGuest,
   MeetingStudyPlan,
   MonthlyThemePlan,
+  PresenceStatus,
   ReadingProgressState,
   StudyCadence,
+  ViewMode,
 } from '../types/calendar';
-import { getStudyCadenceBadgeLabel } from '../utils/studyScheduleMath';
-import { PresenceWorkspaceMode } from './AnalyticsView';
+import { LinkMembersOptions } from '../utils/memberSync';
+import { getCurrentLeaders } from '../utils/pastoralMath';
+import { AnalyticsView, PresenceWorkspaceMode } from './AnalyticsView';
+import { BirthdaysView } from './BirthdaysView';
 import { FrequencyHistoryFilter } from './FrequencyHistoryPanel';
 import { GuideCalendarPlannerTab } from './guide/GuideCalendarPlannerTab';
 import { GuideOverviewTab } from './guide/GuideOverviewTab';
-import { GuideReportsTab } from './guide/GuideReportsTab';
-import { MemberListFilter } from './MembersView';
+import { MemberListFilter, MembersView } from './MembersView';
 
-export type GuideHubTab = 'visao-geral' | 'planejamento' | 'relatorios';
+/** 5 main tabs in Painel do Guia in exact sequence */
+export type GuideHubTab =
+  | 'planejamento'
+  | 'visao-geral'
+  | 'membros'
+  | 'frequencia'
+  | 'aniversariantes';
 
 interface PlannerIntent {
   month?: number | null;
@@ -35,12 +60,19 @@ interface PlannerIntent {
 interface GuideHubViewProps {
   calendarYear: number;
   groupName: string;
+  settings: AppSettings;
+  annualPlanning: AnnualPlanningState;
   studyCadence: StudyCadence;
   studyWeekday: number;
   couples: GroupCouple[];
+  /** Published official Calendar events */
   events: CalendarEvent[];
+  /** Isolated planner draft events */
+  draftEvents: CalendarEvent[];
+  publishHistory: CalendarPublishHistoryEntry[];
   calendarCategories?: CalendarCategoryConfig[];
   birthdays: BirthdayMember[];
+  effectiveBirthdaySchedule: BirthdayCelebrationRule[];
   attendance: AttendanceMap;
   readingProgress: ReadingProgressState;
   loyaltyConfig: LoyaltyConfig;
@@ -51,11 +83,13 @@ interface GuideHubViewProps {
   defaultStudyTime: string;
   defaultLocation: string;
   todayIso: string;
+  isAdmin: boolean;
   initialTab?: GuideHubTab | null;
   initialMeetingIdToConfigure?: string | null;
   onClearInitialTab?: () => void;
   onClearInitialMeetingId?: () => void;
   onOpenBirthdays: () => void;
+  onOpenRoleta?: () => void;
   onOpenMembersTab: (coupleId?: string, statusFilter?: MemberListFilter) => void;
   onOpenAttendanceTab: (options?: {
     eventId?: string;
@@ -63,7 +97,68 @@ interface GuideHubViewProps {
     coupleId?: string;
     statusFilter?: FrequencyHistoryFilter;
   }) => void;
-  // Calendar & planning (single source of truth)
+  onNavigateView: (view: ViewMode) => void;
+  onSelectEvent: (event: CalendarEvent) => void;
+  // Members tab props
+  memberEditTargetId?: string | null;
+  onClearMemberEditTargetId?: () => void;
+  memberStatusFilter?: MemberListFilter | null;
+  onClearMemberStatusFilter?: () => void;
+  onSaveCouple: (couple: Omit<GroupCouple, 'id'>, editingId: string | null) => void;
+  onToggleCoupleActive: (coupleId: string) => void;
+  onUpdateCoupleGroupStatus: (coupleId: string, nextStatus: CoupleGroupStatus) => void;
+  onLinkMembersAsCouple: (
+    primaryId: string,
+    secondaryId: string,
+    options?: LinkMembersOptions
+  ) => void;
+  onUnlinkCouple: (coupleId: string) => void;
+  onRemoveCouple: (coupleId: string) => void;
+  // Attendance / Frequência tab props
+  presenceTab: PresenceWorkspaceMode;
+  onSwitchPresenceTab: (mode: PresenceWorkspaceMode) => void;
+  attendanceTargetEventId?: string | null;
+  onClearAttendanceTargetEventId?: () => void;
+  attendanceTargetCoupleId?: string | null;
+  onClearAttendanceTargetCoupleId?: () => void;
+  attendanceTargetStatusFilter?: FrequencyHistoryFilter | null;
+  onClearAttendanceTargetStatusFilter?: () => void;
+  onRequestAdminLogin: () => void;
+  onSetCouplePresence: (
+    eventId: string,
+    coupleId: string,
+    status: PresenceStatus,
+    partialNote?: string
+  ) => void;
+  onClearCouplePresence?: (eventId: string, coupleId: string) => void;
+  onClearMeetingAttendance?: (eventId: string) => void;
+  onSetIndividualSpousePresence?: (
+    eventId: string,
+    coupleId: string,
+    patch: IndividualSpousePresence
+  ) => void;
+  onAddMeetingGuest: (eventId: string, guest: Omit<MeetingGuest, 'id'>) => void;
+  onToggleMeetingGuestAttended: (eventId: string, guestId: string) => void;
+  onRemoveMeetingGuest: (eventId: string, guestId: string) => void;
+  onUpdateEventAttendance: (eventId: string, patch: AttendanceMetaPatch) => void;
+  onOpenEventWhatsApp: (event: CalendarEvent) => void;
+  // Calendar & planning (draft + safe publish)
+  onUpdateAnnualPlanning: (next: AnnualPlanningState) => void;
+  onDistributeAnnualStudiesToCalendar?: (year: number, month?: number) => void;
+  onUpdateSettings: (next: AppSettings) => void;
+  onUpdateCalendarAdminFilter: (next: CalendarAdminFilterConfig) => void;
+  onChangeCalendarYear: (year: number) => void;
+  onOpenLegendConfig?: () => void;
+  onOpenNewEvent?: () => void;
+  onShareCalendarImage?: () => void;
+  onCopyShareLink?: () => void;
+  onOpenAgendaView?: () => void;
+  onOpenChurchView?: () => void;
+  visibleCalendarMonthCount: number;
+  visibleCalendarEventCount: number;
+  onChangeBirthdaySchedule: (nextSchedule: BirthdayCelebrationRule[]) => void;
+  onSyncCalendarWithSchedule: (nextSchedule: BirthdayCelebrationRule[]) => void;
+  onNotify?: (message: string) => void;
   onChangeStudySchedule: (cadence: StudyCadence, weekday: number) => void;
   onSaveMonthlyTheme: (plan: MonthlyThemePlan) => void;
   onSaveAllMonthThemes: (nextThemes: Record<number, string>) => void;
@@ -71,10 +166,19 @@ interface GuideHubViewProps {
   onDeleteStudy: (studyId: string) => void;
   onReorderStudy: (year: number, month: number, studyId: string, direction: 'up' | 'down') => void;
   onDuplicateStudy: (studyId: string) => void;
-  onSaveMeeting: (meeting: CalendarEvent, isNew: boolean) => void;
-  onDeleteMeeting: (eventId: string) => void;
-  onAddGeneratedEvents: (events: CalendarEvent[]) => void;
-  // Leadership, pastoral actions & ranking config
+  onSaveDraftMeeting: (meeting: CalendarEvent, isNew: boolean) => void;
+  onDuplicateDraftMeeting: (meeting: CalendarEvent) => void;
+  onDeleteDraftMeeting: (eventId: string) => void;
+  onAddGeneratedDraftEvents: (events: CalendarEvent[]) => void;
+  onSaveDraftExplicitly: () => void;
+  onPublishCalendarPlan: (params: {
+    periodFilter: CalendarPublishPeriodFilter;
+    publishedBy: string;
+  }) => void;
+  onSavePlanning?: (year: number) => void;
+  onSendPlanningToCalendar?: (year: number) => void;
+  onClearAllCalendarEvents?: () => void;
+  // Leadership, pastoral actions & frequency criteria
   onSaveAction: (action: Omit<GroupAction, 'id'>, editingId: string | null) => void;
   onUpdateActionStatus: (actionId: string, status: ActionStatus) => void;
   onDeleteAction: (actionId: string) => void;
@@ -82,21 +186,28 @@ interface GuideHubViewProps {
   onUpdateLoyaltyConfig: (next: LoyaltyConfig) => void;
 }
 
-const GUIDE_TABS: { id: GuideHubTab; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'visao-geral', label: 'Visão Geral', icon: LayoutDashboard },
+const GUIDE_TABS: { id: GuideHubTab; label: string; icon: typeof CalendarDays }[] = [
   { id: 'planejamento', label: 'Planejamento do Calendário', icon: CalendarDays },
-  { id: 'relatorios', label: 'Relatórios e Evolução', icon: BarChart3 },
+  { id: 'visao-geral', label: 'Visão Geral', icon: LayoutDashboard },
+  { id: 'membros', label: 'Membros', icon: Users },
+  { id: 'frequencia', label: 'Frequência', icon: ClipboardCheck },
+  { id: 'aniversariantes', label: 'Aniversariantes', icon: Cake },
 ];
 
 export function GuideHubView({
   calendarYear,
   groupName,
+  settings,
+  annualPlanning,
   studyCadence,
   studyWeekday,
   couples,
   events,
+  draftEvents,
+  publishHistory,
   calendarCategories,
   birthdays,
+  effectiveBirthdaySchedule,
   attendance,
   readingProgress,
   loyaltyConfig,
@@ -107,13 +218,61 @@ export function GuideHubView({
   defaultStudyTime,
   defaultLocation,
   todayIso,
+  isAdmin,
   initialTab,
   initialMeetingIdToConfigure,
   onClearInitialTab,
   onClearInitialMeetingId,
   onOpenBirthdays,
+  onOpenRoleta,
   onOpenMembersTab,
   onOpenAttendanceTab,
+  onNavigateView,
+  onSelectEvent,
+  memberEditTargetId,
+  onClearMemberEditTargetId,
+  memberStatusFilter,
+  onClearMemberStatusFilter,
+  onSaveCouple,
+  onToggleCoupleActive,
+  onUpdateCoupleGroupStatus,
+  onLinkMembersAsCouple,
+  onUnlinkCouple,
+  onRemoveCouple,
+  presenceTab,
+  onSwitchPresenceTab,
+  attendanceTargetEventId,
+  onClearAttendanceTargetEventId,
+  attendanceTargetCoupleId,
+  onClearAttendanceTargetCoupleId,
+  attendanceTargetStatusFilter,
+  onClearAttendanceTargetStatusFilter,
+  onRequestAdminLogin,
+  onSetCouplePresence,
+  onClearCouplePresence,
+  onClearMeetingAttendance,
+  onSetIndividualSpousePresence,
+  onAddMeetingGuest,
+  onToggleMeetingGuestAttended,
+  onRemoveMeetingGuest,
+  onUpdateEventAttendance,
+  onOpenEventWhatsApp,
+  onUpdateAnnualPlanning,
+  onDistributeAnnualStudiesToCalendar,
+  onUpdateSettings,
+  onUpdateCalendarAdminFilter,
+  onChangeCalendarYear,
+  onOpenLegendConfig,
+  onOpenNewEvent,
+  onShareCalendarImage,
+  onCopyShareLink,
+  onOpenAgendaView,
+  onOpenChurchView,
+  visibleCalendarMonthCount,
+  visibleCalendarEventCount,
+  onChangeBirthdaySchedule,
+  onSyncCalendarWithSchedule,
+  onNotify,
   onChangeStudySchedule,
   onSaveMonthlyTheme,
   onSaveAllMonthThemes,
@@ -121,17 +280,28 @@ export function GuideHubView({
   onDeleteStudy,
   onReorderStudy,
   onDuplicateStudy,
-  onSaveMeeting,
-  onDeleteMeeting,
-  onAddGeneratedEvents,
+  onSaveDraftMeeting,
+  onDuplicateDraftMeeting,
+  onDeleteDraftMeeting,
+  onAddGeneratedDraftEvents,
+  onSaveDraftExplicitly,
+  onPublishCalendarPlan,
+  onSavePlanning,
+  onSendPlanningToCalendar,
+  onClearAllCalendarEvents,
   onSaveAction,
   onUpdateActionStatus,
   onDeleteAction,
   onUpdateLeadership,
   onUpdateLoyaltyConfig,
 }: GuideHubViewProps) {
-  const [activeTab, setActiveTab] = useState<GuideHubTab>(initialTab ?? 'visao-geral');
+  const [activeTab, setActiveTab] = useState<GuideHubTab>(initialTab ?? 'planejamento');
   const [plannerIntent, setPlannerIntent] = useState<PlannerIntent>({});
+
+  const currentGuideName = useMemo(() => {
+    const { guia } = getCurrentLeaders(leadership);
+    return guia?.name || 'Guia';
+  }, [leadership]);
 
   useEffect(() => {
     if (initialTab) {
@@ -164,22 +334,61 @@ export function GuideHubView({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleNavigateReports = () => {
-    setActiveTab('relatorios');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleOpenMembersInternal = (coupleId?: string, statusFilter?: MemberListFilter) => {
+    onOpenMembersTab(coupleId, statusFilter);
+    setActiveTab('membros');
+  };
+
+  const handleOpenAttendanceInternal = (options?: {
+    eventId?: string;
+    mode?: PresenceWorkspaceMode;
+    coupleId?: string;
+    statusFilter?: FrequencyHistoryFilter;
+  }) => {
+    onOpenAttendanceTab(options);
+    setActiveTab('frequencia');
+  };
+
+  const handleOpenBirthdaysInternal = () => {
+    onOpenBirthdays();
+    setActiveTab('aniversariantes');
+  };
+
+  const handleMembersNavigateTab = (view: ViewMode) => {
+    if (view === 'guide') {
+      setActiveTab('planejamento');
+      return;
+    }
+    if (view === 'analytics') {
+      handleOpenAttendanceInternal({ mode: 'chamada' });
+      return;
+    }
+    if (view === 'birthdays') {
+      handleOpenBirthdaysInternal();
+      return;
+    }
+    if (view === 'members') {
+      setActiveTab('membros');
+      return;
+    }
+    onNavigateView(view);
   };
 
   return (
     <div
-      className="mx-auto max-w-[1200px] px-4 pb-16 pt-2 sm:px-6"
+      className="mx-auto max-w-[1220px] px-4 pb-16 pt-2 sm:px-6"
       data-testid="guide-hub-view"
     >
-      {/* Streamlined 3-Area Strategic Navigation Bar */}
+      {/* 5 Main Tabs in exact sequence: Planejamento do Calendário, Visão Geral, Membros, Frequência, Aniversariantes */}
       <nav
         aria-label="Áreas do Painel do Guia"
-        className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#dfd2b5] pb-3 dark:border-[#3e3115]"
+        className="mb-4 flex items-center border-b border-[#dfd2b5] pb-3 dark:border-[#3e3115]"
       >
-        <div role="tablist" className="flex flex-wrap items-center gap-1.5">
+        <div
+          role="tablist"
+          data-testid="guide-main-tablist"
+          className="flex flex-wrap items-center gap-2"
+        >
           {GUIDE_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -191,67 +400,39 @@ export function GuideHubView({
                 aria-selected={isActive}
                 data-testid={`guide-tab-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:min-h-[40px] sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm ${
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${
                   isActive
-                    ? 'bg-[#9a6f18] font-semibold text-white shadow-sm dark:bg-[#d9b24c] dark:text-black'
-                    : 'border border-[#e8dec9] bg-[#faf7f0]/60 text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] sm:border-transparent sm:bg-transparent dark:border-[#2c2310] dark:bg-[#0d0d0d] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e] sm:dark:border-transparent sm:dark:bg-transparent'
+                    ? 'bg-[#9a6f18] text-white shadow-sm dark:bg-[#d9b24c] dark:text-black'
+                    : 'border border-[#e8dec9] bg-[#faf7f0]/60 text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] dark:border-[#2c2310] dark:bg-[#0d0d0d] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{tab.label}</span>
               </button>
             );
           })}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('planejamento')}
-          className="hidden items-center gap-1.5 rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#9a6f18] lg:inline-flex dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
-          title="Abrir ritmo dos estudos e planejamento do calendário"
-        >
-          <CalendarDays className="h-3.5 w-3.5 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
-          <span className="tabular-nums">
-            {calendarYear} · {getStudyCadenceBadgeLabel(studyCadence, studyWeekday)}
-          </span>
-        </button>
       </nav>
 
-      {/* Active Area Content */}
-      {activeTab === 'visao-geral' && (
-        <GuideOverviewTab
-          calendarYear={calendarYear}
-          todayIso={todayIso}
-          couples={couples}
-          events={events}
-          attendance={attendance}
-          birthdays={birthdays}
-          monthlyThemes={monthlyThemes}
-          studies={studies}
-          actions={actions}
-          leadership={leadership}
-          onNavigatePlanner={handleNavigatePlanner}
-          onNavigateReports={handleNavigateReports}
-          onOpenBirthdays={onOpenBirthdays}
-          onOpenMembersTab={onOpenMembersTab}
-          onOpenAttendanceTab={onOpenAttendanceTab}
-          onSaveAction={onSaveAction}
-          onUpdateActionStatus={onUpdateActionStatus}
-          onDeleteAction={onDeleteAction}
-          onUpdateLeadership={onUpdateLeadership}
-        />
-      )}
-
+      {/* TAB 1: Planejamento do Calendário */}
       {activeTab === 'planejamento' && (
         <GuideCalendarPlannerTab
           calendarYear={calendarYear}
           todayIso={todayIso}
+          settings={settings}
+          annualPlanning={annualPlanning}
+          birthdays={birthdays}
           studyCadence={studyCadence}
           studyWeekday={studyWeekday}
           defaultStudyTime={defaultStudyTime}
           defaultLocation={defaultLocation}
           couples={couples}
-          events={events}
+          events={draftEvents}
+          officialEvents={events}
+          publishHistory={publishHistory}
+          loyaltyConfig={loyaltyConfig}
+          leadership={leadership}
+          currentGuideName={currentGuideName}
           calendarCategories={calendarCategories}
           attendance={attendance}
           monthlyThemes={monthlyThemes}
@@ -261,6 +442,26 @@ export function GuideHubView({
           initialMeetingId={plannerIntent.meetingId}
           initialStudyId={plannerIntent.studyId}
           onClearPlannerIntent={() => setPlannerIntent({})}
+          onUpdateAnnualPlanning={onUpdateAnnualPlanning}
+          onDistributeAnnualStudiesToCalendar={onDistributeAnnualStudiesToCalendar}
+          onUpdateSettings={onUpdateSettings}
+          onUpdateLoyaltyConfig={onUpdateLoyaltyConfig}
+          onUpdateLeadership={onUpdateLeadership}
+          onUpdateCalendarAdminFilter={onUpdateCalendarAdminFilter}
+          onChangeCalendarYear={onChangeCalendarYear}
+          onOpenLegendConfig={onOpenLegendConfig}
+          onOpenNewEvent={onOpenNewEvent}
+          onOpenBirthdays={handleOpenBirthdaysInternal}
+          onOpenMembersTab={() => handleOpenMembersInternal()}
+          onShareCalendarImage={onShareCalendarImage}
+          onCopyShareLink={onCopyShareLink}
+          onOpenAgendaView={onOpenAgendaView}
+          onOpenChurchView={onOpenChurchView}
+          visibleCalendarMonthCount={visibleCalendarMonthCount}
+          visibleCalendarEventCount={visibleCalendarEventCount}
+          onChangeBirthdaySchedule={onChangeBirthdaySchedule}
+          onSyncCalendarWithSchedule={onSyncCalendarWithSchedule}
+          onNotify={onNotify}
           onChangeStudySchedule={onChangeStudySchedule}
           onSaveMonthlyTheme={onSaveMonthlyTheme}
           onSaveAllMonthThemes={onSaveAllMonthThemes}
@@ -268,34 +469,131 @@ export function GuideHubView({
           onDeleteStudy={onDeleteStudy}
           onReorderStudy={onReorderStudy}
           onDuplicateStudy={onDuplicateStudy}
-          onSaveMeeting={onSaveMeeting}
-          onDeleteMeeting={onDeleteMeeting}
-          onAddGeneratedEvents={onAddGeneratedEvents}
+          onSaveMeeting={onSaveDraftMeeting}
+          onDuplicateMeeting={onDuplicateDraftMeeting}
+          onDeleteMeeting={onDeleteDraftMeeting}
+          onAddGeneratedEvents={onAddGeneratedDraftEvents}
+          onSaveDraftExplicitly={onSaveDraftExplicitly}
+          onPublishCalendarPlan={onPublishCalendarPlan}
+          onSavePlanning={onSavePlanning}
+          onSendPlanningToCalendar={onSendPlanningToCalendar}
+          onClearAllCalendarEvents={onClearAllCalendarEvents}
           onOpenAttendance={(eventId) =>
-            onOpenAttendanceTab({ eventId, mode: 'chamada' })
+            handleOpenAttendanceInternal({ eventId, mode: 'chamada' })
           }
         />
       )}
 
-      {activeTab === 'relatorios' && (
-        <GuideReportsTab
+      {/* TAB 2: Visão Geral */}
+      {activeTab === 'visao-geral' && (
+        <GuideOverviewTab
           calendarYear={calendarYear}
           groupName={groupName}
-          studyCadence={studyCadence}
-          studyWeekday={studyWeekday}
+          todayIso={todayIso}
+          couples={couples}
+          events={events}
+          draftEvents={draftEvents}
+          attendance={attendance}
+          birthdays={birthdays}
+          monthlyThemes={monthlyThemes}
+          studies={studies}
+          actions={actions}
+          leadership={leadership}
+          readingProgress={readingProgress}
+          onNavigatePlanner={handleNavigatePlanner}
+          onOpenBirthdays={handleOpenBirthdaysInternal}
+          onOpenRoleta={onOpenRoleta}
+          onOpenMembersTab={handleOpenMembersInternal}
+          onOpenAttendanceTab={handleOpenAttendanceInternal}
+          onSaveAction={onSaveAction}
+          onUpdateActionStatus={onUpdateActionStatus}
+          onDeleteAction={onDeleteAction}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* TAB 3: Membros */}
+      {activeTab === 'membros' && (
+        <MembersView
+          embedded
           couples={couples}
           events={events}
           attendance={attendance}
-          birthdays={birthdays}
+          initialEditCoupleId={memberEditTargetId}
+          onClearInitialEditCoupleId={onClearMemberEditTargetId}
+          initialStatusFilter={memberStatusFilter}
+          onClearInitialStatusFilter={onClearMemberStatusFilter}
+          onNavigateTab={handleMembersNavigateTab}
+          onOpenCoupleInFrequency={(coupleId) =>
+            handleOpenAttendanceInternal({ mode: 'chamada', coupleId })
+          }
+          onSaveCouple={onSaveCouple}
+          onToggleCoupleActive={onToggleCoupleActive}
+          onUpdateCoupleGroupStatus={onUpdateCoupleGroupStatus}
+          onLinkMembersAsCouple={onLinkMembersAsCouple}
+          onUnlinkCouple={onUnlinkCouple}
+          onRemoveCouple={onRemoveCouple}
+        />
+      )}
+
+      {/* TAB 4: Frequência */}
+      {activeTab === 'frequencia' && (
+        <AnalyticsView
+          embedded
+          mode={presenceTab}
+          calendarYear={calendarYear}
+          studyCadence={studyCadence}
+          studyWeekday={studyWeekday}
+          groupName={groupName}
+          couples={couples}
+          events={events}
+          attendance={attendance}
           readingProgress={readingProgress}
           loyaltyConfig={loyaltyConfig}
+          isAdmin={isAdmin}
+          initialEventId={attendanceTargetEventId}
+          onClearInitialEventId={onClearAttendanceTargetEventId}
+          initialCoupleId={attendanceTargetCoupleId}
+          onClearInitialCoupleId={onClearAttendanceTargetCoupleId}
+          initialStatusFilter={attendanceTargetStatusFilter}
+          onClearInitialStatusFilter={onClearAttendanceTargetStatusFilter}
+          onOpenCoupleInMembers={(coupleId) => handleOpenMembersInternal(coupleId)}
+          onSwitchMode={onSwitchPresenceTab}
+          onRequestAdminLogin={onRequestAdminLogin}
+          onSetCouplePresence={onSetCouplePresence}
+          onClearCouplePresence={onClearCouplePresence}
+          onClearMeetingAttendance={onClearMeetingAttendance}
+          onSetIndividualSpousePresence={onSetIndividualSpousePresence}
+          onAddMeetingGuest={onAddMeetingGuest}
+          onToggleMeetingGuestAttended={onToggleMeetingGuestAttended}
+          onRemoveMeetingGuest={onRemoveMeetingGuest}
+          onUpdateEventAttendance={onUpdateEventAttendance}
+          onOpenEventWhatsApp={onOpenEventWhatsApp}
+          leadership={leadership}
+          birthdays={birthdays}
           monthlyThemes={monthlyThemes}
           studies={studies}
-          onUpdateLoyaltyConfig={onUpdateLoyaltyConfig}
-          onOpenMeetingInPlanner={(eventId) => handleNavigatePlanner({ meetingId: eventId })}
-          onOpenAttendanceForEvent={(eventId) =>
-            onOpenAttendanceTab({ eventId, mode: 'chamada' })
-          }
+          annualPlanning={annualPlanning}
+          actions={actions}
+          onNotify={onNotify}
+        />
+      )}
+
+      {/* TAB 5: Aniversariantes */}
+      {activeTab === 'aniversariantes' && (
+        <BirthdaysView
+          embedded
+          calendarYear={calendarYear}
+          groupName={groupName}
+          birthdays={birthdays}
+          events={events}
+          schedule={effectiveBirthdaySchedule}
+          onChangeSchedule={onChangeBirthdaySchedule}
+          onSyncCalendarWithSchedule={onSyncCalendarWithSchedule}
+          onSelectEvent={onSelectEvent}
+          onCopySuccess={(msg) => onNotify?.(msg)}
+          isAdmin={isAdmin}
+          onOpenMembers={() => handleOpenMembersInternal()}
         />
       )}
     </div>

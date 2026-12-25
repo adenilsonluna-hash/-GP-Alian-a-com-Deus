@@ -714,7 +714,7 @@ export function GuideReportsTab({
                 <p className="mt-1 text-xs leading-relaxed text-[#1e1b14] dark:text-[#f5efe0]">
                   {dataset.birthdaysInPeriod.length > 0
                     ? dataset.birthdaysInPeriod
-                        .map((b) => `${pad2(b.day)}/${pad2(b.month)} ${formatBirthdayMemberShort(b)}`)
+                        .map((b) => formatBirthdayMemberShort(b))
                         .join(' · ')
                     : 'Nenhum aniversariante no período selecionado.'}
                 </p>

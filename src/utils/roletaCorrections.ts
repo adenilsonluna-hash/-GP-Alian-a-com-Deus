@@ -125,11 +125,53 @@ export function recalculateRoundScoresAndStreaks(round: RoletaActiveRound): Role
       }
     : undefined;
 
+  let nextMenVsWomen = round.menVsWomen;
+  if (round.menVsWomen?.enabled) {
+    const teamStats = {
+      homens: { points: 0, answered: 0, correct: 0, wrong: 0, reboundsWon: 0 },
+      mulheres: { points: 0, answered: 0, correct: 0, wrong: 0, reboundsWon: 0 },
+    };
+    for (const turn of round.turns) {
+      if (turn.annulled || turn.outcome === 'annulled' || turn.outcome === 'skipped') continue;
+      const teamId =
+        turn.teamId ??
+        (turn.answeringParticipantId === 'team-homens'
+          ? 'homens'
+          : turn.answeringParticipantId === 'team-mulheres'
+          ? 'mulheres'
+          : undefined);
+      if (!teamId) continue;
+      const stats = teamStats[teamId];
+      stats.answered += 1;
+      const pts = scoringActive ? turn.pointsAwarded : 0;
+      if (turn.outcome === 'correct' || turn.outcome === 'passed_correct') {
+        stats.correct += 1;
+        stats.points = Math.max(0, stats.points + pts);
+        if (turn.isRebound) stats.reboundsWon += 1;
+      } else if (turn.outcome === 'wrong' || turn.outcome === 'passed_wrong') {
+        stats.wrong += 1;
+        if (pts < 0) stats.points = Math.max(0, stats.points + pts);
+      }
+      if (turn.isRebound) {
+        const origTeam = teamId === 'homens' ? 'mulheres' : 'homens';
+        teamStats[origTeam].answered += 1;
+        teamStats[origTeam].wrong += 1;
+      }
+    }
+    scores['team-homens'] = teamStats.homens.points;
+    scores['team-mulheres'] = teamStats.mulheres.points;
+    nextMenVsWomen = {
+      ...round.menVsWomen,
+      teamStats,
+    };
+  }
+
   return {
     ...round,
     scores,
     streaks,
     cooperative: nextCoop,
+    menVsWomen: nextMenVsWomen,
   };
 }
 

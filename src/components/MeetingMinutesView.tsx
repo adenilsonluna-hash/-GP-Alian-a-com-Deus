@@ -38,6 +38,7 @@ import {
 } from '../types/calendar';
 import { formatShortDate, parseIsoDate } from '../utils/calendarMath';
 import {
+  MEETING_MINUTES_UPDATED_EVENT,
   MeetingMinutesChecklist,
   MeetingMinutesContext,
   MeetingMinutesDraft,
@@ -151,6 +152,15 @@ export function MeetingMinutesView({
   const [savedMap, setSavedMap] = useState<Record<string, MeetingMinutesDraft>>(() =>
     loadAllMeetingMinutes()
   );
+
+  useEffect(() => {
+    const syncFromCloud = () => {
+      setSavedMap(loadAllMeetingMinutes());
+    };
+    window.addEventListener(MEETING_MINUTES_UPDATED_EVENT, syncFromCloud);
+    return () => window.removeEventListener(MEETING_MINUTES_UPDATED_EVENT, syncFromCloud);
+  }, []);
+
   const [previewFormat, setPreviewFormat] = useState<'formal' | 'whatsapp'>('formal');
   const [copiedKind, setCopiedKind] = useState<'formal' | 'whatsapp' | null>(null);
   const [isEditingManualText, setIsEditingManualText] = useState(false);

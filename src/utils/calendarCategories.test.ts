@@ -13,9 +13,11 @@ import {
   getActiveLegendCategories,
   getBirthdaysOnMonthDay,
   getEventsOnIsoDate,
+  getLegendSampleDay,
   getReadableTextColor,
   getSelectableEventCategories,
   getWeekDatesForIso,
+  hexToRgbTuple,
   isChurchServiceIsoDate,
   normalizeCalendarAdminFilter,
   normalizeCalendarCategories,
@@ -288,4 +290,18 @@ test('centralized calendar admin filter defaults to disabled (all 12 months and 
   assert.equal(sanitized.quarter, 'all');
   assert.equal(sanitized.month, 1);
   assert.equal(sanitized.displayMode, 'annual');
+});
+
+test('shared legend sample day and hex RGB helpers keep Aniversariantes consistent across all views', () => {
+  const defaults = cloneDefaultCalendarCategories();
+  const study = defaults.find((c) => c.id === 'study')!;
+  const birthday = defaults.find((c) => c.id === 'birthday')!;
+  const church = defaults.find((c) => c.id === 'church')!;
+
+  assert.equal(getLegendSampleDay(study, 0), '15');
+  assert.equal(getLegendSampleDay(birthday, 1), '20');
+  assert.equal(getLegendSampleDay(church, 2), '07');
+  assert.equal(birthday.indicatorStyle, 'ring');
+  assert.deepEqual(hexToRgbTuple(birthday.color), [255, 154, 31]);
+  assert.deepEqual(hexToRgbTuple('#db2777'), [219, 39, 119]);
 });

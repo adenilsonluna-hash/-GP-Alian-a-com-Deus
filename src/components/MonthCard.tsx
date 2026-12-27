@@ -11,7 +11,6 @@ import {
 } from '../types/calendar';
 import {
   getBirthdaysOnMonthDay,
-  getReadableTextColor,
   resolveCategoryConfig,
 } from '../utils/calendarCategories';
 import {
@@ -24,7 +23,11 @@ import {
   getQuarterForMonth,
 } from '../utils/calendarMath';
 import { formatBirthdayMemberShort } from '../utils/nameFormat';
-import { CategoryDot, CategoryIcon } from './CategoryIcon';
+import {
+  CategoryDot,
+  CategoryIcon,
+  getCategoryDayBadgePresentation,
+} from './CategoryIcon';
 
 interface MonthCardProps {
   monthMeta: MonthMeta;
@@ -135,31 +138,12 @@ export const MonthCard: React.FC<MonthCardProps> = ({
     }
 
     const cat = resolveCategoryConfig(marker, categories);
-    if (cat.indicatorStyle === 'outline') {
-      return {
-        style: {
-          borderColor: cat.color,
-          borderWidth: '2px',
-          borderStyle: 'solid',
-        } as React.CSSProperties,
-        className:
-          'bg-white text-[#1c1812] dark:bg-transparent dark:text-[#f5efe0] font-bold hover:brightness-95',
-      };
-    }
-    if (cat.indicatorStyle === 'ring') {
-      return {
-        style: {
-          boxShadow: `0 0 0 2px ${cat.color}`,
-        } as React.CSSProperties,
-        className: 'bg-white text-black font-bold hover:brightness-95',
-      };
-    }
+    const shared = getCategoryDayBadgePresentation(cat);
     return {
-      style: {
-        backgroundColor: cat.color,
-        color: getReadableTextColor(cat.color),
-      } as React.CSSProperties,
-      className: 'font-bold hover:brightness-110',
+      style: shared.style,
+      className: `${shared.className} font-bold ${
+        cat.indicatorStyle === 'solid' ? 'hover:brightness-110' : 'hover:brightness-95'
+      }`,
     };
   };
 
@@ -171,11 +155,11 @@ export const MonthCard: React.FC<MonthCardProps> = ({
       }`}
     >
       {/* Card Body */}
-      <div className="flex flex-1 flex-col p-5 pb-4">
-        {/* Standardized Month Header */}
+      <div className="flex flex-1 flex-col p-4 pb-3.5 sm:p-5 sm:pb-4">
+        {/* Standardized Month Header (Centered) */}
         <div
           data-month-header="true"
-          className="relative mb-3 min-h-[114px] text-center"
+          className="relative mb-3 min-h-[108px] text-center sm:min-h-[114px]"
         >
           <div className="no-print absolute right-0 top-0 flex shrink-0 items-center gap-1">
             {onFocusMonth && (
@@ -184,7 +168,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                 onClick={() => onFocusMonth(monthMeta.month)}
                 title={`Ampliar ${monthMeta.name}`}
                 aria-label={`Ampliar mês de ${monthMeta.name}`}
-                className="flex h-7 w-7 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] sm:h-7 sm:w-7 dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
               >
                 <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -195,7 +179,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                 onClick={() => onShareMonth(monthMeta.month)}
                 title={`Compartilhar imagem de ${monthMeta.name}`}
                 aria-label={`Compartilhar imagem de ${monthMeta.name}`}
-                className="flex h-7 w-7 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
+                className="flex h-8 w-8 items-center justify-center rounded-md border border-[#d6c39a] text-[#6b5f4d] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] hover:text-[#7a540e] sm:h-7 sm:w-7 dark:border-[#3e3115] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:bg-[#d9b24c]/10 dark:hover:text-[#f5dc8e]"
               >
                 <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -203,18 +187,18 @@ export const MonthCard: React.FC<MonthCardProps> = ({
           </div>
 
           <div className="mx-auto min-w-0">
-            <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0.5 px-16">
+            <div className="flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0.5 px-14 sm:px-16">
               {onFocusMonth ? (
                 <button
                   type="button"
                   onClick={() => onFocusMonth(monthMeta.month)}
-                  className="font-serif-display text-center text-[1.68rem] font-bold leading-none text-[#7a540e] transition-colors hover:text-[#b45309] dark:text-[#e0b84f] dark:hover:text-[#f5dc8e]"
+                  className="font-serif-display text-center text-[1.55rem] font-bold leading-none text-[#7a540e] transition-colors hover:text-[#b45309] sm:text-[1.68rem] dark:text-[#e0b84f] dark:hover:text-[#f5dc8e]"
                   title={`Abrir visualização mensal de ${monthMeta.name}`}
                 >
                   {monthMeta.name}
                 </button>
               ) : (
-                <h2 className="font-serif-display text-center text-[1.68rem] font-bold leading-none text-[#7a540e] dark:text-[#e0b84f]">
+                <h2 className="font-serif-display text-center text-[1.55rem] font-bold leading-none text-[#7a540e] sm:text-[1.68rem] dark:text-[#e0b84f]">
                   {monthMeta.name}
                 </h2>
               )}
@@ -226,7 +210,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             </div>
             <p
               data-testid={`month-card-theme-${monthMeta.month}`}
-              className="font-serif-display mx-auto mt-1 break-words px-2 text-center text-[1rem] italic leading-snug text-[#8c6416] dark:text-[#f5dc8e]"
+              className="font-serif-display mx-auto mt-1 break-words px-2 text-center text-[0.98rem] italic leading-snug text-[#8c6416] sm:text-[1rem] dark:text-[#f5dc8e]"
             >
               {monthMeta.theme}
             </p>
@@ -236,7 +220,7 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                 title={`${monthMeta.studyTitle}${monthMeta.studyBibleRef ? ` · ${monthMeta.studyBibleRef}` : ''}${
                   monthMeta.plannedStudiesCount && monthMeta.plannedStudiesCount > 1
                     ? ` (+${monthMeta.plannedStudiesCount - 1} ${
-                        monthMeta.plannedStudiesCount - 1 === 1 ? 'estudo' : 'estudos'
+                        monthMeta.plannedStudiesCount - 1 === 1 ? 'encontro' : 'encontros'
                       })`
                     : ''
                 }`}
@@ -244,8 +228,8 @@ export const MonthCard: React.FC<MonthCardProps> = ({
               >
                 <span className="font-semibold text-[#7a540e] dark:text-[#d9b24c]">
                   {monthMeta.plannedStudiesCount && monthMeta.plannedStudiesCount > 1
-                    ? `Estudos (${monthMeta.plannedStudiesCount}): `
-                    : 'Estudo: '}
+                    ? `Encontros (${monthMeta.plannedStudiesCount}): `
+                    : 'Devocional: '}
                 </span>
                 <span>{monthMeta.studyTitle}</span>
                 {monthMeta.studyBibleRef && (
@@ -349,9 +333,10 @@ export const MonthCard: React.FC<MonthCardProps> = ({
                         {dayBirthdays.length > 0 && (
                           <span
                             aria-hidden="true"
-                            style={{ backgroundColor: birthdayCategory.color }}
-                            className="absolute -bottom-0.5 right-0.5 h-2 w-2 rounded-full border border-white dark:border-black"
-                          />
+                            className="absolute -bottom-0.5 right-0 inline-flex items-center justify-center rounded-full bg-white p-[1px] dark:bg-black"
+                          >
+                            <CategoryDot category={birthdayCategory} size="sm" className="!h-2 !w-2" />
+                          </span>
                         )}
                       </>
                     );

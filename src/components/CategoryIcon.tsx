@@ -73,11 +73,48 @@ interface CategoryDayBadgeProps {
   className?: string;
 }
 
+export function getCategoryDayBadgePresentation(
+  category: CalendarCategoryConfig,
+  options?: { forceLightSurface?: boolean }
+): { style: CSSProperties; className: string } {
+  const forceLight = Boolean(options?.forceLightSurface);
+
+  if (category.indicatorStyle === 'outline') {
+    return {
+      style: {
+        borderColor: category.color,
+        borderWidth: '2px',
+        borderStyle: 'solid',
+      },
+      className: forceLight
+        ? 'bg-white text-[#1c1812]'
+        : 'bg-white text-[#1c1812] dark:bg-transparent dark:text-[#f5efe0]',
+    };
+  }
+
+  if (category.indicatorStyle === 'ring') {
+    return {
+      style: {
+        boxShadow: `0 0 0 2px ${category.color}, 0 0 0 4px ${hexToRgba(category.color, 0.22)}`,
+      },
+      className: 'bg-white text-[#14120e]',
+    };
+  }
+
+  return {
+    style: {
+      backgroundColor: category.color,
+      color: getReadableTextColor(category.color),
+    },
+    className: '',
+  };
+}
+
 /**
  * Uniform circular day/legend indicator:
  * - 'solid': filled with category color + accessible foreground text
  * - 'outline': white/transparent interior + crisp 2px colored border (used by Culto na Igreja)
- * - 'ring': clean white interior + bold dark number + outer colored ring (used by Aniversariantes)
+ * - 'ring': clean white interior + bold dark number + crisp colored double-halo ring (used by Aniversariantes)
  */
 export function CategoryDayBadge({
   category,
@@ -93,34 +130,12 @@ export function CategoryDayBadge({
         ? 'h-7 w-7 text-[11px]'
         : 'h-[26px] w-[26px] text-[11.5px]';
 
-  let style: CSSProperties;
-  let variantClass = '';
-
-  if (category.indicatorStyle === 'outline') {
-    style = {
-      borderColor: category.color,
-      borderWidth: '2px',
-      borderStyle: 'solid',
-    };
-    variantClass =
-      'bg-white text-[#1c1812] dark:bg-transparent dark:text-[#f5efe0]';
-  } else if (category.indicatorStyle === 'ring') {
-    style = {
-      boxShadow: `0 0 0 2px ${category.color}`,
-    };
-    variantClass = 'bg-white text-black';
-  } else {
-    style = {
-      backgroundColor: category.color,
-      color: getReadableTextColor(category.color),
-    };
-    variantClass = '';
-  }
+  const presentation = getCategoryDayBadgePresentation(category);
 
   return (
     <span
-      style={style}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold leading-none tabular-nums ${sizeClass} ${variantClass} ${
+      style={presentation.style}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold leading-none tabular-nums ${sizeClass} ${presentation.className} ${
         isToday ? 'ring-2 ring-[#d9b24c] ring-offset-1 ring-offset-white dark:ring-offset-black' : ''
       } ${className}`}
     >
@@ -152,7 +167,9 @@ export function CategoryDot({ category, size = 'sm', className = '' }: CategoryD
     return (
       <span
         aria-hidden="true"
-        style={{ boxShadow: `0 0 0 1.8px ${category.color}` }}
+        style={{
+          boxShadow: `0 0 0 1.8px ${category.color}, 0 0 0 3px ${hexToRgba(category.color, 0.22)}`,
+        }}
         className={`inline-block shrink-0 rounded-full bg-white ${dim} ${className}`}
       />
     );

@@ -14,16 +14,26 @@ import {
   RoletaTemplate,
 } from '../types/roleta';
 
-const STORAGE_KEYS = {
-  questions: 'gp_alianca_roleta_questions_v1',
-  categories: 'gp_alianca_roleta_categories_v1',
-  templates: 'gp_alianca_roleta_templates_v1',
-  settings: 'gp_alianca_roleta_settings_v1',
-  history: 'gp_alianca_roleta_history_v1',
-  activeRound: 'gp_alianca_roleta_active_round_v1',
-  auditLog: 'gp_alianca_roleta_audit_log_v1',
-  annualObservations: 'gp_alianca_roleta_annual_obs_v1',
+import {
+  CloudDocKey,
+  deleteCloudValue,
+  readCloudValue,
+  subscribeCloudChanges,
+  writeCloudValue,
+} from './cloudStore';
+
+const ROLETA_CLOUD_KEYS: Record<string, CloudDocKey> = {
+  questions: 'roleta_questions',
+  categories: 'roleta_categories',
+  templates: 'roleta_templates',
+  settings: 'roleta_settings',
+  history: 'roleta_history',
+  activeRound: 'roleta_active_round',
+  auditLog: 'roleta_audit_log',
+  annualObservations: 'roleta_annual_observations',
 };
+
+const ROLETA_CLOUD_KEY_SET = new Set<CloudDocKey>(Object.values(ROLETA_CLOUD_KEYS));
 
 export const ROLETA_UPDATED_EVENT = 'gp-roleta-updated';
 
@@ -37,29 +47,32 @@ function emitRoletaUpdated(): void {
   }
 }
 
-function safeReadJson<T>(key: string, fallback: T): T {
+subscribeCloudChanges((changedKeys) => {
+  if (changedKeys.some((k) => ROLETA_CLOUD_KEY_SET.has(k))) {
+    emitRoletaUpdated();
+  }
+});
+
+function safeReadJson<T>(key: CloudDocKey, fallback: T): T {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return fallback;
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const val = readCloudValue<T>(key);
+    return val === null || val === undefined ? fallback : val;
   } catch {
     return fallback;
   }
 }
 
-function safeWriteJson(key: string, value: unknown): void {
+function safeWriteJson(key: CloudDocKey, value: unknown): void {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(key, JSON.stringify(value));
+    writeCloudValue(key, value);
     emitRoletaUpdated();
   } catch {
-    // Ignore storage quota / private mode failures cleanly
+    // Ignore serialization failures cleanly
   }
 }
 
 export function loadRoletaQuestions(): RoletaQuestion[] {
-  const saved = safeReadJson<RoletaQuestion[] | null>(STORAGE_KEYS.questions, null);
+  const saved = safeReadJson<RoletaQuestion[] | null>(ROLETA_CLOUD_KEYS.questions, null);
   if (!Array.isArray(saved) || saved.length === 0) {
     return SEED_ROLETA_QUESTIONS.map((q) => ({ ...q }));
   }
@@ -70,11 +83,11 @@ export function loadRoletaQuestions(): RoletaQuestion[] {
 }
 
 export function saveRoletaQuestions(questions: RoletaQuestion[]): void {
-  safeWriteJson(STORAGE_KEYS.questions, questions);
+  safeWriteJson(ROLETA_CLOUD_KEYS.questions, questions);
 }
 
 export function loadRoletaCategories(): RoletaCategory[] {
-  const saved = safeReadJson<RoletaCategory[] | null>(STORAGE_KEYS.categories, null);
+  const saved = safeReadJson<RoletaCategory[] | null>(ROLETA_CLOUD_KEYS.categories, null);
   if (!Array.isArray(saved) || saved.length === 0) {
     return DEFAULT_ROLETA_CATEGORIES.map((c) => ({ ...c }));
   }
@@ -84,11 +97,11 @@ export function loadRoletaCategories(): RoletaCategory[] {
 }
 
 export function saveRoletaCategories(categories: RoletaCategory[]): void {
-  safeWriteJson(STORAGE_KEYS.categories, categories);
+  safeWriteJson(ROLETA_CLOUD_KEYS.categories, categories);
 }
 
 export function loadRoletaTemplates(): RoletaTemplate[] {
-  const saved = safeReadJson<RoletaTemplate[] | null>(STORAGE_KEYS.templates, null);
+  const saved = safeReadJson<RoletaTemplate[] | null>(ROLETA_CLOUD_KEYS.templates, null);
   if (!Array.isArray(saved) || saved.length === 0) {
     return DEFAULT_ROLETA_TEMPLATES.map((t) => ({ ...t }));
   }
@@ -108,11 +121,11 @@ export function loadRoletaTemplates(): RoletaTemplate[] {
 }
 
 export function saveRoletaTemplates(templates: RoletaTemplate[]): void {
-  safeWriteJson(STORAGE_KEYS.templates, templates);
+  safeWriteJson(ROLETA_CLOUD_KEYS.templates, templates);
 }
 
 export function loadRoletaSettings(): RoletaSettings {
-  const saved = safeReadJson<Partial<RoletaSettings> | null>(STORAGE_KEYS.settings, null);
+  const saved = safeReadJson<Partial<RoletaSettings> | null>(ROLETA_CLOUD_KEYS.settings, null);
   if (!saved || typeof saved !== 'object') {
     return {
       ...DEFAULT_ROLETA_SETTINGS,
@@ -147,20 +160,20 @@ export function loadRoletaSettings(): RoletaSettings {
 }
 
 export function saveRoletaSettings(settings: RoletaSettings): void {
-  safeWriteJson(STORAGE_KEYS.settings, settings);
+  safeWriteJson(ROLETA_CLOUD_KEYS.settings, settings);
 }
 
 export function loadRoletaHistory(): RoletaActiveRound[] {
-  const saved = safeReadJson<RoletaActiveRound[] | null>(STORAGE_KEYS.history, null);
+  const saved = safeReadJson<RoletaActiveRound[] | null>(ROLETA_CLOUD_KEYS.history, null);
   return Array.isArray(saved) ? saved : [];
 }
 
 export function saveRoletaHistory(history: RoletaActiveRound[]): void {
-  safeWriteJson(STORAGE_KEYS.history, history);
+  safeWriteJson(ROLETA_CLOUD_KEYS.history, history);
 }
 
 export function loadRoletaActiveRound(): RoletaActiveRound | null {
-  const saved = safeReadJson<RoletaActiveRound | null>(STORAGE_KEYS.activeRound, null);
+  const saved = safeReadJson<RoletaActiveRound | null>(ROLETA_CLOUD_KEYS.activeRound, null);
   if (!saved || typeof saved !== 'object' || !saved.id) return null;
   if (saved.status === 'finished' || saved.status === 'annulled') return null;
   return saved;
@@ -168,37 +181,31 @@ export function loadRoletaActiveRound(): RoletaActiveRound | null {
 
 export function saveRoletaActiveRound(round: RoletaActiveRound | null): void {
   if (!round || round.status === 'finished' || round.status === 'annulled') {
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.removeItem(STORAGE_KEYS.activeRound);
-        emitRoletaUpdated();
-      }
-    } catch {
-      // ignore
-    }
+    deleteCloudValue(ROLETA_CLOUD_KEYS.activeRound);
+    emitRoletaUpdated();
     return;
   }
-  safeWriteJson(STORAGE_KEYS.activeRound, round);
+  safeWriteJson(ROLETA_CLOUD_KEYS.activeRound, round);
 }
 
 export function loadRoletaAuditLog(): RoletaScoreAuditEntry[] {
-  const saved = safeReadJson<RoletaScoreAuditEntry[] | null>(STORAGE_KEYS.auditLog, null);
+  const saved = safeReadJson<RoletaScoreAuditEntry[] | null>(ROLETA_CLOUD_KEYS.auditLog, null);
   return Array.isArray(saved) ? saved : [];
 }
 
 export function saveRoletaAuditLog(entries: RoletaScoreAuditEntry[]): void {
-  safeWriteJson(STORAGE_KEYS.auditLog, entries);
+  safeWriteJson(ROLETA_CLOUD_KEYS.auditLog, entries);
 }
 
 export function loadAnnualObservations(): Record<number, string> {
-  const saved = safeReadJson<Record<number, string> | null>(STORAGE_KEYS.annualObservations, null);
+  const saved = safeReadJson<Record<number, string> | null>(ROLETA_CLOUD_KEYS.annualObservations, null);
   return saved && typeof saved === 'object' ? saved : {};
 }
 
 export function saveAnnualObservation(year: number, text: string): Record<number, string> {
   const current = loadAnnualObservations();
   const next = { ...current, [year]: text };
-  safeWriteJson(STORAGE_KEYS.annualObservations, next);
+  safeWriteJson(ROLETA_CLOUD_KEYS.annualObservations, next);
   return next;
 }
 
@@ -220,17 +227,11 @@ export function loadAllRoletaState(): RoletaPersistedState {
  * Categories, Templates, and Settings intact.
  */
 export function clearAllRoletaHistoriesStorage(): void {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(STORAGE_KEYS.history, JSON.stringify([]));
-      window.localStorage.setItem(STORAGE_KEYS.auditLog, JSON.stringify([]));
-      window.localStorage.removeItem(STORAGE_KEYS.activeRound);
-      window.localStorage.setItem(STORAGE_KEYS.annualObservations, JSON.stringify({}));
-      emitRoletaUpdated();
-    }
-  } catch {
-    // ignore storage errors
-  }
+  writeCloudValue(ROLETA_CLOUD_KEYS.history, []);
+  writeCloudValue(ROLETA_CLOUD_KEYS.auditLog, []);
+  deleteCloudValue(ROLETA_CLOUD_KEYS.activeRound);
+  writeCloudValue(ROLETA_CLOUD_KEYS.annualObservations, {});
+  emitRoletaUpdated();
 }
 
 /** Strips roletaLedger entries from an attendance map without touching roll-call presence or guests. */

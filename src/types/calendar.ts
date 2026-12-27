@@ -630,6 +630,10 @@ export interface AnnualMonthAssignment {
   studies?: AnnualMonthStudyItem[];
   /** Preserved extra study entries when switching temporarily to a smaller frequency */
   preservedStudies?: AnnualMonthStudyItem[];
+  /** True once the month has been explicitly saved/locked until a new planning or "Editar mês" */
+  isSaved?: boolean;
+  /** ISO timestamp of the last explicit save of this month */
+  savedAt?: string;
   updatedAt?: string;
 }
 

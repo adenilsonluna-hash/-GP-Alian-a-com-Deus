@@ -24,6 +24,7 @@ import {
   MeetingStudyPlan,
   MonthlyThemePlan,
 } from '../../types/calendar';
+import { findDuplicateCalendarDevotionalEvents } from '../../utils/annualPlanningMath';
 import { getSelectableEventCategories } from '../../utils/calendarCategories';
 import { formatShortDate, parseIsoDate } from '../../utils/calendarMath';
 import {
@@ -112,6 +113,10 @@ export function GuideMeetingConfigModal({
   const [specialActivity, setSpecialActivity] = useState('');
 
   const [confirmImpactAck, setConfirmImpactAck] = useState(false);
+  const [duplicateDevotionalPrompt, setDuplicateDevotionalPrompt] = useState<{
+    title: string;
+    matches: CalendarEvent[];
+  } | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -175,6 +180,7 @@ export function GuideMeetingConfigModal({
     setNewProgMin('15');
     setNewProgResp('');
     setConfirmImpactAck(false);
+    setDuplicateDevotionalPrompt(null);
     setError('');
   }, [isOpen, meeting, prefillDate, defaultTime, defaultLocation]);
 
@@ -290,27 +296,7 @@ export function GuideMeetingConfigModal({
     );
   };
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!date) {
-      setError('Selecione a data da reunião.');
-      return;
-    }
-    if (title.trim().length < 2) {
-      setError('Informe o título ou estudo da reunião.');
-      return;
-    }
-    if (status !== 'cancelada' && conflictCheck.isExactDuplicate) {
-      setError(
-        'Já existe uma reunião ativa com o mesmo título, data e horário. Altere um dos campos para evitar duplicidade.'
-      );
-      return;
-    }
-    if (needsImpactConfirmation && !confirmImpactAck) {
-      setError('Confirme o aviso de alteração de data/conflito abaixo antes de salvar.');
-      return;
-    }
-
+  const commitSaveMeeting = () => {
     const saved: CalendarEvent = {
       ...(meeting ?? {
         id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -343,8 +329,51 @@ export function GuideMeetingConfigModal({
       isModified: true,
     };
 
+    setDuplicateDevotionalPrompt(null);
     onSaveMeeting(saved, isNew);
     onClose();
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!date) {
+      setError('Selecione a data da reunião.');
+      return;
+    }
+    if (title.trim().length < 2) {
+      setError('Informe o título ou estudo da reunião.');
+      return;
+    }
+    if (status !== 'cancelada' && conflictCheck.isExactDuplicate) {
+      setError(
+        'Já existe uma reunião ativa com o mesmo título, data e horário. Altere um dos campos para evitar duplicidade.'
+      );
+      return;
+    }
+    if (needsImpactConfirmation && !confirmImpactAck) {
+      setError('Confirme o aviso de alteração de data/conflito abaixo antes de salvar.');
+      return;
+    }
+
+    if (status !== 'cancelada' && category === 'study') {
+      const targetYear = parsedDate?.year ?? Number(date.slice(0, 4)) ?? 2027;
+      const duplicateMatches = findDuplicateCalendarDevotionalEvents(
+        allEvents,
+        targetYear,
+        title.trim(),
+        meeting?.id
+      );
+      if (duplicateMatches.length > 0) {
+        setError('');
+        setDuplicateDevotionalPrompt({
+          title: title.trim(),
+          matches: duplicateMatches,
+        });
+        return;
+      }
+    }
+
+    commitSaveMeeting();
   };
 
   return (
@@ -739,7 +768,10 @@ export function GuideMeetingConfigModal({
                   type="text"
                   required
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setDuplicateDevotionalPrompt(null);
+                  }}
                   className="min-h-[38px] w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5efe0]"
                 />
               </div>
@@ -1037,6 +1069,54 @@ export function GuideMeetingConfigModal({
                     />
                     <span>Confirmo que desejo aplicar esta alteração no calendário.</span>
                   </label>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {duplicateDevotionalPrompt && (
+            <div
+              role="alertdialog"
+              data-testid="meeting-config-duplicate-guard"
+              className="rounded-xl border border-amber-500/65 bg-amber-50 p-4 text-xs text-amber-950 dark:bg-amber-950/40 dark:text-amber-100"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div className="space-y-2">
+                  <p className="font-semibold">
+                    Devocional repetido no calendário
+                  </p>
+                  <p className="leading-relaxed">
+                    O tema <strong>“{duplicateDevotionalPrompt.title}”</strong> já aparece no
+                    calendário em{' '}
+                    <strong>
+                      {duplicateDevotionalPrompt.matches
+                        .map((m) => formatShortDate(m.date))
+                        .join(', ')}
+                    </strong>
+                    . Deseja alterar o título ou manter repetido?
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      data-testid="meeting-config-change-dup-btn"
+                      onClick={() => {
+                        setDuplicateDevotionalPrompt(null);
+                        document.getElementById('cfg-meeting-title')?.focus();
+                      }}
+                      className="min-h-[36px] rounded-lg border border-amber-600/50 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100 dark:bg-black/60 dark:text-amber-200 dark:hover:bg-black"
+                    >
+                      Alterar título
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="meeting-config-keep-dup-btn"
+                      onClick={commitSaveMeeting}
+                      className="min-h-[36px] rounded-lg bg-[#9a6f18] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#7a540e] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
+                    >
+                      Manter repetido e salvar
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

@@ -24,6 +24,11 @@ import {
   MonthlyThemePlan,
   StudyCadence,
 } from '../../types/calendar';
+import {
+  findAllYearPlanningDuplicates,
+  YearPlanningDuplicatesReport,
+} from '../../utils/annualPlanningMath';
+import { DuplicateGuardItem, DuplicateGuardModal } from './DuplicateGuardModal';
 import { GuideAnnualPlanSection } from './GuideAnnualPlanSection';
 import { GuideCalendarConfigSection } from './GuideCalendarConfigSection';
 import { GuideMeetingConfigModal } from './GuideMeetingConfigModal';
@@ -150,6 +155,14 @@ export function GuideCalendarPlannerTab({
   const [planningYear, setPlanningYear] = useState<number>(calendarYear);
   const [justSaved, setJustSaved] = useState(false);
   const [justSent, setJustSent] = useState(false);
+  const [focusMonthRequest, setFocusMonthRequest] = useState<{
+    month: number;
+    token: number;
+  } | null>(null);
+  const [pendingActionDuplicate, setPendingActionDuplicate] = useState<{
+    action: 'save' | 'send';
+    report: YearPlanningDuplicatesReport;
+  } | null>(null);
 
   // Meeting config modal (when opened directly from an event in Calendar)
   const [meetingModalOpen, setMeetingModalOpen] = useState(false);
@@ -172,7 +185,7 @@ export function GuideCalendarPlannerTab({
     }
   }, [initialMeetingId, events, onClearPlannerIntent]);
 
-  const handleSave = () => {
+  const executeSave = () => {
     if (onSavePlanning) {
       onSavePlanning(planningYear);
     } else {
@@ -182,20 +195,55 @@ export function GuideCalendarPlannerTab({
     window.setTimeout(() => setJustSaved(false), 2200);
   };
 
-  const handleSendToCalendar = () => {
+  const executeSendToCalendar = () => {
     onSendPlanningToCalendar?.(planningYear);
     setJustSent(true);
     window.setTimeout(() => setJustSent(false), 2400);
   };
 
+  const handleSave = () => {
+    const report = findAllYearPlanningDuplicates(annualPlanning, planningYear);
+    if (report.totalConflicts > 0) {
+      setPendingActionDuplicate({ action: 'save', report });
+      return;
+    }
+    executeSave();
+  };
+
+  const handleSendToCalendar = () => {
+    const report = findAllYearPlanningDuplicates(annualPlanning, planningYear);
+    if (report.totalConflicts > 0) {
+      setPendingActionDuplicate({ action: 'send', report });
+      return;
+    }
+    executeSendToCalendar();
+  };
+
+  const duplicateModalItems: DuplicateGuardItem[] = pendingActionDuplicate
+    ? [
+        ...pendingActionDuplicate.report.duplicateThemes.map((group) => ({
+          badge: 'Tema do mês repetido',
+          text: group.title,
+          detail: `Meses: ${group.months.map((m) => m.monthName).join(', ')}`,
+        })),
+        ...pendingActionDuplicate.report.duplicateDevotionals.map((group) => ({
+          badge: 'Devocional repetido',
+          text: group.title,
+          detail: `Encontros: ${group.occurrences
+            .map((o) => `${o.monthName} (Encontro ${String(o.order).padStart(2, '0')})`)
+            .join(', ')}`,
+        })),
+      ]
+    : [];
+
   return (
     <div className="space-y-4" data-testid="guide-calendar-planner-tab">
-      {/* Unified Single-Row Subtabs + Strictly 2 Action Buttons (Salvar & Enviar para o Calendário) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dfd2b5] bg-[#faf7f0] p-2 dark:border-[#3e3115] dark:bg-[#080808]">
+      {/* Unified Responsive Subtabs + Strictly 2 Primary Action Buttons */}
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-[#dfd2b5] bg-[#faf7f0] p-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#3e3115] dark:bg-[#080808]">
         <div
           role="tablist"
           aria-label="Seções de planejamento do calendário"
-          className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5"
+          className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:items-center"
         >
           <button
             type="button"
@@ -203,14 +251,14 @@ export function GuideCalendarPlannerTab({
             aria-selected={plannerSection === 'anual'}
             data-testid="planner-subtab-anual"
             onClick={() => setPlannerSection('anual')}
-            className={`inline-flex min-h-[38px] max-w-full items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-left text-xs font-semibold leading-snug transition-colors sm:whitespace-nowrap ${
+            className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-colors sm:min-h-[38px] sm:justify-start sm:px-4 ${
               plannerSection === 'anual'
                 ? 'bg-[#9a6f18] text-white shadow-xs dark:bg-[#d9b24c] dark:text-black'
                 : 'text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]'
             }`}
           >
             <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Planejamento Anual – Temas, Estudos e Comemorações</span>
+            <span className="truncate">Planejamento Anual</span>
           </button>
 
           <button
@@ -219,51 +267,56 @@ export function GuideCalendarPlannerTab({
             aria-selected={plannerSection === 'config'}
             data-testid="planner-subtab-config"
             onClick={() => setPlannerSection('config')}
-            className={`inline-flex min-h-[38px] max-w-full items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-left text-xs font-semibold leading-snug transition-colors sm:whitespace-nowrap ${
+            className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold transition-colors sm:min-h-[38px] sm:justify-start sm:px-4 ${
               plannerSection === 'config'
                 ? 'bg-[#9a6f18] text-white shadow-xs dark:bg-[#d9b24c] dark:text-black'
                 : 'text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]'
             }`}
           >
             <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Configurações do Calendário</span>
+            <span className="truncate">Configurações</span>
           </button>
         </div>
 
         {plannerSection === 'anual' && (
-          <div className="flex flex-wrap items-center gap-2" data-testid="planner-primary-actions">
+          <div
+            className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
+            data-testid="planner-primary-actions"
+          >
             <button
               type="button"
               data-testid="planner-save-btn"
               onClick={handleSave}
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#d6c39a] bg-white px-3.5 py-2 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#7a540e] sm:min-h-[38px] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
             >
               {justSaved ? (
                 <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
               ) : (
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              <span>{justSaved ? 'Salvo' : 'Salvar'}</span>
+              <span>{justSaved ? 'Salvo' : 'Salvar tudo'}</span>
             </button>
 
             <button
               type="button"
               data-testid="planner-send-to-calendar-btn"
               onClick={handleSendToCalendar}
-              className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#7a540e] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#9a6f18] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#7a540e] sm:min-h-[38px] sm:px-4 dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
             >
               {justSent ? (
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              <span>{justSent ? 'Enviado ao Calendário' : 'Enviar para o Calendário'}</span>
+              <span className="truncate">
+                {justSent ? 'Enviado' : 'Enviar ao Calendário'}
+              </span>
             </button>
           </div>
         )}
       </div>
 
-      {/* SECTION 1: PLANEJAMENTO ANUAL – TEMAS, ESTUDOS E COMEMORAÇÕES */}
+      {/* SECTION 1: PLANEJAMENTO ANUAL – TEMAS, ENCONTROS E COMEMORAÇÕES */}
       {plannerSection === 'anual' && (
         <GuideAnnualPlanSection
           annualPlanning={annualPlanning}
@@ -272,6 +325,7 @@ export function GuideCalendarPlannerTab({
           studyWeekday={studyWeekday}
           birthdays={birthdays}
           calendarCategories={calendarCategories}
+          focusMonthRequest={focusMonthRequest}
           onChangePlanningYear={setPlanningYear}
           onActivateYearOnCalendar={onChangeCalendarYear}
           onUpdateAnnualPlanning={onUpdateAnnualPlanning}
@@ -332,6 +386,37 @@ export function GuideCalendarPlannerTab({
         onClose={() => setMeetingModalOpen(false)}
         onSaveMeeting={onSaveMeeting}
         onDeleteMeeting={onDeleteMeeting}
+      />
+      <DuplicateGuardModal
+        isOpen={Boolean(pendingActionDuplicate)}
+        title={
+          pendingActionDuplicate?.action === 'send'
+            ? 'Itens repetidos antes de enviar ao Calendário'
+            : 'Itens repetidos no planejamento'
+        }
+        description={`Encontramos tema(s) do mês ou devocional(is) repetidos em ${planningYear}. Antes de aceitar no calendário, escolha se deseja alterar no planejamento ou manter repetido.`}
+        items={duplicateModalItems}
+        changeLabel="Alterar no planejamento"
+        keepLabel={
+          pendingActionDuplicate?.action === 'send'
+            ? 'Manter e enviar ao Calendário'
+            : 'Manter e salvar'
+        }
+        onChooseChange={() => {
+          const conflictMonth = pendingActionDuplicate?.report.firstConflictMonth ?? 1;
+          setPendingActionDuplicate(null);
+          setPlannerSection('anual');
+          setFocusMonthRequest({ month: conflictMonth, token: Date.now() });
+        }}
+        onChooseKeep={() => {
+          const action = pendingActionDuplicate?.action;
+          setPendingActionDuplicate(null);
+          if (action === 'send') {
+            executeSendToCalendar();
+          } else if (action === 'save') {
+            executeSave();
+          }
+        }}
       />
     </div>
   );

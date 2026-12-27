@@ -173,7 +173,7 @@ export function GuideStudyEditorModal({
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#9a6f18] dark:text-[#d9b24c]">
               <BookOpen className="h-4 w-4" aria-hidden="true" />
               <span>
-                Estudo Bíblico · {monthMeta.name}/{year} · Tema: {monthThemeTitle}
+                Devocional · {monthMeta.name}/{year} · Tema: {monthThemeTitle}
               </span>
             </div>
             <h2

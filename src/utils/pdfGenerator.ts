@@ -6,16 +6,27 @@ import {
   BirthdayCadence,
   BirthdayCelebrationRule,
   BirthdayMember,
+  CalendarCategoryConfig,
   CalendarEvent,
   EventCategory,
   MonthMeta,
   PeriodSelection,
 } from '../types/calendar';
 import {
+  getActiveLegendCategories,
+  getLegendSampleDay,
+  getReadableTextColor,
+  hexToRgbTuple,
+  normalizeCalendarCategories,
+  resolveCategoryConfig,
+} from './calendarCategories';
+import {
   buildMonthGrid,
+  formatMonthsShortTitle,
   formatShortDate,
   getBirthdayMembersForCelebrationMonth,
   getChurchServicesForMonth,
+  getCycleMonthsForCelebrationMonth,
   getQuarterForMonth,
   parseIsoDate,
 } from './calendarMath';
@@ -26,7 +37,6 @@ import {
 } from './nameFormat';
 import { applySettingsToMonths, getDateForReadingDay } from './readingMath';
 import { DEFAULT_APP_SETTINGS } from './storage';
-import { getStudyLegendLabel } from './studyScheduleMath';
 
 export type PdfTheme = 'dark' | 'light';
 
@@ -193,30 +203,50 @@ export async function loadCircularLogoDataUrl(src: string = '/logo-gp.jpg'): Pro
   });
 }
 
+function getCategoryMarkerTextRgb(
+  cat: CalendarCategoryConfig,
+  palette: Palette
+): [number, number, number] {
+  if (cat.indicatorStyle === 'solid') {
+    return getReadableTextColor(cat.color) === '#000000' ? [16, 12, 5] : [255, 255, 255];
+  }
+  if (cat.indicatorStyle === 'ring') {
+    return palette.birthdayText;
+  }
+  const [r, g, b] = hexToRgbTuple(cat.color);
+  // In dark mode, brighten very dark outline colors slightly so numbers stay legible on dark cards
+  const isLightCard = palette.pageBg[0] > 200;
+  if (!isLightCard && 0.299 * r + 0.587 * g + 0.114 * b < 115) {
+    return [Math.min(255, r + 55), Math.min(255, g + 80), Math.min(255, b + 55)];
+  }
+  return [r, g, b];
+}
+
 function drawMarkerDot(
   doc: jsPDF,
   cx: number,
   cy: number,
   r: number,
   type: EventCategory | 'church',
-  palette: Palette
+  palette: Palette,
+  categories?: CalendarCategoryConfig[]
 ): void {
-  if (type === 'study') {
-    doc.setFillColor(...palette.amberFill);
+  const cat = resolveCategoryConfig(type, categories);
+  const rgb = hexToRgbTuple(cat.color);
+
+  if (cat.indicatorStyle === 'solid') {
+    doc.setFillColor(...rgb);
     doc.circle(cx, cy, r, 'F');
-  } else if (type === 'fellowship') {
-    doc.setDrawColor(...palette.amberFill);
-    doc.setLineWidth(0.45);
-    doc.circle(cx, cy, r - 0.15, 'S');
-  } else if (type === 'birthday') {
+  } else if (cat.indicatorStyle === 'ring') {
+    // Crisp white badge with colored ring (matches HeroHeader, MonthCard & PrintHubView)
     doc.setFillColor(...palette.birthdayBg);
-    doc.setDrawColor(...palette.amberFill);
-    doc.setLineWidth(0.45);
+    doc.setDrawColor(...rgb);
+    doc.setLineWidth(Math.max(0.38, r * 0.26));
     doc.circle(cx, cy, r, 'FD');
   } else {
-    doc.setDrawColor(...palette.greenFill);
-    doc.setLineWidth(0.5);
-    doc.circle(cx, cy, r - 0.15, 'S');
+    doc.setDrawColor(...rgb);
+    doc.setLineWidth(Math.max(0.42, r * 0.25));
+    doc.circle(cx, cy, Math.max(0.45, r - 0.15), 'S');
   }
 }
 
@@ -232,7 +262,8 @@ function drawMonthCard(
   palette: Palette,
   birthdayCadence: BirthdayCadence = 1,
   year: number = 2027,
-  birthdaySchedule?: BirthdayCelebrationRule[]
+  birthdaySchedule?: BirthdayCelebrationRule[],
+  categories?: CalendarCategoryConfig[]
 ): void {
   const monthEvents = events
     .filter((evt) => {
@@ -252,27 +283,34 @@ function drawMonthCard(
         birthdaySchedule
       )
     : [];
+  const celebrationCycleMonths = hasBirthdayEvent
+    ? getCycleMonthsForCelebrationMonth(monthMeta.month, birthdayCadence, birthdaySchedule)
+    : [];
+  const birthdayCat = resolveCategoryConfig('birthday', categories);
 
   // Card background + border
   doc.setFillColor(...palette.cardBg);
   doc.setDrawColor(
-    ...(monthMeta.isQuarterlyCelebration ? palette.quarterlyBorder : palette.cardBorder)
+    ...(hasBirthdayEvent ? hexToRgbTuple(birthdayCat.color) : palette.cardBorder)
   );
-  doc.setLineWidth(monthMeta.isQuarterlyCelebration ? 0.55 : 0.3);
+  doc.setLineWidth(hasBirthdayEvent ? 0.55 : 0.3);
   doc.roundedRect(x, y, width, height, 2.8, 2.8, 'FD');
 
   const padX = 3.6;
   const innerW = width - padX * 2;
   let cursorY = y + 6.2;
 
-  // Month name + quarterly indicator (centered)
+  // Month name + birthday celebration cycle indicator (centered)
   const cardCenterX = x + width / 2;
   doc.setFont('times', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(...palette.goldPrimary);
-  const monthHeading = monthMeta.isQuarterlyCelebration
-    ? `${monthMeta.name} · ${monthMeta.quarter}º tri`
-    : monthMeta.name;
+  const celebrationTag = hasBirthdayEvent
+    ? celebrationCycleMonths.length > 0
+      ? formatMonthsShortTitle(celebrationCycleMonths)
+      : 'Aniv.'
+    : '';
+  const monthHeading = celebrationTag ? `${monthMeta.name} · ${celebrationTag}` : monthMeta.name;
   doc.text(sanitizePdfText(monthHeading), cardCenterX, cursorY, { align: 'center' });
 
   // Monthly theme (centered)
@@ -303,19 +341,14 @@ function drawMonthCard(
       const marker = cell.primaryMarker;
 
       if (marker) {
-        drawMarkerDot(doc, cellCenterX, rowCenterY - 0.9, 2.2, marker, palette);
+        drawMarkerDot(doc, cellCenterX, rowCenterY - 0.9, 2.2, marker, palette, categories);
       }
 
       doc.setFont('helvetica', marker ? 'bold' : 'normal');
       doc.setFontSize(8.0);
-      if (marker === 'study') {
-        doc.setTextColor(...palette.studyDayText);
-      } else if (marker === 'fellowship') {
-        doc.setTextColor(...palette.fellowshipDayText);
-      } else if (marker === 'birthday') {
-        doc.setTextColor(...palette.birthdayText);
-      } else if (marker === 'church') {
-        doc.setTextColor(...palette.greenText);
+      if (marker) {
+        const cat = resolveCategoryConfig(marker, categories);
+        doc.setTextColor(...getCategoryMarkerTextRgb(cat, palette));
       } else {
         doc.setTextColor(...palette.textMain);
       }
@@ -350,12 +383,21 @@ function drawMonthCard(
   for (const evt of monthEvents) {
     if (listY > maxListY - (isDenseMonth ? 3.2 : 4.5)) break;
 
-    drawMarkerDot(doc, x + padX + 1.1, listY - 0.85, isDenseMonth ? 0.8 : 0.95, evt.category, palette);
+    drawMarkerDot(
+      doc,
+      x + padX + 1.1,
+      listY - 0.85,
+      isDenseMonth ? 0.8 : 0.95,
+      evt.category,
+      palette,
+      categories
+    );
 
     // Date + Label (full wrapped lines — never truncated to line 0)
+    const evtCat = resolveCategoryConfig(evt.category, categories);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(headerSize);
-    doc.setTextColor(...palette.amberText);
+    doc.setTextColor(...(palette.pageBg[0] > 200 ? hexToRgbTuple(evtCat.color) : palette.amberText));
     const headerLine = sanitizePdfText(`${formatShortDate(evt.date)} · ${evt.label}`);
     const headerLines = doc.splitTextToSize(headerLine, textMaxW);
     const availHeaderLines = Math.max(1, Math.floor((maxListY - listY) / headerLineH));
@@ -425,7 +467,7 @@ function drawMonthCard(
     doc.line(x + 0.4, footerY, x + width - 0.4, footerY);
 
     const totalServices = churchServices.wednesdays.length + churchServices.sundays.length;
-    drawMarkerDot(doc, x + padX + 1.1, footerY + 3.1, 0.9, 'church', palette);
+    drawMarkerDot(doc, x + padX + 1.1, footerY + 3.1, 0.9, 'church', palette, categories);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.2);
@@ -460,6 +502,8 @@ function drawMonthCard(
 export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
   const palette = options.theme === 'light' ? LIGHT_PALETTE : DARK_PALETTE;
   const settings = options.settings ?? DEFAULT_APP_SETTINGS;
+  const calendarCategories = normalizeCalendarCategories(settings.calendarCategories);
+  const activeLegendCategories = getActiveLegendCategories(calendarCategories);
   const activeYear = settings.calendarYear ?? 2027;
   const period: PeriodSelection = options.period ?? 'annual';
   const targetMonth = options.month ?? 1;
@@ -531,48 +575,30 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
     doc.line(marginX, dividerY, pageW - marginX, dividerY);
 
     const legendY = dividerY + 4.8;
-    const cadenceWord =
-      settings.birthdayCadence === 1
-        ? 'mensal'
-        : settings.birthdayCadence === 2
-          ? 'bimestral'
-          : 'trimestral';
-    const legendItems: { type: EventCategory | 'church'; sampleDay: string; text: string }[] = [
-      {
-        type: 'study',
-        sampleDay: '15',
-        text: sanitizePdfText(
-          getStudyLegendLabel(settings.studyCadence ?? 'biweekly', settings.studyWeekday ?? 5)
-            .replace(/^Estudo de casais/i, 'Reunião de Casais')
-            .replace(/^Estudo semanal/i, 'Reunião semanal')
-        ),
-      },
-      { type: 'birthday', sampleDay: '20', text: `Aniversariantes (${cadenceWord})` },
-      { type: 'church', sampleDay: '07', text: 'Culto na Igreja (qua e dom)' },
-    ];
+    const legendItems = activeLegendCategories.map((cat, idx) => ({
+      cat,
+      sampleDay: getLegendSampleDay(cat, idx),
+      text: sanitizePdfText(cat.name),
+    }));
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.8);
     const badgeRadius = 2.0;
-    let legendX = marginX;
     const itemWidths = legendItems.map((it) => doc.getTextWidth(it.text) + badgeRadius * 2 + 2.4);
-    const totalW = itemWidths.reduce((a, b) => a + b, 0);
-    const gapBetween = Math.max(3.0, (pageW - marginX * 2 - totalW) / (legendItems.length - 1));
+    const gapBetween = legendItems.length > 3 ? 6.0 : 10.5;
+    const totalW =
+      itemWidths.reduce((a, b) => a + b, 0) +
+      Math.max(0, legendItems.length - 1) * gapBetween;
+    let legendX = Math.max(marginX, (pageW - totalW) / 2);
 
     legendItems.forEach((item, idx) => {
       const cx = legendX + badgeRadius;
       const cy = legendY - 0.85;
-      drawMarkerDot(doc, cx, cy, badgeRadius, item.type, palette);
+      drawMarkerDot(doc, cx, cy, badgeRadius, item.cat.id, palette, calendarCategories);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.2);
-      if (item.type === 'study') {
-        doc.setTextColor(...palette.studyDayText);
-      } else if (item.type === 'birthday') {
-        doc.setTextColor(...palette.birthdayText);
-      } else {
-        doc.setTextColor(...palette.greenText);
-      }
+      doc.setTextColor(...getCategoryMarkerTextRgb(item.cat, palette));
       doc.text(item.sampleDay, cx, legendY - 0.1, { align: 'center' });
 
       doc.setFont('helvetica', 'bold');
@@ -598,7 +624,15 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
     doc.setTextColor(...palette.greenText);
     const churchLine = sanitizePdfText(`Culto na Igreja: ${settings.churchNotice}`);
     const churchW = doc.getTextWidth(churchLine);
-    drawMarkerDot(doc, (pageW - churchW) / 2 - 2.8, footerTop + 1.1, 1.15, 'church', palette);
+    drawMarkerDot(
+      doc,
+      (pageW - churchW) / 2 - 2.8,
+      footerTop + 1.1,
+      1.15,
+      'church',
+      palette,
+      calendarCategories
+    );
     doc.text(churchLine, pageW / 2, footerTop + 2, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
@@ -646,7 +680,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
       palette,
       settings.birthdayCadence,
       activeYear,
-      settings.birthdaySchedule
+      settings.birthdaySchedule,
+      calendarCategories
     );
     drawFooterBlock(gridTop + cardH + 6, 'Página 1 de 1', monthEvents);
     return doc;
@@ -676,7 +711,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
         palette,
         settings.birthdayCadence,
         activeYear,
-        settings.birthdaySchedule
+        settings.birthdaySchedule,
+        calendarCategories
       );
     });
 
@@ -705,7 +741,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
       palette,
       settings.birthdayCadence,
       activeYear,
-      settings.birthdaySchedule
+      settings.birthdaySchedule,
+      calendarCategories
     );
   });
 
@@ -756,7 +793,8 @@ export function buildCalendarPdfDocument(options: PdfGenerationOptions): jsPDF {
       palette,
       settings.birthdayCadence,
       activeYear,
-      settings.birthdaySchedule
+      settings.birthdaySchedule,
+      calendarCategories
     );
   });
 
@@ -1261,7 +1299,15 @@ export function buildAgendaPdfDocument(options: AgendaPdfOptions): jsPDF {
 
     for (const evt of mEvents) {
       ensureSpace(10.5);
-      drawMarkerDot(doc, marginX + 2.2, cursorY - 0.9, 1.15, evt.category, palette);
+      drawMarkerDot(
+        doc,
+        marginX + 2.2,
+        cursorY - 0.9,
+        1.15,
+        evt.category,
+        palette,
+        normalizeCalendarCategories(settings.calendarCategories)
+      );
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.2);

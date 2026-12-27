@@ -25,7 +25,7 @@ export const ANNUAL_ACTIVITY_TYPE_OPTIONS: ReadonlyArray<{
   shortLabel: string;
   itemPrefix: string;
 }> = [
-  { id: 'study', label: 'Estudo Bíblico', shortLabel: 'Estudo', itemPrefix: 'Estudo' },
+  { id: 'study', label: 'Devocional', shortLabel: 'Devocional', itemPrefix: 'Encontro' },
   {
     id: 'birthday',
     label: 'Aniversariantes',
@@ -192,7 +192,7 @@ export const MONTHLY_STUDY_FREQUENCY_OPTIONS: ReadonlyArray<{
     id: 'diario',
     label: 'Diário',
     shortLabel: 'Diário',
-    helper: 'Todos os dias do mês (28 a 31 estudos)',
+    helper: 'Todos os dias do mês (28 a 31 encontros)',
   },
   {
     id: 'semanal',
@@ -204,13 +204,13 @@ export const MONTHLY_STUDY_FREQUENCY_OPTIONS: ReadonlyArray<{
     id: 'quinzenal',
     label: 'Quinzenal',
     shortLabel: 'Quinzenal',
-    helper: 'A cada 15 dias no mês (2 ou 3 estudos)',
+    helper: 'A cada 15 dias no mês (2 ou 3 encontros)',
   },
   {
     id: 'trimestral',
     label: 'Trimestral',
     shortLabel: 'Trimestral',
-    helper: '1 estudo de referência para o trimestre/mês',
+    helper: '1 encontro de referência para o trimestre/mês',
   },
   {
     id: 'personalizado',
@@ -661,6 +661,10 @@ export function normalizeAnnualPlanningState(
               : {}),
             studies: resolvedStudies,
             ...(parsedPreserved.length > 0 ? { preservedStudies: parsedPreserved } : {}),
+            ...(rawMonth.isSaved === true ? { isSaved: true } : {}),
+            ...(rawMonth.isSaved === true && typeof rawMonth.savedAt === 'string' && rawMonth.savedAt.trim()
+              ? { savedAt: rawMonth.savedAt }
+              : {}),
           };
         } else {
           normalizedMonths[month] = fallbackPlan.months[month];
@@ -712,6 +716,8 @@ export function ensureAnnualYearPlan(
           month,
           ...(clonedStudies ? { studies: clonedStudies } : {}),
           preservedStudies: undefined,
+          isSaved: undefined,
+          savedAt: undefined,
           updatedAt: now,
         };
       } else {
@@ -1431,7 +1437,7 @@ export function addAnnualTheme(
     bibleRef: starterStudy?.bibleRef?.trim() || 'Salmos 127:1; Efésios 5:21-33',
     description:
       starterStudy?.description?.trim() ||
-      'Estudo bíblico prático voltado para o fortalecimento espiritual e relacional dos casais.',
+      'Devocional prático voltado para o fortalecimento espiritual e relacional dos casais.',
     objective:
       starterStudy?.objective?.trim() ||
       'Aplicar os princípios da Palavra de Deus no cotidiano do casamento e da família.',
@@ -1649,6 +1655,8 @@ export interface ResolvedAnnualMonthDisplay {
   customStudyCount?: number;
   studies: AnnualMonthStudyItem[];
   filledStudiesCount: number;
+  isSaved: boolean;
+  savedAt?: string;
 }
 
 export function resolveAnnualMonthDisplay(
@@ -1710,6 +1718,159 @@ export function resolveAnnualMonthDisplay(
     customStudyCount: assignment?.customStudyCount,
     studies,
     filledStudiesCount: filledStudies.length,
+    isSaved: Boolean(assignment?.isSaved),
+    savedAt: assignment?.isSaved ? assignment?.savedAt : undefined,
+  };
+}
+
+export function isAnnualMonthSaved(assignment?: AnnualMonthAssignment | null): boolean {
+  return Boolean(assignment?.isSaved);
+}
+
+export function countSavedAnnualMonths(state: AnnualPlanningState, year: number): number {
+  const yearPlan = state.years[String(year)];
+  if (!yearPlan) return 0;
+  let count = 0;
+  for (let month = 1; month <= 12; month += 1) {
+    if (yearPlan.months[month]?.isSaved) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function saveAnnualMonthAssignment(
+  state: AnnualPlanningState,
+  year: number,
+  month: number
+): AnnualPlanningState {
+  if (month < 1 || month > 12) return state;
+  const ensured = ensureAnnualYearPlan(state, year);
+  const yearKey = String(year);
+  const currentYearPlan = ensured.years[yearKey];
+  const currentMonth = currentYearPlan.months[month];
+  if (!currentMonth) return ensured;
+  const now = new Date().toISOString();
+
+  return {
+    ...ensured,
+    years: {
+      ...ensured.years,
+      [yearKey]: {
+        ...currentYearPlan,
+        updatedAt: now,
+        months: {
+          ...currentYearPlan.months,
+          [month]: {
+            ...currentMonth,
+            isSaved: true,
+            savedAt: now,
+            updatedAt: now,
+          },
+        },
+      },
+    },
+  };
+}
+
+export function unlockAnnualMonthAssignment(
+  state: AnnualPlanningState,
+  year: number,
+  month: number
+): AnnualPlanningState {
+  if (month < 1 || month > 12) return state;
+  const ensured = ensureAnnualYearPlan(state, year);
+  const yearKey = String(year);
+  const currentYearPlan = ensured.years[yearKey];
+  const currentMonth = currentYearPlan.months[month];
+  if (!currentMonth) return ensured;
+  const now = new Date().toISOString();
+
+  return {
+    ...ensured,
+    years: {
+      ...ensured.years,
+      [yearKey]: {
+        ...currentYearPlan,
+        updatedAt: now,
+        months: {
+          ...currentYearPlan.months,
+          [month]: {
+            ...currentMonth,
+            isSaved: false,
+            savedAt: undefined,
+            updatedAt: now,
+          },
+        },
+      },
+    },
+  };
+}
+
+export function restoreAnnualMonthAssignment(
+  state: AnnualPlanningState,
+  year: number,
+  month: number,
+  snapshot: AnnualMonthAssignment
+): AnnualPlanningState {
+  if (month < 1 || month > 12) return state;
+  const ensured = ensureAnnualYearPlan(state, year);
+  const yearKey = String(year);
+  const currentYearPlan = ensured.years[yearKey];
+  const now = new Date().toISOString();
+
+  return {
+    ...ensured,
+    years: {
+      ...ensured.years,
+      [yearKey]: {
+        ...currentYearPlan,
+        updatedAt: now,
+        months: {
+          ...currentYearPlan.months,
+          [month]: {
+            ...snapshot,
+            month,
+            studies: snapshot.studies?.map((item) => ({ ...item })),
+            preservedStudies: snapshot.preservedStudies?.map((item) => ({ ...item })),
+          },
+        },
+      },
+    },
+  };
+}
+
+export function saveAllAnnualYearMonths(
+  state: AnnualPlanningState,
+  year: number
+): AnnualPlanningState {
+  const ensured = ensureAnnualYearPlan(state, year);
+  const yearKey = String(year);
+  const currentYearPlan = ensured.years[yearKey];
+  const now = new Date().toISOString();
+  const nextMonths: Record<number, AnnualMonthAssignment> = {};
+
+  for (let month = 1; month <= 12; month += 1) {
+    const existing = currentYearPlan.months[month];
+    if (!existing) continue;
+    nextMonths[month] = {
+      ...existing,
+      isSaved: true,
+      savedAt: existing.isSaved && existing.savedAt ? existing.savedAt : now,
+      updatedAt: existing.updatedAt ?? now,
+    };
+  }
+
+  return {
+    ...ensured,
+    years: {
+      ...ensured.years,
+      [yearKey]: {
+        ...currentYearPlan,
+        updatedAt: now,
+        months: nextMonths,
+      },
+    },
   };
 }
 
@@ -1779,7 +1940,7 @@ function resolveCalendarEventCategoryAndLabel(
       studyItem.customActivityLabel?.trim() || matchedCat?.name || 'Atividade';
     return { category, label };
   }
-  return { category: 'study', label: 'Estudo' };
+  return { category: 'study', label: 'Devocional' };
 }
 
 /**
@@ -1869,7 +2030,7 @@ export function distributeAnnualStudiesToCalendarDraft({
             ? `Momento de comemoração e comunhão do grupo (${resolved.themeTitle}).`
             : activityType === 'other'
               ? `Atividade especial programada no mês de ${ANNUAL_MONTH_NAMES[m - 1]?.name ?? m}.`
-              : `Estudo ${String(studyItem.order).padStart(2, '0')} do tema "${resolved.themeTitle}".`;
+              : `Encontro ${String(studyItem.order).padStart(2, '0')} do tema "${resolved.themeTitle}".`;
       const cleanDescription = studyItem.description.trim() || defaultFallbackDescription;
       const cleanObjectiveNote = studyItem.objective.trim()
         ? `Objetivo espiritual: ${studyItem.objective.trim()}`
@@ -2047,3 +2208,281 @@ export function buildCalendarSyncFromAnnualPlan(params: {
     totalInYear,
   };
 }
+
+export interface DuplicateThemeMatch {
+  month: number;
+  code: string;
+  monthName: string;
+  themeTitle: string;
+}
+
+export interface DuplicateDevotionalMatch {
+  month: number;
+  code: string;
+  monthName: string;
+  itemId: string;
+  order: number;
+  title: string;
+  scheduledDate?: string;
+}
+
+export interface YearDuplicateThemeGroup {
+  key: string;
+  title: string;
+  months: Array<{ month: number; code: string; monthName: string }>;
+}
+
+export interface YearDuplicateDevotionalGroup {
+  key: string;
+  title: string;
+  occurrences: Array<{
+    month: number;
+    code: string;
+    monthName: string;
+    order: number;
+    scheduledDate?: string;
+  }>;
+}
+
+export interface YearPlanningDuplicatesReport {
+  duplicateThemes: YearDuplicateThemeGroup[];
+  duplicateDevotionals: YearDuplicateDevotionalGroup[];
+  totalConflicts: number;
+  firstConflictMonth: number | null;
+}
+
+/**
+ * Normalizes a theme or devotional title for accent- and punctuation-insensitive duplicate checks.
+ */
+export function normalizeDuplicateTextKey(value: string | undefined | null): string {
+  if (!value) return '';
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[.,;:!?'"`´~()[\]{}–—-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Checks whether a candidate month theme (by themeId or title) is already assigned
+ * to another month in the same planning year.
+ */
+export function findDuplicateMonthThemeUsage(
+  state: AnnualPlanningState,
+  year: number,
+  targetMonth: number,
+  candidate: { themeId?: string; themeTitle?: string }
+): DuplicateThemeMatch[] {
+  const safeYear = clampCalendarYear(year);
+  const resolvedCandidateTitle =
+    candidate.themeTitle?.trim() ||
+    state.themes.find((t) => t.id === candidate.themeId)?.title?.trim() ||
+    '';
+  const candidateKey = normalizeDuplicateTextKey(resolvedCandidateTitle);
+  if (!candidateKey && !candidate.themeId) return [];
+
+  const matches: DuplicateThemeMatch[] = [];
+  for (let m = 1; m <= 12; m += 1) {
+    if (m === targetMonth) continue;
+    const resolved = resolveAnnualMonthDisplay(state, safeYear, m);
+    const existingKey = normalizeDuplicateTextKey(resolved.themeTitle);
+    const titleMatches = candidateKey.length >= 2 && existingKey === candidateKey;
+    const sameThemeIdWithoutCustomDiff =
+      Boolean(candidate.themeId) &&
+      resolved.themeId === candidate.themeId &&
+      (!candidateKey || existingKey === candidateKey);
+
+    if (titleMatches || sameThemeIdWithoutCustomDiff) {
+      const meta = ANNUAL_MONTH_NAMES[m - 1];
+      matches.push({
+        month: m,
+        code: meta?.code ?? String(m).padStart(2, '0'),
+        monthName: meta?.name ?? `Mês ${m}`,
+        themeTitle: resolved.themeTitle,
+      });
+    }
+  }
+  return matches;
+}
+
+/**
+ * Checks whether a candidate devotional (by title or suggestionId) is already planned
+ * in another Encontro of the same month or in any other month of the same planning year.
+ */
+export function findDuplicateDevotionalUsage(
+  state: AnnualPlanningState,
+  year: number,
+  targetMonth: number,
+  targetItemId: string,
+  candidate: { title?: string; suggestionId?: string }
+): DuplicateDevotionalMatch[] {
+  const safeYear = clampCalendarYear(year);
+  let resolvedTitle = candidate.title?.trim() ?? '';
+  if (!resolvedTitle && candidate.suggestionId) {
+    for (const theme of state.themes) {
+      const found = theme.studies.find((s) => s.id === candidate.suggestionId);
+      if (found) {
+        resolvedTitle = found.title.trim();
+        break;
+      }
+    }
+  }
+  const candidateKey = normalizeDuplicateTextKey(resolvedTitle);
+  if (candidateKey.length < 3 && !candidate.suggestionId) return [];
+
+  const matches: DuplicateDevotionalMatch[] = [];
+  for (let m = 1; m <= 12; m += 1) {
+    const resolved = resolveAnnualMonthDisplay(state, safeYear, m);
+    const meta = ANNUAL_MONTH_NAMES[m - 1];
+    for (const studyItem of resolved.studies) {
+      if (m === targetMonth && studyItem.id === targetItemId) continue;
+      if (normalizeAnnualItemActivityType(studyItem.activityType) !== 'study') continue;
+      const existingKey = normalizeDuplicateTextKey(studyItem.title);
+      const sameSuggestion =
+        Boolean(candidate.suggestionId) &&
+        Boolean(studyItem.suggestionId) &&
+        studyItem.suggestionId === candidate.suggestionId;
+      const sameTitle = candidateKey.length >= 3 && existingKey === candidateKey;
+
+      if (sameSuggestion || sameTitle) {
+        matches.push({
+          month: m,
+          code: meta?.code ?? String(m).padStart(2, '0'),
+          monthName: meta?.name ?? `Mês ${m}`,
+          itemId: studyItem.id,
+          order: studyItem.order,
+          title: studyItem.title.trim() || resolvedTitle,
+          scheduledDate: studyItem.scheduledDate,
+        });
+      }
+    }
+  }
+  return matches;
+}
+
+/**
+ * Scans all 12 months of a planning year to detect every repeated Month Theme
+ * and every repeated Devotional across the year (before saving or publishing to Calendar).
+ */
+export function findAllYearPlanningDuplicates(
+  state: AnnualPlanningState,
+  year: number
+): YearPlanningDuplicatesReport {
+  const safeYear = clampCalendarYear(year);
+  const themeGroups = new Map<
+    string,
+    { title: string; months: Array<{ month: number; code: string; monthName: string }> }
+  >();
+  const devotionalGroups = new Map<
+    string,
+    {
+      title: string;
+      occurrences: Array<{
+        month: number;
+        code: string;
+        monthName: string;
+        order: number;
+        scheduledDate?: string;
+      }>;
+    }
+  >();
+
+  for (let m = 1; m <= 12; m += 1) {
+    const resolved = resolveAnnualMonthDisplay(state, safeYear, m);
+    const meta = ANNUAL_MONTH_NAMES[m - 1];
+    const code = meta?.code ?? String(m).padStart(2, '0');
+    const monthName = meta?.name ?? `Mês ${m}`;
+
+    const themeKey = normalizeDuplicateTextKey(resolved.themeTitle);
+    if (themeKey.length >= 2) {
+      const existing = themeGroups.get(themeKey);
+      if (existing) {
+        existing.months.push({ month: m, code, monthName });
+      } else {
+        themeGroups.set(themeKey, {
+          title: resolved.themeTitle,
+          months: [{ month: m, code, monthName }],
+        });
+      }
+    }
+
+    for (const studyItem of resolved.studies) {
+      if (normalizeAnnualItemActivityType(studyItem.activityType) !== 'study') continue;
+      const titleKey = normalizeDuplicateTextKey(studyItem.title);
+      if (titleKey.length < 3) continue;
+      const existing = devotionalGroups.get(titleKey);
+      const entry = {
+        month: m,
+        code,
+        monthName,
+        order: studyItem.order,
+        scheduledDate: studyItem.scheduledDate,
+      };
+      if (existing) {
+        existing.occurrences.push(entry);
+      } else {
+        devotionalGroups.set(titleKey, {
+          title: studyItem.title.trim(),
+          occurrences: [entry],
+        });
+      }
+    }
+  }
+
+  const duplicateThemes: YearDuplicateThemeGroup[] = [];
+  for (const [key, group] of themeGroups.entries()) {
+    if (group.months.length > 1) {
+      duplicateThemes.push({ key, title: group.title, months: group.months });
+    }
+  }
+
+  const duplicateDevotionals: YearDuplicateDevotionalGroup[] = [];
+  for (const [key, group] of devotionalGroups.entries()) {
+    if (group.occurrences.length > 1) {
+      duplicateDevotionals.push({
+        key,
+        title: group.title,
+        occurrences: group.occurrences,
+      });
+    }
+  }
+
+  const allMonths: number[] = [
+    ...duplicateThemes.flatMap((g) => g.months.slice(1).map((m) => m.month)),
+    ...duplicateDevotionals.flatMap((g) => g.occurrences.slice(1).map((o) => o.month)),
+  ];
+  const firstConflictMonth = allMonths.length > 0 ? Math.min(...allMonths) : null;
+
+  return {
+    duplicateThemes,
+    duplicateDevotionals,
+    totalConflicts: duplicateThemes.length + duplicateDevotionals.length,
+    firstConflictMonth,
+  };
+}
+
+/**
+ * Checks whether a devotional / study event title already exists in the official Calendar
+ * for the given year (excluding a specific event id when editing).
+ */
+export function findDuplicateCalendarDevotionalEvents(
+  events: CalendarEvent[],
+  year: number,
+  candidateTitle: string,
+  excludeEventId?: string
+): CalendarEvent[] {
+  const key = normalizeDuplicateTextKey(candidateTitle);
+  if (key.length < 3) return [];
+  const yearPrefix = `${clampCalendarYear(year)}-`;
+  return events.filter(
+    (evt) =>
+      evt.id !== excludeEventId &&
+      evt.date.startsWith(yearPrefix) &&
+      evt.category === 'study' &&
+      evt.status !== 'cancelada' &&
+      normalizeDuplicateTextKey(evt.title) === key
+  );
+}
+

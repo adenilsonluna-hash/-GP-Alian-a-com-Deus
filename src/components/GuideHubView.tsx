@@ -376,18 +376,18 @@ export function GuideHubView({
 
   return (
     <div
-      className="mx-auto max-w-[1220px] px-4 pb-16 pt-2 sm:px-6"
+      className="mx-auto max-w-[1220px] px-3 pb-16 pt-2 sm:px-6"
       data-testid="guide-hub-view"
     >
-      {/* 5 Main Tabs in exact sequence: Planejamento do Calendário, Visão Geral, Membros, Frequência, Aniversariantes */}
+      {/* 5 Main Tabs in exact sequence: single-row horizontal scroll on mobile, wrapped row on sm+ */}
       <nav
         aria-label="Áreas do Painel do Guia"
-        className="mb-4 flex items-center border-b border-[#dfd2b5] pb-3 dark:border-[#3e3115]"
+        className="mb-4 border-b border-[#dfd2b5] pb-3 dark:border-[#3e3115]"
       >
         <div
           role="tablist"
           data-testid="guide-main-tablist"
-          className="flex flex-wrap items-center gap-2"
+          className="no-scrollbar -mx-1 flex flex-nowrap items-center gap-2 overflow-x-auto px-1 py-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0"
         >
           {GUIDE_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -400,10 +400,10 @@ export function GuideHubView({
                 aria-selected={isActive}
                 data-testid={`guide-tab-${tab.id}`}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:px-4 sm:text-sm ${
+                className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-[40px] sm:px-4 sm:text-sm ${
                   isActive
                     ? 'bg-[#9a6f18] text-white shadow-sm dark:bg-[#d9b24c] dark:text-black'
-                    : 'border border-[#e8dec9] bg-[#faf7f0]/60 text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] dark:border-[#2c2310] dark:bg-[#0d0d0d] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]'
+                    : 'border border-[#e8dec9] bg-[#faf7f0]/70 text-[#5a5143] hover:bg-[#f2ead9] hover:text-[#1e1b14] dark:border-[#2c2310] dark:bg-[#0d0d0d] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />

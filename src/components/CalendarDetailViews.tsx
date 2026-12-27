@@ -31,6 +31,7 @@ import {
   buildMonthGrid,
   formatFullDate,
   formatShortDate,
+  getPrimaryMarker,
   pad2,
   parseIsoDate,
   toIsoDate,
@@ -257,9 +258,9 @@ export function CalendarDetailViews({
                             aria-label={`Selecionar dia ${cell.day} de ${focusedMonthMeta.name}`}
                             className="inline-flex items-center gap-1 text-left focus:outline-none"
                           >
-                            {cellIsChurch && cell.events.length === 0 ? (
+                            {cell.primaryMarker ? (
                               <CategoryDayBadge
-                                category={churchCategory}
+                                category={resolveCategoryConfig(cell.primaryMarker, categories)}
                                 label={cell.day}
                                 size="xs"
                                 isToday={isToday}
@@ -525,6 +526,7 @@ export function CalendarDetailViews({
             const dayEvents = getEventsOnIsoDate(visibleEvents, iso);
             const dayBirthdays = getBirthdaysOnMonthDay(birthdays, p.month, p.day);
             const dayIsChurch = showChurch && isChurchServiceIsoDate(iso);
+            const primaryMarker = getPrimaryMarker(dayEvents, dayIsChurch, showChurch);
 
             return (
               <div
@@ -545,15 +547,24 @@ export function CalendarDetailViews({
                       {WEEKDAY_SHORT[p.dayOfWeek]}
                     </span>
                     <span className="mt-0.5 inline-flex items-center gap-1.5">
-                      <span
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold tabular-nums ${
-                          isToday
-                            ? 'bg-[#d9b24c] text-black'
-                            : 'text-[#1c1812] dark:text-[#f5efe0]'
-                        }`}
-                      >
-                        {pad2(p.day)}
-                      </span>
+                      {primaryMarker ? (
+                        <CategoryDayBadge
+                          category={resolveCategoryConfig(primaryMarker, categories)}
+                          label={pad2(p.day)}
+                          size="md"
+                          isToday={isToday}
+                        />
+                      ) : (
+                        <span
+                          className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold tabular-nums ${
+                            isToday
+                              ? 'bg-[#d9b24c] text-black'
+                              : 'text-[#1c1812] dark:text-[#f5efe0]'
+                          }`}
+                        >
+                          {pad2(p.day)}
+                        </span>
+                      )}
                       <span className="text-[11px] text-[#6d6250] dark:text-[#a69d88]">
                         /{pad2(p.month)}
                       </span>

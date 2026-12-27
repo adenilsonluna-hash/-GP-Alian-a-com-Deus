@@ -40,23 +40,7 @@ import {
   normalizeStudyWeekday,
   syncEventsWithStudySchedule,
 } from './studyScheduleMath';
-
-const EVENTS_STORAGE_KEY = 'gp_alianca_2027_events_v1';
-const BIRTHDAYS_STORAGE_KEY = 'gp_alianca_2027_birthdays_v1';
-const SETTINGS_STORAGE_KEY = 'gp_alianca_2027_settings_v1';
-const READING_STORAGE_KEY = 'gp_alianca_2027_reading_v1';
-const COUPLES_STORAGE_KEY = 'gp_alianca_2027_couples_v1';
-const LEGACY_ATTENDANCE_STORAGE_KEY = 'gp_alianca_2027_attendance_v1';
-const ATTENDANCE_STORAGE_KEY = 'gp_alianca_2027_attendance_v2';
-const LOYALTY_STORAGE_KEY = 'gp_alianca_2027_loyalty_v1';
-const ADMIN_SECURITY_STORAGE_KEY = 'gp_alianca_2027_admin_sec_v1';
-const LEADERSHIP_STORAGE_KEY = 'gp_alianca_2027_leadership_v1';
-const ACTIONS_STORAGE_KEY = 'gp_alianca_2027_actions_v1';
-const MONTHLY_THEMES_STORAGE_KEY = 'gp_alianca_2027_monthly_themes_v1';
-const STUDY_PLANS_STORAGE_KEY = 'gp_alianca_2027_study_plans_v1';
-const ANNUAL_PLANNING_STORAGE_KEY = 'gp_alianca_2027_annual_planning_v1';
-const PLANNER_DRAFT_EVENTS_STORAGE_KEY = 'gp_alianca_2027_planner_draft_v1';
-const PUBLISH_HISTORY_STORAGE_KEY = 'gp_alianca_2027_publish_history_v1';
+import { readCloudValue, writeCloudValue } from './cloudStore';
 
 export const DEFAULT_MONTH_THEMES: Record<number, string> = Object.fromEntries(
   MONTHS_2027.map((m) => [m.month, m.theme])
@@ -103,43 +87,30 @@ export interface WorkspaceBackupPayload {
 
 export function loadEvents(): CalendarEvent[] {
   try {
-    const raw = window.localStorage.getItem(EVENTS_STORAGE_KEY);
-    if (raw === null) return cloneDefaultEvents();
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
+    const parsed = readCloudValue<CalendarEvent[]>('events');
+    if (parsed === null || !Array.isArray(parsed)) {
       return cloneDefaultEvents();
     }
-    return parsed as CalendarEvent[];
+    return parsed;
   } catch {
     return cloneDefaultEvents();
   }
 }
 
 export function saveEvents(events: CalendarEvent[]): void {
-  try {
-    window.localStorage.setItem(EVENTS_STORAGE_KEY, JSON.stringify(events));
-  } catch {
-    // Ignore storage quota errors in private browsing
-  }
+  writeCloudValue('events', events);
 }
 
 export function loadPlannerDraftEvents(fallbackOfficialEvents: CalendarEvent[]): CalendarEvent[] {
   try {
-    const raw = window.localStorage.getItem(PLANNER_DRAFT_EVENTS_STORAGE_KEY);
-    if (!raw) {
+    const parsed = readCloudValue<CalendarEvent[]>('planner_draft_events');
+    if (!parsed || !Array.isArray(parsed)) {
       return fallbackOfficialEvents.map((e) => ({
         ...e,
         checklist: e.checklist.map((item) => ({ ...item })),
       }));
     }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) {
-      return fallbackOfficialEvents.map((e) => ({
-        ...e,
-        checklist: e.checklist.map((item) => ({ ...item })),
-      }));
-    }
-    return parsed as CalendarEvent[];
+    return parsed;
   } catch {
     return fallbackOfficialEvents.map((e) => ({
       ...e,
@@ -149,30 +120,20 @@ export function loadPlannerDraftEvents(fallbackOfficialEvents: CalendarEvent[]):
 }
 
 export function savePlannerDraftEvents(events: CalendarEvent[]): void {
-  try {
-    window.localStorage.setItem(PLANNER_DRAFT_EVENTS_STORAGE_KEY, JSON.stringify(events));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('planner_draft_events', events);
 }
 
 export function loadPublishHistory(): CalendarPublishHistoryEntry[] {
   try {
-    const raw = window.localStorage.getItem(PUBLISH_HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as CalendarPublishHistoryEntry[]) : [];
+    const parsed = readCloudValue<CalendarPublishHistoryEntry[]>('publish_history');
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
 export function savePublishHistory(entries: CalendarPublishHistoryEntry[]): void {
-  try {
-    window.localStorage.setItem(PUBLISH_HISTORY_STORAGE_KEY, JSON.stringify(entries.slice(0, 50)));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('publish_history', entries.slice(0, 50));
 }
 
 export function resetEventsToDefault(
@@ -206,21 +167,15 @@ export function cloneDefaultEvents(): CalendarEvent[] {
 
 export function loadBirthdays(): BirthdayMember[] {
   try {
-    const raw = window.localStorage.getItem(BIRTHDAYS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as BirthdayMember[]) : [];
+    const parsed = readCloudValue<BirthdayMember[]>('birthdays');
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
 export function saveBirthdays(members: BirthdayMember[]): void {
-  try {
-    window.localStorage.setItem(BIRTHDAYS_STORAGE_KEY, JSON.stringify(members));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('birthdays', members);
 }
 
 export function cloneDefaultCouples(): GroupCouple[] {
@@ -231,67 +186,26 @@ export function cloneDefaultCouples(): GroupCouple[] {
 
 export function loadCouples(): GroupCouple[] {
   try {
-    const raw = window.localStorage.getItem(COUPLES_STORAGE_KEY);
-    if (!raw) return cloneDefaultCouples();
-    const parsed = JSON.parse(raw);
+    const parsed = readCloudValue<GroupCouple[]>('couples');
     if (!Array.isArray(parsed) || parsed.length === 0) {
       return cloneDefaultCouples();
     }
-    return sortCouplesByRegistrationCode(ensureCoupleRegistrationCodes(parsed as GroupCouple[]));
+    return sortCouplesByRegistrationCode(ensureCoupleRegistrationCodes(parsed));
   } catch {
     return cloneDefaultCouples();
   }
 }
 
 export function saveCouples(couples: GroupCouple[]): void {
-  try {
-    window.localStorage.setItem(COUPLES_STORAGE_KEY, JSON.stringify(couples));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
-function isLegacyDemoSeededAttendance(map: AttendanceMap): boolean {
-  const records = Object.values(map);
-  if (records.length === 0) return false;
-  // Detect legacy auto-seed from buildDefaultAttendance2027 (seed-guest-* IDs or 30+ pre-completed records without explicit coupleStatuses)
-  const hasSeedGuest = records.some((rec) =>
-    (rec.guests ?? []).some((g) => typeof g.id === 'string' && g.id.startsWith('seed-guest-'))
-  );
-  if (hasSeedGuest) return true;
-  const legacyImplicitCount = records.filter(
-    (rec) =>
-      rec.completed &&
-      rec.presentCoupleIds.length > 0 &&
-      (!rec.coupleStatuses || Object.keys(rec.coupleStatuses).length === 0)
-  ).length;
-  return legacyImplicitCount >= 24;
+  writeCloudValue('couples', couples);
 }
 
 export function loadAttendance(): AttendanceMap {
   try {
-    const rawV2 = window.localStorage.getItem(ATTENDANCE_STORAGE_KEY);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2);
-      if (parsed && typeof parsed === 'object') {
-        return parsed as AttendanceMap;
-      }
-      return {};
+    const parsed = readCloudValue<AttendanceMap>('attendance');
+    if (parsed && typeof parsed === 'object') {
+      return parsed;
     }
-
-    // One-time check on legacy v1 storage: keep genuine manual records, drop auto-seeded demo data
-    const rawLegacy = window.localStorage.getItem(LEGACY_ATTENDANCE_STORAGE_KEY);
-    if (rawLegacy) {
-      const parsedLegacy = JSON.parse(rawLegacy);
-      if (
-        parsedLegacy &&
-        typeof parsedLegacy === 'object' &&
-        !isLegacyDemoSeededAttendance(parsedLegacy as AttendanceMap)
-      ) {
-        return parsedLegacy as AttendanceMap;
-      }
-    }
-
     return {};
   } catch {
     return {};
@@ -299,11 +213,7 @@ export function loadAttendance(): AttendanceMap {
 }
 
 export function saveAttendance(attendance: AttendanceMap): void {
-  try {
-    window.localStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(attendance));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('attendance', attendance);
 }
 
 export function cloneDefaultSettings(): AppSettings {
@@ -332,9 +242,8 @@ function normalizeCalendarYear(value: unknown, fallbackTitle?: string): number {
 
 export function loadSettings(): AppSettings {
   try {
-    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (!raw) return cloneDefaultSettings();
-    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    const parsed = readCloudValue<Partial<AppSettings>>('settings');
+    if (!parsed || typeof parsed !== 'object') return cloneDefaultSettings();
     const birthdayCadence = normalizeBirthdayCadence(parsed.birthdayCadence);
     const birthdaySchedule = Array.isArray(parsed.birthdaySchedule)
       ? parsed.birthdaySchedule.length === 0
@@ -373,11 +282,7 @@ export function loadSettings(): AppSettings {
 }
 
 export function saveSettings(settings: AppSettings): void {
-  try {
-    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('settings', settings);
 }
 
 export function resetSettingsToDefault(): AppSettings {
@@ -388,9 +293,8 @@ export function resetSettingsToDefault(): AppSettings {
 
 export function loadReadingProgress(): ReadingProgressState {
   try {
-    const raw = window.localStorage.getItem(READING_STORAGE_KEY);
-    if (!raw) return { completedDays: [], notes: {} };
-    const parsed = JSON.parse(raw) as Partial<ReadingProgressState>;
+    const parsed = readCloudValue<Partial<ReadingProgressState>>('reading_progress');
+    if (!parsed || typeof parsed !== 'object') return { completedDays: [], notes: {} };
     const completedDays = Array.isArray(parsed.completedDays)
       ? parsed.completedDays.filter((n): n is number => typeof n === 'number' && n >= 1 && n <= 365)
       : [];
@@ -403,11 +307,7 @@ export function loadReadingProgress(): ReadingProgressState {
 }
 
 export function saveReadingProgress(progress: ReadingProgressState): void {
-  try {
-    window.localStorage.setItem(READING_STORAGE_KEY, JSON.stringify(progress));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('reading_progress', progress);
 }
 
 export function cloneDefaultLoyaltyConfig(): LoyaltyConfig {
@@ -419,9 +319,8 @@ export function cloneDefaultLoyaltyConfig(): LoyaltyConfig {
 
 export function loadLoyaltyConfig(): LoyaltyConfig {
   try {
-    const raw = window.localStorage.getItem(LOYALTY_STORAGE_KEY);
-    if (!raw) return cloneDefaultLoyaltyConfig();
-    const parsed = JSON.parse(raw) as Partial<LoyaltyConfig>;
+    const parsed = readCloudValue<Partial<LoyaltyConfig>>('loyalty_config');
+    if (!parsed || typeof parsed !== 'object') return cloneDefaultLoyaltyConfig();
     return ensurePunctualityBonusItem({
       countPresence: typeof parsed.countPresence === 'boolean' ? parsed.countPresence : true,
       countPartial: typeof parsed.countPartial === 'boolean' ? parsed.countPartial : true,
@@ -448,18 +347,12 @@ export function loadLoyaltyConfig(): LoyaltyConfig {
 }
 
 export function saveLoyaltyConfig(config: LoyaltyConfig): void {
-  try {
-    window.localStorage.setItem(LOYALTY_STORAGE_KEY, JSON.stringify(config));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('loyalty_config', config);
 }
 
 export function loadAdminSecurity(): AdminSecurityConfig {
   try {
-    const raw = window.localStorage.getItem(ADMIN_SECURITY_STORAGE_KEY);
-    if (!raw) return createDefaultAdminSecurity();
-    const parsed = JSON.parse(raw) as Partial<AdminSecurityConfig>;
+    const parsed = readCloudValue<Partial<AdminSecurityConfig>>('admin_security');
     const defaults = createDefaultAdminSecurity();
     if (!parsed || typeof parsed.pinHash !== 'string' || !parsed.pinHash) {
       return defaults;
@@ -478,11 +371,7 @@ export function loadAdminSecurity(): AdminSecurityConfig {
 }
 
 export function saveAdminSecurity(config: AdminSecurityConfig): void {
-  try {
-    window.localStorage.setItem(ADMIN_SECURITY_STORAGE_KEY, JSON.stringify(config));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('admin_security', config);
 }
 
 export function cloneDefaultLeadership(): LeadershipConfig {
@@ -495,9 +384,8 @@ export function cloneDefaultLeadership(): LeadershipConfig {
 
 export function loadLeadership(): LeadershipConfig {
   try {
-    const raw = window.localStorage.getItem(LEADERSHIP_STORAGE_KEY);
-    if (!raw) return cloneDefaultLeadership();
-    const parsed = JSON.parse(raw) as Partial<LeadershipConfig>;
+    const parsed = readCloudValue<Partial<LeadershipConfig>>('leadership');
+    if (!parsed || typeof parsed !== 'object') return cloneDefaultLeadership();
     const defaults = cloneDefaultLeadership();
     return {
       leaders:
@@ -519,30 +407,20 @@ export function loadLeadership(): LeadershipConfig {
 }
 
 export function saveLeadership(config: LeadershipConfig): void {
-  try {
-    window.localStorage.setItem(LEADERSHIP_STORAGE_KEY, JSON.stringify(config));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('leadership', config);
 }
 
 export function loadGroupActions(): GroupAction[] {
   try {
-    const raw = window.localStorage.getItem(ACTIONS_STORAGE_KEY);
-    if (!raw) return DEFAULT_GROUP_ACTIONS_2027.map((a) => ({ ...a }));
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as GroupAction[]) : DEFAULT_GROUP_ACTIONS_2027.map((a) => ({ ...a }));
+    const parsed = readCloudValue<GroupAction[]>('group_actions');
+    return Array.isArray(parsed) ? parsed : DEFAULT_GROUP_ACTIONS_2027.map((a) => ({ ...a }));
   } catch {
     return DEFAULT_GROUP_ACTIONS_2027.map((a) => ({ ...a }));
   }
 }
 
 export function saveGroupActions(actions: GroupAction[]): void {
-  try {
-    window.localStorage.setItem(ACTIONS_STORAGE_KEY, JSON.stringify(actions));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('group_actions', actions);
 }
 
 export function loadMonthlyThemePlans(
@@ -550,8 +428,7 @@ export function loadMonthlyThemePlans(
   monthThemesOverride?: Record<number, string>
 ): Record<string, MonthlyThemePlan> {
   try {
-    const raw = window.localStorage.getItem(MONTHLY_THEMES_STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Record<string, MonthlyThemePlan>) : undefined;
+    const parsed = readCloudValue<Record<string, MonthlyThemePlan>>('monthly_theme_plans');
     return seedMonthlyThemePlans(
       year,
       monthThemesOverride,
@@ -563,17 +440,12 @@ export function loadMonthlyThemePlans(
 }
 
 export function saveMonthlyThemePlans(plans: Record<string, MonthlyThemePlan>): void {
-  try {
-    window.localStorage.setItem(MONTHLY_THEMES_STORAGE_KEY, JSON.stringify(plans));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('monthly_theme_plans', plans);
 }
 
 export function loadStudyPlans(events: CalendarEvent[]): MeetingStudyPlan[] {
   try {
-    const raw = window.localStorage.getItem(STUDY_PLANS_STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as MeetingStudyPlan[]) : undefined;
+    const parsed = readCloudValue<MeetingStudyPlan[]>('study_plans');
     return seedStudyPlansFromEvents(events, Array.isArray(parsed) ? parsed : undefined);
   } catch {
     return seedStudyPlansFromEvents(events);
@@ -581,11 +453,7 @@ export function loadStudyPlans(events: CalendarEvent[]): MeetingStudyPlan[] {
 }
 
 export function saveStudyPlans(studies: MeetingStudyPlan[]): void {
-  try {
-    window.localStorage.setItem(STUDY_PLANS_STORAGE_KEY, JSON.stringify(studies));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('study_plans', studies);
 }
 
 export function loadAnnualPlanning(
@@ -604,14 +472,13 @@ export function loadAnnualPlanning(
   }
   const hasOverrides = Object.keys(customOverrides).length > 0;
   try {
-    const raw = window.localStorage.getItem(ANNUAL_PLANNING_STORAGE_KEY);
-    if (!raw) {
+    const parsed = readCloudValue<AnnualPlanningState>('annual_planning');
+    if (!parsed) {
       return createDefaultAnnualPlanningState(
         initialYear,
         hasOverrides ? customOverrides : undefined
       );
     }
-    const parsed = JSON.parse(raw);
     return normalizeAnnualPlanningState(
       parsed,
       initialYear,
@@ -626,11 +493,7 @@ export function loadAnnualPlanning(
 }
 
 export function saveAnnualPlanning(state: AnnualPlanningState): void {
-  try {
-    window.localStorage.setItem(ANNUAL_PLANNING_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('annual_planning', state);
 }
 
 export function buildWorkspaceBackup(

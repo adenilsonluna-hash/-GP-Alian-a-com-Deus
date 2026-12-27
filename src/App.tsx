@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { AdminAuthModal } from './components/AdminAuthModal';
 import { AgendaView } from './components/AgendaView';
@@ -83,6 +83,7 @@ import {
   ensureAnnualYearPlan,
   extractMonthThemesMapForYear,
   resolveAnnualMonthDisplay,
+  saveAllAnnualYearMonths,
 } from './utils/annualPlanningMath';
 import {
   detectBirthdaySchedulePreset,
@@ -184,6 +185,11 @@ import {
   saveStudyPlans,
 } from './utils/storage';
 import { AppThemeMode, loadAppTheme, saveAppTheme } from './utils/theme';
+import {
+  CloudDocKey,
+  bootstrapCloudWorkspace,
+  subscribeCloudChanges,
+} from './utils/cloudStore';
 
 const ADMIN_SESSION_KEY = 'gp_alianca_admin_session';
 const ADMIN_ONLY_VIEWS: ViewMode[] = ['guide', 'settings', 'members', 'whatsapp'];
@@ -286,66 +292,182 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
+  const didMountCloudSyncRef = useRef(false);
+  const skipNextCloudSaveRef = useRef<Set<CloudDocKey>>(new Set());
+
   useEffect(() => {
-    saveSettings(settings);
+    const unsubscribe = subscribeCloudChanges((changedKeys) => {
+      const keySet = new Set<CloudDocKey>(changedKeys);
+      const latestSettings = loadSettings();
+      const latestEvents = loadEvents();
+      const latestCouples = loadCouples();
+
+      if (keySet.has('settings')) {
+        skipNextCloudSaveRef.current.add('settings');
+        setSettings(latestSettings);
+      }
+      if (keySet.has('events')) {
+        skipNextCloudSaveRef.current.add('events');
+        setEvents(latestEvents);
+      }
+      if (keySet.has('planner_draft_events')) {
+        skipNextCloudSaveRef.current.add('planner_draft_events');
+        setCalendarDraftEvents(loadPlannerDraftEvents(latestEvents));
+      }
+      if (keySet.has('publish_history')) {
+        skipNextCloudSaveRef.current.add('publish_history');
+        setPublishHistory(loadPublishHistory());
+      }
+      if (keySet.has('couples')) {
+        skipNextCloudSaveRef.current.add('couples');
+        setCouples(latestCouples);
+      }
+      if (keySet.has('birthdays') || keySet.has('couples')) {
+        skipNextCloudSaveRef.current.add('birthdays');
+        setBirthdays(syncBirthdaysFromCouples(loadBirthdays(), latestCouples));
+      }
+      if (keySet.has('reading_progress')) {
+        skipNextCloudSaveRef.current.add('reading_progress');
+        setReadingProgress(loadReadingProgress());
+      }
+      if (keySet.has('attendance')) {
+        skipNextCloudSaveRef.current.add('attendance');
+        setAttendance(loadAttendance());
+      }
+      if (keySet.has('loyalty_config')) {
+        skipNextCloudSaveRef.current.add('loyalty_config');
+        setLoyaltyConfig(loadLoyaltyConfig());
+      }
+      if (keySet.has('admin_security')) {
+        skipNextCloudSaveRef.current.add('admin_security');
+        setAdminSecurity(loadAdminSecurity());
+      }
+      if (keySet.has('leadership')) {
+        skipNextCloudSaveRef.current.add('leadership');
+        setLeadership(loadLeadership());
+      }
+      if (keySet.has('group_actions')) {
+        skipNextCloudSaveRef.current.add('group_actions');
+        setGroupActions(loadGroupActions());
+      }
+      if (keySet.has('monthly_theme_plans')) {
+        skipNextCloudSaveRef.current.add('monthly_theme_plans');
+        setMonthlyThemePlans(
+          loadMonthlyThemePlans(latestSettings.calendarYear ?? 2027, latestSettings.monthThemes)
+        );
+      }
+      if (keySet.has('study_plans')) {
+        skipNextCloudSaveRef.current.add('study_plans');
+        setStudyPlans(loadStudyPlans(latestEvents));
+      }
+      if (keySet.has('annual_planning')) {
+        skipNextCloudSaveRef.current.add('annual_planning');
+        setAnnualPlanning(
+          loadAnnualPlanning(latestSettings.calendarYear ?? 2027, latestSettings.monthThemes)
+        );
+      }
+    });
+
+    void bootstrapCloudWorkspace();
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
     document.title = `${settings.groupName} · ${settings.calendarTitle}`;
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('settings')) return;
+    saveSettings(settings);
   }, [settings]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('events')) return;
     saveEvents(events);
   }, [events]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('planner_draft_events')) return;
     savePlannerDraftEvents(calendarDraftEvents);
   }, [calendarDraftEvents]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('publish_history')) return;
     savePublishHistory(publishHistory);
   }, [publishHistory]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('birthdays')) return;
     saveBirthdays(birthdays);
   }, [birthdays]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('reading_progress')) return;
     saveReadingProgress(readingProgress);
   }, [readingProgress]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('couples')) return;
     saveCouples(couples);
   }, [couples]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('attendance')) return;
     saveAttendance(attendance);
   }, [attendance]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('loyalty_config')) return;
     saveLoyaltyConfig(loyaltyConfig);
   }, [loyaltyConfig]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('admin_security')) return;
     saveAdminSecurity(adminSecurity);
   }, [adminSecurity]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('leadership')) return;
     saveLeadership(leadership);
   }, [leadership]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('group_actions')) return;
     saveGroupActions(groupActions);
   }, [groupActions]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('monthly_theme_plans')) return;
     saveMonthlyThemePlans(monthlyThemePlans);
   }, [monthlyThemePlans]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('study_plans')) return;
     saveStudyPlans(studyPlans);
   }, [studyPlans]);
 
   useEffect(() => {
+    if (!didMountCloudSyncRef.current) return;
+    if (skipNextCloudSaveRef.current.delete('annual_planning')) return;
     saveAnnualPlanning(annualPlanning);
   }, [annualPlanning]);
+
+  useEffect(() => {
+    didMountCloudSyncRef.current = true;
+  }, []);
 
   const showNotice = (message: string) => {
     setFeedbackNotice(message);
@@ -752,8 +874,9 @@ export default function App() {
 
   const handleSavePlanningChanges = (targetYear: number) => {
     const safeYear = clampCalendarYear(targetYear);
+    const savedPlan = saveAllAnnualYearMonths(annualPlanning, safeYear);
     const result = distributeAnnualStudiesToCalendarDraft({
-      annualPlanning,
+      annualPlanning: savedPlan,
       year: safeYear,
       draftEvents: calendarDraftEvents,
       defaultStudyTime: settings.defaultStudyTime,
@@ -763,17 +886,20 @@ export default function App() {
       pruneRemovedAnnualEvents: true,
       attendance,
     });
-    saveAnnualPlanning(annualPlanning);
+    setAnnualPlanning(savedPlan);
+    saveAnnualPlanning(savedPlan);
     setCalendarDraftEvents(result.nextDraftEvents);
     savePlannerDraftEvents(result.nextDraftEvents);
-    showNotice(`Planejamento de ${safeYear} salvo.`);
+    showNotice(
+      `Planejamento de ${safeYear} salvo e protegido. Use "Editar mês" para alterar qualquer mês.`
+    );
   };
 
   const handleSendPlanningToCalendar = (targetYear: number) => {
     const safeYear = clampCalendarYear(targetYear);
-    const ensuredPlan = ensureAnnualYearPlan(annualPlanning, safeYear);
+    const savedPlan = saveAllAnnualYearMonths(ensureAnnualYearPlan(annualPlanning, safeYear), safeYear);
     const synced = buildCalendarSyncFromAnnualPlan({
-      annualPlanning: ensuredPlan,
+      annualPlanning: savedPlan,
       year: safeYear,
       currentEvents: events,
       defaultStudyTime: settings.defaultStudyTime,
@@ -783,7 +909,7 @@ export default function App() {
       attendance,
     });
 
-    const yearThemesMap = extractMonthThemesMapForYear(ensuredPlan, safeYear);
+    const yearThemesMap = extractMonthThemesMapForYear(savedPlan, safeYear);
     if (safeYear !== activeYear) {
       setSettings((prev) => ({
         ...updateSettingsForYear(prev, safeYear),
@@ -796,11 +922,12 @@ export default function App() {
       }));
     }
 
+    setAnnualPlanning(savedPlan);
     setEvents(synced.nextEvents);
     saveEvents(synced.nextEvents);
     setCalendarDraftEvents(synced.nextEvents);
     savePlannerDraftEvents(synced.nextEvents);
-    saveAnnualPlanning(ensuredPlan);
+    saveAnnualPlanning(savedPlan);
 
     const historyEntry: CalendarPublishHistoryEntry = {
       id: `pub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1633,9 +1760,9 @@ export default function App() {
       {activeView === 'grid' ? (
         <HeroHeader settings={settings} activeYear={activeYear} />
       ) : (
-        <div className="hero-glow px-4 pb-4 pt-6 sm:px-6 sm:pt-8">
-          <div className="mx-auto flex max-w-[1200px] flex-wrap items-baseline justify-between gap-2 border-b border-[#dfd2b5] pb-4 dark:border-[#4a3a14]/80">
-            <h1 className="font-serif-display text-3xl font-semibold text-[#7a540e] sm:text-4xl dark:text-[#f5dc8e]">
+        <div className="hero-glow px-3 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-7">
+          <div className="mx-auto flex max-w-[1200px] flex-col gap-1 border-b border-[#dfd2b5] pb-3 sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-between sm:gap-2 sm:pb-4 dark:border-[#4a3a14]/80">
+            <h1 className="font-serif-display text-2xl font-semibold text-[#7a540e] sm:text-3xl lg:text-4xl dark:text-[#f5dc8e]">
               {subViewHeading[activeView].title}
             </h1>
             <p className="text-xs text-[#5a5143] tabular-nums sm:text-sm dark:text-[#c8bfa8]">
@@ -1682,8 +1809,8 @@ export default function App() {
               <div
                 className={
                   filteredMonths.length === 1
-                    ? 'print-grid mx-auto grid max-w-[460px] grid-cols-1 gap-[18px] px-4 pb-10 pt-1 sm:px-6'
-                    : 'print-grid mx-auto grid max-w-[1200px] grid-cols-1 gap-[18px] px-4 pb-10 pt-1 md:grid-cols-2 lg:grid-cols-3 sm:px-6'
+                    ? 'print-grid mx-auto grid max-w-[460px] grid-cols-1 gap-4 px-3 pb-10 pt-1 sm:gap-[18px] sm:px-6'
+                    : 'print-grid mx-auto grid max-w-[1200px] grid-cols-1 gap-4 px-3 pb-10 pt-1 md:grid-cols-2 lg:grid-cols-3 sm:gap-[18px] sm:px-6'
                 }
               >
                 {filteredMonths.map(({ month, events: monthEvents, showChurchServices }) => {
@@ -2171,7 +2298,7 @@ export default function App() {
           ))}
       </main>
 
-      <footer className="mx-auto max-w-[780px] border-t border-[#dfd2b5] px-5 pb-12 pt-7 text-center text-sm text-[#5a5143] dark:border-[#4a3a14]/70 dark:text-[#c8bfa8]">
+      <footer className="pb-safe mx-auto max-w-[780px] border-t border-[#dfd2b5] px-4 pb-10 pt-6 text-center text-xs text-[#5a5143] sm:px-5 sm:pb-12 sm:pt-7 sm:text-sm dark:border-[#4a3a14]/70 dark:text-[#c8bfa8]">
         <p className="my-1.5 inline-flex items-center justify-center gap-2">
           <CategoryDot category={churchCategory} size="md" />
           <span>

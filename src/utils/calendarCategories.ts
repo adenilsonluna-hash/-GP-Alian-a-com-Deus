@@ -17,7 +17,7 @@ export const CATEGORY_ICON_OPTIONS: { id: CategoryIconId; label: string }[] = [
   { id: 'users', label: 'Casais / Grupo' },
   { id: 'cake', label: 'Aniversário' },
   { id: 'church', label: 'Igreja / Culto' },
-  { id: 'book-open', label: 'Estudo Bíblico' },
+  { id: 'book-open', label: 'Devocional' },
   { id: 'heart', label: 'Acolhimento' },
   { id: 'flame', label: 'Oração / Avivamento' },
   { id: 'sparkles', label: 'Especial' },
@@ -473,13 +473,28 @@ export function getReadableTextColor(hexColor: string): '#000000' | '#ffffff' {
   return luminance > 0.6 ? '#000000' : '#ffffff';
 }
 
+/** Converts hex color to an RGB tuple [r, g, b] for PDF/Canvas renderers */
+export function hexToRgbTuple(hexColor: string): [number, number, number] {
+  const clean = sanitizeHexColor(hexColor, '#d9b24c').slice(1);
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
 /** Converts hex color to rgba string with alpha */
 export function hexToRgba(hexColor: string, alpha: number): string {
-  const clean = sanitizeHexColor(hexColor, '#d9b24c').slice(1);
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
+  const [r, g, b] = hexToRgbTuple(hexColor);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/** Canonical sample day number shown inside each legend badge across all views and exports */
+export function getLegendSampleDay(cat: CalendarCategoryConfig, index: number): string {
+  if (cat.id === 'study') return '15';
+  if (cat.id === 'birthday') return '20';
+  if (cat.id === 'church') return '07';
+  return String(10 + ((index * 3) % 18)).padStart(2, '0');
 }
 
 /**

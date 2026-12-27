@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Repeat, X } from 'lucide-react';
+import { AlertTriangle, Repeat, X } from 'lucide-react';
 import {
   CalendarCategoryConfig,
   CalendarEvent,
@@ -8,6 +8,7 @@ import {
   GroupCouple,
   LeadershipConfig,
 } from '../types/calendar';
+import { findDuplicateCalendarDevotionalEvents } from '../utils/annualPlanningMath';
 import { getSelectableEventCategories } from '../utils/calendarCategories';
 import { formatShortDate, validateEventInput } from '../utils/calendarMath';
 import {
@@ -71,6 +72,10 @@ export function NewEventModal({
   const [specialActivity, setSpecialActivity] = useState('');
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [duplicateWarning, setDuplicateWarning] = useState<{
+    title: string;
+    matches: CalendarEvent[];
+  } | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -92,6 +97,7 @@ export function NewEventModal({
     setSpecialActivity('');
     setNotes('');
     setErrors({});
+    setDuplicateWarning(null);
   }, [isOpen, initialDate, defaultTime, defaultLocation, calendarYear, selectableCategories]);
 
   useEffect(() => {
@@ -136,14 +142,7 @@ export function NewEventModal({
     }
   };
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const validation = validateEventInput({ title, label, date, time }, calendarYear);
-    if (!validation.valid) {
-      setErrors(validation.errors);
-      return;
-    }
-
+  const commitCreateEvents = () => {
     const datesToUse = plannedDates.length > 0 ? plannedDates : [date.trim()];
     const createdList = buildGeneratedCalendarEvents({
       dates: datesToUse,
@@ -175,8 +174,35 @@ export function NewEventModal({
       address: hostAddress || evt.address,
     }));
 
+    setDuplicateWarning(null);
     onCreateEvents(enrichedList);
     onClose();
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const validation = validateEventInput({ title, label, date, time }, calendarYear);
+    if (!validation.valid) {
+      setErrors(validation.errors);
+      return;
+    }
+
+    if (category === 'study') {
+      const duplicateMatches = findDuplicateCalendarDevotionalEvents(
+        existingEvents,
+        calendarYear,
+        title.trim()
+      );
+      if (duplicateMatches.length > 0) {
+        setDuplicateWarning({
+          title: title.trim(),
+          matches: duplicateMatches,
+        });
+        return;
+      }
+    }
+
+    commitCreateEvents();
   };
 
   return (
@@ -264,6 +290,7 @@ export function NewEventModal({
                 onChange={(e) => {
                   const nextCat = e.target.value as EventCategory;
                   setCategory(nextCat);
+                  setDuplicateWarning(null);
                   const matched = selectableCategories.find((c) => c.id === nextCat);
                   if (matched) setLabel(matched.name);
                 }}
@@ -344,6 +371,7 @@ export function NewEventModal({
                 value={title}
                 onChange={(e) => {
                   setTitle(e.target.value);
+                  setDuplicateWarning(null);
                   if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
                 }}
                 placeholder="Ex: Jejum e Oração pelo Lar"
@@ -476,17 +504,62 @@ export function NewEventModal({
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2.5 border-t border-[#4a3a14] pt-4">
+          {duplicateWarning && (
+            <div
+              role="alertdialog"
+              data-testid="new-event-duplicate-guard"
+              className="rounded-xl border border-amber-500/70 bg-amber-950/50 p-4 text-xs text-amber-100"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                <div className="space-y-2">
+                  <p className="font-semibold text-amber-200">
+                    Devocional repetido no calendário de {calendarYear}
+                  </p>
+                  <p className="leading-relaxed text-amber-100/90">
+                    O tema <strong>“{duplicateWarning.title}”</strong> já está agendado em{' '}
+                    <strong>
+                      {duplicateWarning.matches.map((m) => formatShortDate(m.date)).join(', ')}
+                    </strong>
+                    . Deseja alterar o título ou manter repetido mesmo assim?
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      data-testid="new-event-change-duplicate-btn"
+                      onClick={() => {
+                        setDuplicateWarning(null);
+                        document.getElementById('new-title')?.focus();
+                      }}
+                      className="min-h-[36px] rounded-lg border border-amber-400/60 bg-black/50 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-black/80"
+                    >
+                      Alterar tema
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="new-event-keep-duplicate-btn"
+                      onClick={commitCreateEvents}
+                      className="min-h-[36px] rounded-lg bg-[#d9b24c] px-3.5 py-1.5 text-xs font-semibold text-black hover:bg-[#f2d98c]"
+                    >
+                      Manter repetido e adicionar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col-reverse gap-2 border-t border-[#4a3a14] pt-4 sm:flex-row sm:items-center sm:justify-end sm:gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] whitespace-nowrap rounded-lg border border-[#4a3a14] px-4 py-2 text-sm font-medium text-[#c8bfa8] hover:text-[#f5efe0]"
+              className="min-h-[42px] whitespace-nowrap rounded-lg border border-[#4a3a14] px-4 py-2 text-sm font-medium text-[#c8bfa8] hover:text-[#f5efe0]"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="min-h-[40px] whitespace-nowrap rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
+              className="min-h-[42px] whitespace-nowrap rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
             >
               {plannedDates.length > 1
                 ? `Adicionar ${plannedDates.length} datas`

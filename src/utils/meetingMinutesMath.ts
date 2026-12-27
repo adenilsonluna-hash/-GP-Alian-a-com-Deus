@@ -19,6 +19,7 @@ import {
   getCoupleFirstNames,
   getCoupleSpouseFirstNames,
 } from './nameFormat';
+import { readCloudValue, subscribeCloudChanges, writeCloudValue } from './cloudStore';
 
 export interface MemberSpeakerOption {
   id: string;
@@ -815,12 +816,27 @@ export function generateMeetingMinutesText(
   return lines.join('\n');
 }
 
+export const MEETING_MINUTES_UPDATED_EVENT = 'gp-meeting-minutes-updated';
+
+function emitMeetingMinutesUpdated(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(MEETING_MINUTES_UPDATED_EVENT));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+subscribeCloudChanges((changedKeys) => {
+  if (changedKeys.includes('meeting_minutes')) {
+    emitMeetingMinutesUpdated();
+  }
+});
+
 export function loadAllMeetingMinutes(): Record<string, MeetingMinutesDraft> {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return {};
-    const raw = window.localStorage.getItem(MINUTES_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, MeetingMinutesDraft>;
+    const parsed = readCloudValue<Record<string, MeetingMinutesDraft>>('meeting_minutes');
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
@@ -836,13 +852,8 @@ export function saveMeetingMinutes(draft: MeetingMinutesDraft): Record<string, M
       updatedAt: new Date().toISOString(),
     },
   };
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(MINUTES_STORAGE_KEY, JSON.stringify(next));
-    }
-  } catch {
-    // ignore quota errors
-  }
+  writeCloudValue('meeting_minutes', next);
+  emitMeetingMinutesUpdated();
   return next;
 }
 
@@ -850,12 +861,7 @@ export function deleteMeetingMinutes(eventId: string): Record<string, MeetingMin
   const current = loadAllMeetingMinutes();
   const next = { ...current };
   delete next[eventId];
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(MINUTES_STORAGE_KEY, JSON.stringify(next));
-    }
-  } catch {
-    // ignore
-  }
+  writeCloudValue('meeting_minutes', next);
+  emitMeetingMinutesUpdated();
   return next;
 }

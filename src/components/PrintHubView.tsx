@@ -24,10 +24,19 @@ import {
   ReadingProgressState,
 } from '../types/calendar';
 import {
+  getActiveLegendCategories,
+  getLegendSampleDay,
+  normalizeCalendarCategories,
+  resolveCategoryConfig,
+} from '../utils/calendarCategories';
+import {
   buildMonthGrid,
+  formatMonthsShortTitle,
   formatShortDate,
   getBirthdayMembersForCelebrationMonth,
   getChurchServicesForMonth,
+  getCycleMonthsForCelebrationMonth,
+  getQuarterForMonth,
   parseIsoDate,
 } from '../utils/calendarMath';
 import {
@@ -45,7 +54,7 @@ import {
   formatFirstNamesDisplay,
 } from '../utils/nameFormat';
 import { applySettingsToMonths, getDateForReadingDay } from '../utils/readingMath';
-import { getStudyLegendLabel } from '../utils/studyScheduleMath';
+import { CategoryIcon, getCategoryDayBadgePresentation } from './CategoryIcon';
 import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface PrintHubViewProps {
@@ -764,45 +773,39 @@ export function PrintHubView({
                             </div>
 
                             <div
-                              className={`mt-3 grid grid-cols-2 gap-2 border-y py-2.5 text-[11.5px] font-medium sm:grid-cols-4 ${
+                              data-testid="print-calendar-legend"
+                              className={`mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 border-y py-2.5 text-[11.5px] font-medium ${
                                 isLight ? 'border-[#dfd0b0] text-[#1e1a14]' : 'border-[#3a2d10] text-[#f5efe0]'
                               }`}
                             >
-                              <span className="inline-flex items-center gap-2">
-                                <span
-                                  aria-hidden="true"
-                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9.5px] font-bold tabular-nums ${
-                                    isLight ? 'bg-[#e07808] text-white' : 'bg-[#ff9a1f] text-black'
-                                  }`}
-                                >
-                                  12
-                                </span>
-                                <span className="leading-tight">
-                                  Reunião de Casais
-                                </span>
-                              </span>
-                              <span className="inline-flex items-center gap-2">
-                                <span
-                                  aria-hidden="true"
-                                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white text-[9.5px] font-bold text-black shadow-[0_0_0_1.5px_#ff9a1f] tabular-nums"
-                                >
-                                  20
-                                </span>
-                                <span className="leading-tight">Aniversariantes</span>
-                              </span>
-                              <span className="inline-flex items-center gap-2">
-                                <span
-                                  aria-hidden="true"
-                                  className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-[#1e7f46] text-[9.5px] font-bold tabular-nums ${
-                                    isLight
-                                      ? 'bg-white text-[#14532d]'
-                                      : 'bg-transparent text-[#f5efe0]'
-                                  }`}
-                                >
-                                  07
-                                </span>
-                                <span className="leading-tight">Culto na Igreja (qua e dom)</span>
-                              </span>
+                              {getActiveLegendCategories(
+                                normalizeCalendarCategories(settings.calendarCategories)
+                              ).map((cat, idx) => {
+                                const badgePres = getCategoryDayBadgePresentation(cat, {
+                                  forceLightSurface: isLight,
+                                });
+                                return (
+                                  <span
+                                    key={cat.id}
+                                    data-testid={`print-legend-${cat.id}`}
+                                    className="inline-flex items-center gap-1.5"
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      style={badgePres.style}
+                                      className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9.5px] font-bold leading-none tabular-nums ${badgePres.className}`}
+                                    >
+                                      {getLegendSampleDay(cat, idx)}
+                                    </span>
+                                    <CategoryIcon
+                                      icon={cat.icon}
+                                      className="h-3 w-3 shrink-0"
+                                      style={{ color: cat.color }}
+                                    />
+                                    <span className="leading-tight">{cat.name}</span>
+                                  </span>
+                                );
+                              })}
                             </div>
                           </header>
                         ) : (
@@ -892,13 +895,35 @@ export function PrintHubView({
                                       >
                                         {monthMeta.name}
                                       </p>
-                                      {monthMeta.isQuarterlyCelebration && (
+                                      {hasBirthdayEvent && (
                                         <span
-                                          className={`text-[9px] font-medium ${
-                                            isLight ? 'text-[#4a4336]' : 'text-[#c8bfa8]'
+                                          className={`text-[9px] font-semibold uppercase tracking-[0.12em] ${
+                                            isLight ? 'text-[#7a560b]' : 'text-[#d9b24c]'
                                           }`}
                                         >
-                                          · {monthMeta.quarter}º tri
+                                          ·{' '}
+                                          {(() => {
+                                            const cycleMonths =
+                                              settings.birthdaySchedule &&
+                                              settings.birthdaySchedule.length > 0
+                                                ? getCycleMonthsForCelebrationMonth(
+                                                    monthMeta.month,
+                                                    settings.birthdayCadence,
+                                                    settings.birthdaySchedule
+                                                  )
+                                                : [];
+                                            if (cycleMonths.length > 1) {
+                                              return formatMonthsShortTitle(cycleMonths);
+                                            }
+                                            if (cycleMonths.length === 1) return 'Aniv.';
+                                            if (settings.birthdayCadence === 3) {
+                                              return `${getQuarterForMonth(monthMeta.month)}º tri`;
+                                            }
+                                            if (settings.birthdayCadence === 2) {
+                                              return `${Math.ceil(monthMeta.month / 2)}º bim`;
+                                            }
+                                            return 'Aniv.';
+                                          })()}
                                         </span>
                                       )}
                                     </div>
@@ -938,26 +963,26 @@ export function PrintHubView({
                                               );
                                             }
                                             const m = cell.primaryMarker;
-                                            const badge =
-                                              m === 'study' || m === 'fellowship'
-                                                ? isLight
-                                                  ? 'bg-[#e07808] text-white font-bold'
-                                                  : 'bg-[#ff9a1f] text-black font-bold'
-                                                : m === 'birthday'
-                                                  ? 'bg-white text-black font-bold shadow-[0_0_0_1.5px_#ff9a1f]'
-                                                  : m === 'church'
-                                                    ? isLight
-                                                      ? 'border-2 border-[#1e7f46] bg-white text-[#14532d] font-bold'
-                                                      : 'border-2 border-[#1e7f46] bg-transparent text-[#f5efe0] font-bold'
-                                                    : m
-                                                      ? 'bg-[#d9b24c] text-black font-bold'
-                                                      : isLight
-                                                        ? 'text-[#3c352a] font-medium'
-                                                        : 'text-[#d4cbb5] font-medium';
+                                            const markerPres = m
+                                              ? getCategoryDayBadgePresentation(
+                                                  resolveCategoryConfig(
+                                                    m,
+                                                    settings.calendarCategories
+                                                  ),
+                                                  { forceLightSurface: isLight }
+                                                )
+                                              : null;
                                             return (
                                               <td key={dIdx} className="py-[1.5px]">
                                                 <span
-                                                  className={`inline-flex h-[22px] w-[22px] items-center justify-center rounded-full leading-none ${badge}`}
+                                                  style={markerPres?.style}
+                                                  className={`inline-flex h-[22px] w-[22px] items-center justify-center rounded-full leading-none ${
+                                                    markerPres
+                                                      ? `font-bold ${markerPres.className}`
+                                                      : isLight
+                                                        ? 'font-medium text-[#3c352a]'
+                                                        : 'font-medium text-[#d4cbb5]'
+                                                  }`}
                                                 >
                                                   {cell.day}
                                                 </span>
@@ -977,6 +1002,10 @@ export function PrintHubView({
                                     } ${isLight ? 'border-[#dfd0b0]' : 'border-[#2f2510]'}`}
                                   >
                                     {monthEvents.map((evt) => {
+                                      const evtCat = resolveCategoryConfig(
+                                        evt.category,
+                                        settings.calendarCategories
+                                      );
                                       const hasCustomLoc =
                                         evt.location &&
                                         evt.location !== 'A definir pelo grupo' &&
@@ -987,42 +1016,49 @@ export function PrintHubView({
                                         evt.host ? `Resp.: ${evt.host}` : null,
                                       ].filter(Boolean);
                                       return (
-                                        <div key={evt.id}>
-                                          <p
-                                            className={`font-semibold leading-tight break-words ${
-                                              isLight ? 'text-[#a85204]' : 'text-[#ffc069]'
-                                            }`}
-                                          >
-                                            {formatShortDate(evt.date)} · {evt.label}
-                                          </p>
-                                          <p
-                                            className={`mt-0.5 break-words ${
-                                              isLight ? 'text-[#14120e]' : 'text-[#f5efe0]'
-                                            }`}
-                                          >
-                                            {evt.title}
-                                          </p>
-                                          {extraInfo.length > 0 && (
+                                        <div key={evt.id} className="flex items-start gap-1.5">
+                                          <CategoryIcon
+                                            icon={evtCat.icon}
+                                            className="mt-0.5 h-2.5 w-2.5 shrink-0"
+                                            style={{ color: evtCat.color }}
+                                          />
+                                          <div className="min-w-0 flex-1">
                                             <p
-                                              className={`mt-0.5 text-[8.5px] break-words ${
-                                                isLight ? 'text-[#4a4336]' : 'text-[#c8bfa8]'
+                                              className={`font-semibold leading-tight break-words ${
+                                                isLight ? 'text-[#a85204]' : 'text-[#ffc069]'
                                               }`}
                                             >
-                                              {extraInfo.join(' · ')}
+                                              {formatShortDate(evt.date)} · {evt.label}
                                             </p>
-                                          )}
-                                          {evt.category === 'birthday' && qMembers.length > 0 && (
                                             <p
-                                              className={`mt-0.5 text-[8.5px] font-medium leading-tight break-words ${
-                                                isLight ? 'text-[#7a560b]' : 'text-[#f5dc8e]'
+                                              className={`mt-0.5 break-words ${
+                                                isLight ? 'text-[#14120e]' : 'text-[#f5efe0]'
                                               }`}
                                             >
-                                              Aniv.:{' '}
-                                              {qMembers
-                                                .map((m) => formatBirthdayMemberShort(m))
-                                                .join(', ')}
+                                              {evt.title}
                                             </p>
-                                          )}
+                                            {extraInfo.length > 0 && (
+                                              <p
+                                                className={`mt-0.5 text-[8.5px] break-words ${
+                                                  isLight ? 'text-[#4a4336]' : 'text-[#c8bfa8]'
+                                                }`}
+                                              >
+                                                {extraInfo.join(' · ')}
+                                              </p>
+                                            )}
+                                            {evt.category === 'birthday' && qMembers.length > 0 && (
+                                              <p
+                                                className={`mt-0.5 text-[8.5px] font-medium leading-tight break-words ${
+                                                  isLight ? 'text-[#7a560b]' : 'text-[#f5dc8e]'
+                                                }`}
+                                              >
+                                                Aniv.:{' '}
+                                                {qMembers
+                                                  .map((m) => formatBirthdayMemberShort(m))
+                                                  .join(', ')}
+                                              </p>
+                                            )}
+                                          </div>
                                         </div>
                                       );
                                     })}

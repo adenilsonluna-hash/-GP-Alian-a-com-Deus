@@ -5,6 +5,7 @@ import {
   DEFAULT_INSTITUTIONAL_DESCRIPTION,
 } from '../data/annualThemeLibrary';
 import {
+  ANNUAL_ACTIVITY_TYPE_OPTIONS,
   addAnnualMonthStudyItem,
   addAnnualTheme,
   addStudyToAnnualTheme,
@@ -12,24 +13,35 @@ import {
   buildCalendarSyncFromAnnualPlan,
   buildDefaultCelebrationTitle,
   calculateMonthlyStudyOccurrences,
+  countSavedAnnualMonths,
   createDefaultAnnualPlanningState,
   deleteAnnualTheme,
   deleteStudyFromAnnualTheme,
   distributeAnnualStudiesToCalendarDraft,
   ensureAnnualYearPlan,
   extractMonthThemesMapForYear,
+  findAllYearPlanningDuplicates,
+  findDuplicateCalendarDevotionalEvents,
+  findDuplicateDevotionalUsage,
+  findDuplicateMonthThemeUsage,
   getAnnualMonthStudies,
   getAvailablePlanningYears,
   getBirthdayCelebrationMonthsForScope,
+  isAnnualMonthSaved,
   normalizeAnnualPlanningState,
+  normalizeDuplicateTextKey,
   removeAnnualMonthStudyItem,
   reorderAnnualMonthStudyItem,
   reorderAnnualThemeStudies,
   resolveAnnualMonthDisplay,
+  restoreAnnualMonthAssignment,
+  saveAllAnnualYearMonths,
+  saveAnnualMonthAssignment,
   selectAnnualMonthStudy,
   selectAnnualMonthTheme,
   setAnnualMonthFrequency,
   setAnnualMonthStudyItemActivityType,
+  unlockAnnualMonthAssignment,
   updateAnnualMonthAssignment,
   updateAnnualMonthStudyItem,
   updateAnnualThemeTitle,
@@ -580,4 +592,173 @@ test('buildCalendarSyncFromAnnualPlan populates only planned items after clearin
   const protectedEvt = syncAfterEdit.nextEvents.find((e) => e.id === completedId);
   assert.equal(protectedEvt?.title, 'Estudo Janeiro 1');
 });
+
+test('per-month save/edit locks persist across normalization, restore cleanly on cancel, and reset on new year planning', () => {
+  let state = createDefaultAnnualPlanningState(2027);
+  assert.equal(countSavedAnnualMonths(state, 2027), 0);
+  assert.equal(resolveAnnualMonthDisplay(state, 2027, 1).isSaved, false);
+
+  // Edit January and save it
+  const janItems = getAnnualMonthStudies(state, 2027, 1);
+  state = updateAnnualMonthStudyItem(state, 2027, 1, janItems[0].id, {
+    title: 'Aliança Firme em Janeiro',
+    bibleRef: 'Josué 24:15',
+  });
+  state = saveAnnualMonthAssignment(state, 2027, 1);
+
+  assert.equal(countSavedAnnualMonths(state, 2027), 1);
+  assert.equal(isAnnualMonthSaved(state.years['2027'].months[1]), true);
+  assert.equal(isAnnualMonthSaved(state.years['2027'].months[2]), false);
+  assert.ok(resolveAnnualMonthDisplay(state, 2027, 1).savedAt);
+
+  // Saved lock & timestamp persist across JSON round-trip normalization
+  const reloaded = normalizeAnnualPlanningState(JSON.parse(JSON.stringify(state)), 2027);
+  assert.equal(countSavedAnnualMonths(reloaded, 2027), 1);
+  assert.equal(resolveAnnualMonthDisplay(reloaded, 2027, 1).isSaved, true);
+  assert.equal(resolveAnnualMonthDisplay(reloaded, 2027, 1).studyTitle, 'Aliança Firme em Janeiro');
+
+  // Snapshot before clicking "Editar mês", unlock, modify, then cancel/restore
+  const savedSnapshot = JSON.parse(JSON.stringify(reloaded.years['2027'].months[1]));
+  let editing = unlockAnnualMonthAssignment(reloaded, 2027, 1);
+  assert.equal(resolveAnnualMonthDisplay(editing, 2027, 1).isSaved, false);
+  editing = updateAnnualMonthStudyItem(editing, 2027, 1, janItems[0].id, {
+    title: 'Rascunho descartado',
+  });
+  assert.equal(resolveAnnualMonthDisplay(editing, 2027, 1).studyTitle, 'Rascunho descartado');
+
+  const restored = restoreAnnualMonthAssignment(editing, 2027, 1, savedSnapshot);
+  assert.equal(resolveAnnualMonthDisplay(restored, 2027, 1).isSaved, true);
+  assert.equal(resolveAnnualMonthDisplay(restored, 2027, 1).studyTitle, 'Aliança Firme em Janeiro');
+
+  // Saving the full year marks all 12 months as saved
+  const allSaved = saveAllAnnualYearMonths(restored, 2027);
+  assert.equal(countSavedAnnualMonths(allSaved, 2027), 12);
+
+  // Cloning to a new year (2028) resets per-month saved locks for the new planning cycle
+  const with2028 = ensureAnnualYearPlan(allSaved, 2028, 2027);
+  assert.equal(countSavedAnnualMonths(with2028, 2027), 12);
+  assert.equal(countSavedAnnualMonths(with2028, 2028), 0);
+  assert.equal(resolveAnnualMonthDisplay(with2028, 2028, 1).studyTitle, 'Aliança Firme em Janeiro');
+});
+
+test('calendar planning uses Encontro prefix and Devocional label for study items', () => {
+  const studyOption = ANNUAL_ACTIVITY_TYPE_OPTIONS.find((opt) => opt.id === 'study');
+  assert.ok(studyOption);
+  assert.equal(studyOption.itemPrefix, 'Encontro');
+  assert.equal(studyOption.label, 'Devocional');
+  assert.equal(studyOption.shortLabel, 'Devocional');
+
+  let state = createDefaultAnnualPlanningState(2027);
+  const janItems = getAnnualMonthStudies(state, 2027, 1);
+  state = updateAnnualMonthStudyItem(state, 2027, 1, janItems[0].id, {
+    title: 'Propósito da Aliança',
+    description: '',
+  });
+  const distributed = distributeAnnualStudiesToCalendarDraft({
+    annualPlanning: state,
+    year: 2027,
+    month: 1,
+    draftEvents: [],
+    studyWeekday: 5,
+  });
+  const evt = distributed.nextDraftEvents[0];
+  assert.equal(evt.label, 'Devocional');
+  assert.ok(evt.description?.startsWith('Encontro 01'));
+});
+
+test('duplicate detection catches repeated month themes, devotionals, and calendar events cleanly', () => {
+  assert.equal(
+    normalizeDuplicateTextKey('  Deus no centro do casamento. '),
+    normalizeDuplicateTextKey('deus no centro do casamento')
+  );
+
+  let state = createDefaultAnnualPlanningState(2027);
+  // By default all 12 months have distinct themes and devotionals
+  const initialReport = findAllYearPlanningDuplicates(state, 2027);
+  assert.equal(initialReport.totalConflicts, 0);
+  assert.equal(initialReport.firstConflictMonth, null);
+
+  // Check theme duplicate when candidate matches January's theme for February
+  const janResolved = resolveAnnualMonthDisplay(state, 2027, 1);
+  const themeMatches = findDuplicateMonthThemeUsage(state, 2027, 2, {
+    themeId: janResolved.themeId,
+    themeTitle: janResolved.themeTitle,
+  });
+  assert.equal(themeMatches.length, 1);
+  assert.equal(themeMatches[0].month, 1);
+  assert.equal(themeMatches[0].monthName, 'Janeiro');
+
+  // Assigning same theme to February is caught by full-year audit
+  state = selectAnnualMonthTheme(state, 2027, 2, janResolved.themeId);
+  // Also add a second Encontro in January and duplicate Encontro 01's devotional title (different case/accents)
+  const added = addAnnualMonthStudyItem(state, 2027, 1, 5);
+  state = added.state;
+  const janItems = getAnnualMonthStudies(state, 2027, 1);
+  const firstDevTitle = janItems[0].title;
+  const secondItem = janItems[1];
+  const devDupes = findDuplicateDevotionalUsage(state, 2027, 1, secondItem.id, {
+    title: firstDevTitle.toUpperCase().replace('.', ''),
+  });
+  assert.equal(devDupes.length, 2);
+  assert.equal(devDupes[0].month, 1);
+  assert.equal(devDupes[0].order, 1);
+  assert.equal(devDupes[1].month, 2);
+
+  state = updateAnnualMonthStudyItem(state, 2027, 1, secondItem.id, {
+    title: firstDevTitle,
+  });
+
+  const fullReport = findAllYearPlanningDuplicates(state, 2027);
+  assert.equal(fullReport.duplicateThemes.length, 1);
+  assert.deepEqual(
+    fullReport.duplicateThemes[0].months.map((m) => m.month),
+    [1, 2]
+  );
+  assert.ok(fullReport.duplicateDevotionals.length >= 1);
+  assert.equal(fullReport.firstConflictMonth, 1);
+
+  // Calendar event duplicate check ignores cancelled events and catches active study duplicates
+  const calEvents: CalendarEvent[] = [
+    {
+      id: 'e1',
+      date: '2027-01-08',
+      category: 'study',
+      label: 'Devocional',
+      title: 'O casamento como projeto de Deus.',
+      time: '19:30',
+      location: 'Casa do Guia',
+      host: '',
+      notes: '',
+      checklist: [],
+    },
+    {
+      id: 'e2',
+      date: '2027-02-12',
+      category: 'study',
+      label: 'Devocional',
+      title: 'O casamento como projeto de Deus',
+      time: '19:30',
+      location: 'Casa do Guia',
+      host: '',
+      notes: '',
+      status: 'cancelada',
+      checklist: [],
+    },
+  ];
+  const calDupes = findDuplicateCalendarDevotionalEvents(
+    calEvents,
+    2027,
+    'o casamento como projeto de deus'
+  );
+  assert.equal(calDupes.length, 1);
+  assert.equal(calDupes[0].id, 'e1');
+  assert.equal(
+    findDuplicateCalendarDevotionalEvents(calEvents, 2027, 'o casamento como projeto de deus', 'e1')
+      .length,
+    0
+  );
+});
+
+
+
 

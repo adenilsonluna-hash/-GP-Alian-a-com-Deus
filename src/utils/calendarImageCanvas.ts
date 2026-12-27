@@ -1,5 +1,13 @@
 import { WEEKDAY_INITIALS } from '../data/calendar2027';
-import { CalendarEvent } from '../types/calendar';
+import { CalendarCategoryConfig, CalendarEvent } from '../types/calendar';
+import {
+  getActiveLegendCategories,
+  getLegendSampleDay,
+  getReadableTextColor,
+  hexToRgba,
+  normalizeCalendarCategories,
+  resolveCategoryConfig,
+} from './calendarCategories';
 import {
   CalendarImageLayoutMode,
   CalendarImageTheme,
@@ -18,6 +26,7 @@ export interface CalendarBlocksCanvasInput {
   churchNotice: string;
   footerNotice: string;
   entries: MonthShareEntry[];
+  categories?: CalendarCategoryConfig[];
   theme: CalendarImageTheme;
   layoutMode: CalendarImageLayoutMode;
   includeChurchServices: boolean;
@@ -399,34 +408,57 @@ function measureMonthCard(
   };
 }
 
+function getCanvasMarkerTextColor(
+  cat: CalendarCategoryConfig,
+  palette: ImagePalette
+): string {
+  if (cat.indicatorStyle === 'ring') {
+    return '#14120e';
+  }
+  if (cat.indicatorStyle === 'outline') {
+    return palette.eventTitle;
+  }
+  return getReadableTextColor(cat.color);
+}
+
 function drawLegendDot(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   radius: number,
   kind: string,
-  palette: ImagePalette
+  palette: ImagePalette,
+  categories?: CalendarCategoryConfig[]
 ) {
+  const cat = resolveCategoryConfig(kind, categories);
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  if (kind === 'study' || kind === 'fellowship') {
-    ctx.fillStyle = palette.studyBg;
+
+  if (cat.indicatorStyle === 'ring') {
+    // Subtle outer halo matching web/print ring presentation
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(cat.color, 0.22);
     ctx.fill();
-  } else if (kind === 'birthday') {
-    ctx.fillStyle = palette.birthdayBg;
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
-    ctx.strokeStyle = palette.birthdayStroke;
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = cat.color;
+    ctx.lineWidth = Math.max(2.2, radius * 0.16);
     ctx.stroke();
-  } else if (kind === 'church') {
+  } else if (cat.indicatorStyle === 'outline') {
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(2, radius - 0.8), 0, Math.PI * 2);
     ctx.fillStyle = palette.cardBg;
     ctx.fill();
-    ctx.strokeStyle = palette.churchBg;
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = cat.color;
+    ctx.lineWidth = Math.max(2.2, radius * 0.16);
     ctx.stroke();
   } else {
-    ctx.fillStyle = palette.monthTitle;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fillStyle = cat.color;
     ctx.fill();
   }
   ctx.restore();
@@ -442,7 +474,8 @@ function drawMonthCard(
   typo: CardTypography,
   palette: ImagePalette,
   includeChurchServices: boolean,
-  year: number
+  year: number,
+  categories?: CalendarCategoryConfig[]
 ) {
   const { entry } = measured;
 
@@ -511,39 +544,10 @@ function drawMonthCard(
       const cx = innerX + colWidth * dIdx + colWidth / 2;
       const marker = cell.primaryMarker;
 
-      if (marker === 'study' || marker === 'fellowship') {
-        ctx.beginPath();
-        ctx.arc(cx, rowCenterY, typo.dayRadius, 0, Math.PI * 2);
-        ctx.fillStyle = palette.studyBg;
-        ctx.fill();
-        ctx.fillStyle = palette.studyText;
-        ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
-      } else if (marker === 'birthday') {
-        ctx.beginPath();
-        ctx.arc(cx, rowCenterY, typo.dayRadius - 1, 0, Math.PI * 2);
-        ctx.fillStyle = palette.birthdayBg;
-        ctx.fill();
-        ctx.strokeStyle = palette.birthdayStroke;
-        ctx.lineWidth = 2.8;
-        ctx.stroke();
-        ctx.fillStyle = palette.birthdayDayText;
-        ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
-      } else if (marker === 'church') {
-        ctx.beginPath();
-        ctx.arc(cx, rowCenterY, typo.dayRadius - 1, 0, Math.PI * 2);
-        ctx.fillStyle = palette.cardBg;
-        ctx.fill();
-        ctx.strokeStyle = palette.churchBg;
-        ctx.lineWidth = 2.6;
-        ctx.stroke();
-        ctx.fillStyle = palette.churchHeading;
-        ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
-      } else if (marker) {
-        ctx.beginPath();
-        ctx.arc(cx, rowCenterY, typo.dayRadius, 0, Math.PI * 2);
-        ctx.fillStyle = palette.monthTitle;
-        ctx.fill();
-        ctx.fillStyle = '#000000';
+      if (marker) {
+        const cat = resolveCategoryConfig(marker, categories);
+        drawLegendDot(ctx, cx, rowCenterY, typo.dayRadius - 0.5, marker, palette, categories);
+        ctx.fillStyle = getCanvasMarkerTextColor(cat, palette);
         ctx.font = `700 ${typo.dayFontSize}px "Jost", system-ui, sans-serif`;
       } else {
         ctx.fillStyle = palette.defaultDayText;
@@ -587,7 +591,8 @@ function drawMonthCard(
         dotCenterY,
         typo.dotRadius,
         block.event.category,
-        palette
+        palette,
+        categories
       );
 
       // Date + Label (full wrapped lines — never clipped)
@@ -635,7 +640,15 @@ function drawMonthCard(
   // Optional Church Services footer block
   if (includeChurchServices) {
     const dotCenterY = cursorY + typo.eventHeaderSize * 0.45;
-    drawLegendDot(ctx, innerX + typo.dotRadius, dotCenterY, typo.dotRadius, 'church', palette);
+    drawLegendDot(
+      ctx,
+      innerX + typo.dotRadius,
+      dotCenterY,
+      typo.dotRadius,
+      'church',
+      palette,
+      categories
+    );
 
     ctx.fillStyle = palette.churchHeading;
     ctx.font = `600 ${typo.eventHeaderSize - 1}px "Jost", system-ui, sans-serif`;
@@ -799,19 +812,17 @@ export async function renderCalendarBlocksToCanvas(
   ctx.lineTo(canvasWidth - layout.outerPadding, headerBottomY);
   ctx.stroke();
 
-  // 3. Legend Bar (numbered day badges for instant recognition)
+  // 3. Legend Bar (synchronized with settings.calendarCategories)
+  const normalizedCategories = normalizeCalendarCategories(input.categories);
+  const activeLegendCategories = getActiveLegendCategories(normalizedCategories).filter(
+    (cat) => input.includeChurchServices || cat.id !== 'church'
+  );
   const legendY = headerBottomY + 34;
-  const legendItems: {
-    kind: 'study' | 'birthday' | 'church';
-    sampleDay: string;
-    label: string;
-  }[] = [
-    { kind: 'study', sampleDay: '15', label: 'Reunião de Casais' },
-    { kind: 'birthday', sampleDay: '20', label: 'Aniversariantes' },
-  ];
-  if (input.includeChurchServices) {
-    legendItems.push({ kind: 'church', sampleDay: '07', label: 'Culto na Igreja' });
-  }
+  const legendItems = activeLegendCategories.map((cat, idx) => ({
+    cat,
+    sampleDay: getLegendSampleDay(cat, idx),
+    label: cat.name,
+  }));
 
   const legendFontSize = layout.columns === 1 ? 23 : 24;
   ctx.font = `600 ${legendFontSize}px "Jost", system-ui, sans-serif`;
@@ -819,24 +830,16 @@ export async function renderCalendarBlocksToCanvas(
   const dotR = 14;
 
   const itemWidths = legendItems.map(
-    (item) => dotR * 2 + 12 + ctx.measureText(item.label).width
+    (item) => dotR * 2 + 14 + ctx.measureText(item.label).width
   );
   const totalLegendWidth =
     itemWidths.reduce((s, w) => s + w, 0) + Math.max(0, legendItems.length - 1) * legendGap;
-  let lx =
-    layout.columns === 1
-      ? Math.max(layout.outerPadding, (canvasWidth - totalLegendWidth) / 2)
-      : layout.outerPadding;
+  let lx = Math.max(layout.outerPadding, (canvasWidth - totalLegendWidth) / 2);
 
   legendItems.forEach((item, idx) => {
     const cx = lx + dotR;
-    drawLegendDot(ctx, cx, legendY, dotR, item.kind, palette);
-    ctx.fillStyle =
-      item.kind === 'study'
-        ? palette.studyText
-        : item.kind === 'birthday'
-          ? palette.birthdayDayText
-          : palette.churchHeading;
+    drawLegendDot(ctx, cx, legendY, dotR, item.cat.id, palette, normalizedCategories);
+    ctx.fillStyle = getCanvasMarkerTextColor(item.cat, palette);
     ctx.font = `700 14px "Jost", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -846,7 +849,7 @@ export async function renderCalendarBlocksToCanvas(
     ctx.font = `600 ${legendFontSize}px "Jost", system-ui, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(item.label, lx + dotR * 2 + 12, legendY + 1);
+    ctx.fillText(item.label, lx + dotR * 2 + 14, legendY + 1);
     lx += itemWidths[idx] + legendGap;
   });
 
@@ -875,7 +878,8 @@ export async function renderCalendarBlocksToCanvas(
         typo,
         palette,
         input.includeChurchServices,
-        year
+        year,
+        normalizedCategories
       );
     });
 

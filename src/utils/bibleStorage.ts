@@ -1,7 +1,7 @@
 import { BibleCorpusMap, BibleUserData, BibleVerse } from '../types/bible';
 import { BIBLE_FONT_DEFAULT, clampBibleFontSize } from './bibleMath';
+import { readCloudValue, writeCloudValue } from './cloudStore';
 
-const LOCAL_USER_DATA_KEY = 'gp_alianca_bible_ara_user_data_v1';
 const IDB_NAME = 'gp_alianca_bible_ara_db';
 const IDB_VERSION = 2;
 const IDB_STORE = 'licensed_corpus';
@@ -21,9 +21,8 @@ export const DEFAULT_BIBLE_USER_DATA: BibleUserData = {
 
 export function loadLocalBibleUserData(): BibleUserData {
   try {
-    const raw = localStorage.getItem(LOCAL_USER_DATA_KEY);
-    if (!raw) return DEFAULT_BIBLE_USER_DATA;
-    const parsed = JSON.parse(raw) as Partial<BibleUserData>;
+    const parsed = readCloudValue<Partial<BibleUserData>>('bible_user_data');
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_BIBLE_USER_DATA;
     return {
       preferences: {
         fontSize: clampBibleFontSize(parsed.preferences?.fontSize ?? BIBLE_FONT_DEFAULT),
@@ -47,11 +46,7 @@ export function loadLocalBibleUserData(): BibleUserData {
 }
 
 export function saveLocalBibleUserData(data: BibleUserData): void {
-  try {
-    localStorage.setItem(LOCAL_USER_DATA_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota issues on private browsing
-  }
+  writeCloudValue('bible_user_data', data);
 }
 
 function openCorpusDb(): Promise<IDBDatabase> {

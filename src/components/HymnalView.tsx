@@ -1,17 +1,13 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
-  Cloud,
   Copy,
   Hash,
   Heart,
   ListMusic,
-  LogIn,
-  LogOut,
   Maximize2,
   MessageCircle,
   Minimize2,
@@ -25,16 +21,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
 import { HymnalUserData } from '../types/hymnal';
-import { ensureUserProfileDoc } from '../utils/bibleCloudSync';
-import {
-  deleteCloudHymnalFavorite,
-  deleteCloudHymnalNote,
-  saveCloudHymnalFavorite,
-  saveCloudHymnalNote,
-  subscribeToCloudHymnalData,
-} from '../utils/hymnalCloudSync';
+import { subscribeCloudChanges } from '../utils/cloudStore';
 import {
   buildHymnWhatsAppUrl,
   CANTOR_CRISTAO_BY_ID,
@@ -99,68 +87,31 @@ export function HymnalView({
   const [orgSection, setOrgSection] = useState<OrgSection>('favorites');
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [setlistCopied, setSetlistCopied] = useState(false);
-
-  // Firebase Auth sync state
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const skipNextCloudWriteRef = useRef(false);
 
   const currentHymn = CANTOR_CRISTAO_BY_ID[currentHymnId] ?? CANTOR_CRISTAO_BY_ID[1];
   const currentKey = makeHymnKey(currentHymn.id);
   const isCurrentFavorite = Boolean(userData.favorites[currentKey]);
   const currentNote = userData.notes[currentKey];
 
-  // Auto-save localStorage whenever userData changes
+  // Auto-save to Supabase cloudStore whenever userData changes
   useEffect(() => {
+    if (skipNextCloudWriteRef.current) {
+      skipNextCloudWriteRef.current = false;
+      return;
+    }
     saveLocalHymnalUserData(userData);
   }, [userData]);
 
-  // Listen to Firebase Auth state
+  // Receive real-time updates from Supabase cloudStore
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-    });
-    return () => unsub();
-  }, []);
-
-  // Subscribe to cloud Firestore hymnal data when signed in
-  useEffect(() => {
-    if (!firebaseUser?.uid) return;
-    let unsubCloud: (() => void) | null = null;
-    let cancelled = false;
-
-    const initCloud = async () => {
-      try {
-        await ensureUserProfileDoc(firebaseUser);
-        if (cancelled) return;
-        unsubCloud = subscribeToCloudHymnalData(firebaseUser.uid, {
-          onFavorites: (cloudFavs) => {
-            setUserData((prev) => ({
-              ...prev,
-              favorites: { ...prev.favorites, ...cloudFavs },
-            }));
-          },
-          onNotes: (cloudNotes) => {
-            setUserData((prev) => ({
-              ...prev,
-              notes: { ...prev.notes, ...cloudNotes },
-            }));
-          },
-          onError: () => {
-            setSyncError('Não foi possível sincronizar os hinos na nuvem agora.');
-          },
-        });
-      } catch {
-        setSyncError('Sincronização com a nuvem temporariamente indisponível.');
+    return subscribeCloudChanges((changedKeys) => {
+      if (changedKeys.includes('hymnal_user_data')) {
+        skipNextCloudWriteRef.current = true;
+        setUserData(loadLocalHymnalUserData());
       }
-    };
-
-    initCloud();
-    return () => {
-      cancelled = true;
-      if (unsubCloud) unsubCloud();
-    };
-  }, [firebaseUser]);
+    });
+  }, []);
 
   // Close projection mode on Escape
   useEffect(() => {
@@ -237,23 +188,6 @@ export function HymnalView({
       return { ...prev, favorites: nextFavs };
     });
 
-    if (firebaseUser?.uid) {
-      try {
-        if (exists) {
-          await deleteCloudHymnalFavorite(firebaseUser.uid, key);
-        } else {
-          await saveCloudHymnalFavorite(firebaseUser.uid, {
-            hymnKey: key,
-            hymnNumber: target.id,
-            title: target.title,
-            firstLine: target.firstLine,
-          });
-        }
-      } catch {
-        setSyncError('Erro ao sincronizar favorito do hinário na nuvem.');
-      }
-    }
-
     flashSaved(exists ? 'Removido dos favoritos' : `Hino ${target.id} favoritado`);
   };
 
@@ -288,20 +222,6 @@ export function HymnalView({
       },
     }));
     setNoteModalOpen(false);
-
-    if (firebaseUser?.uid) {
-      try {
-        await saveCloudHymnalNote(firebaseUser.uid, {
-          hymnKey: key,
-          hymnNumber: currentHymn.id,
-          title: currentHymn.title,
-          content: cleaned,
-        });
-      } catch {
-        setSyncError('Erro ao sincronizar anotação do hinário na nuvem.');
-      }
-    }
-
     flashSaved('Anotação salva');
   };
 
@@ -311,13 +231,6 @@ export function HymnalView({
       delete next[hymnKey];
       return { ...prev, notes: next };
     });
-    if (firebaseUser?.uid) {
-      try {
-        await deleteCloudHymnalNote(firebaseUser.uid, hymnKey);
-      } catch {
-        setSyncError('Erro ao remover anotação do hinário na nuvem.');
-      }
-    }
     flashSaved('Anotação removida');
   };
 
@@ -327,29 +240,6 @@ export function HymnalView({
     if (parsed !== null) {
       setReaderJumpValue('');
       openHymn(parsed, false);
-    }
-  };
-
-  const handleSignInGoogle = async () => {
-    setAuthBusy(true);
-    setSyncError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      flashSaved('Conta Google conectada');
-    } catch {
-      setSyncError('Não foi possível conectar com o Google agora.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleSignOutGoogle = async () => {
-    setAuthBusy(true);
-    try {
-      await signOut(auth);
-      flashSaved('Desconectado da nuvem');
-    } finally {
-      setAuthBusy(false);
     }
   };
 
@@ -438,7 +328,7 @@ export function HymnalView({
             id: 'notes-count',
             label: 'Anotações e tons',
             value: noteList.length,
-            subtext: firebaseUser ? 'Sincronizado na nuvem' : 'Salvo no dispositivo',
+            subtext: 'Sincronizado na nuvem',
             tone: 'neutral',
           },
         ]}
@@ -512,54 +402,8 @@ export function HymnalView({
               </>
             )}
           </button>
-
-          {firebaseUser ? (
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs text-[#166534] dark:text-[#72e0a1]">
-                <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="max-w-[130px] truncate">
-                  {firebaseUser.displayName || firebaseUser.email}
-                </span>
-              </span>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={handleSignOutGoogle}
-                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 py-1.5 text-xs font-medium text-[#5a5143] hover:border-[#b45309] hover:text-[#b45309] dark:border-[#3a2d10] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sair</span>
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleSignInGoogle}
-              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cbb78c] bg-white px-3 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
-            >
-              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sincronizar com Google</span>
-            </button>
-          )}
         </div>
       </div>
-
-      {syncError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-[#5e4716] dark:bg-[#1a1306] dark:text-[#f5dc8e]"
-        >
-          <span>{syncError}</span>
-          <button
-            type="button"
-            onClick={() => setSyncError(null)}
-            className="underline hover:no-underline"
-          >
-            Fechar
-          </button>
-        </div>
-      )}
 
       {/* ==================== TAB 1: COVER ==================== */}
       {activeTab === 'cover' && (

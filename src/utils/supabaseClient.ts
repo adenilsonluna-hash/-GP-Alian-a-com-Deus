@@ -71,14 +71,26 @@ export function validateSupabaseConfig(
     };
   }
 
-  // Supabase public keys are either JWTs (eyJ...) or publishable keys (sb_publishable_...)
-  // Reject obviously wrong non-Supabase keys like Google/AI Studio tokens (AQ....) or short placeholders.
-  const looksLikeSupabaseKey =
-    anonKey.startsWith('eyJ') ||
-    anonKey.startsWith('sb_publishable_') ||
-    anonKey.startsWith('sb_secret_') === false && anonKey.length >= 40 && !anonKey.startsWith('AQ.');
+  // Reject Supabase Personal Access Tokens (sbp_...), secret keys, and service_role keys immediately
+  if (
+    anonKey.startsWith('sbp_') ||
+    anonKey.startsWith('sb_secret_') ||
+    anonKey.startsWith('service_role')
+  ) {
+    return {
+      valid: false,
+      url,
+      anonKey,
+      workspaceId,
+      reason: anonKey.startsWith('sbp_') ? 'personal_access_token' : 'invalid_key_format',
+    };
+  }
 
-  if (!looksLikeSupabaseKey || anonKey.startsWith('sb_secret_') || anonKey.startsWith('service_role')) {
+  // Supabase public client keys are either JWTs (eyJ... with 3 dot-separated parts) or publishable keys (sb_publishable_...)
+  const looksLikeJwt = anonKey.startsWith('eyJ') && anonKey.split('.').length === 3 && anonKey.length >= 60;
+  const looksLikePublishable = anonKey.startsWith('sb_publishable_') && anonKey.length >= 25;
+
+  if (!looksLikeJwt && !looksLikePublishable) {
     return {
       valid: false,
       url,

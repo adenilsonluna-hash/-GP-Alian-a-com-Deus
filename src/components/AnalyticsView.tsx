@@ -12,7 +12,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { BarChart3, ClipboardCheck, FileText, Lock, Trophy, Users } from 'lucide-react';
+import { BarChart3, Camera, ClipboardCheck, FileText, Lock, Trophy, Users } from 'lucide-react';
 import {
   AnalyticsQuarterFilter,
   AnnualPlanningState,
@@ -46,8 +46,9 @@ import { getWeekdayShortLower } from '../utils/studyScheduleMath';
 import { AttendanceQuickView } from './AttendanceQuickView';
 import { FrequencyHistoryFilter } from './FrequencyHistoryPanel';
 import { MeetingMinutesView } from './MeetingMinutesView';
+import { GroupAlbumView } from './album/GroupAlbumView';
 
-export type PresenceWorkspaceMode = 'chamada' | 'ata';
+export type PresenceWorkspaceMode = 'chamada' | 'ata' | 'album';
 
 export interface RankingDashboardPanelProps {
   calendarYear: number;
@@ -1016,7 +1017,8 @@ export function AnalyticsView({
     }
   }, [initialEventId, onClearInitialEventId]);
 
-  const effectiveMode: PresenceWorkspaceMode = mode === 'ata' ? 'ata' : 'chamada';
+  const effectiveMode: PresenceWorkspaceMode =
+    mode === 'ata' ? 'ata' : mode === 'album' ? 'album' : 'chamada';
 
   const workspaceTabs: {
     id: PresenceWorkspaceMode;
@@ -1033,6 +1035,11 @@ export function AnalyticsView({
       label: 'Ata da Reunião',
       icon: FileText,
     },
+    {
+      id: 'album',
+      label: 'Álbum do Grupo',
+      icon: Camera,
+    },
   ];
 
   return (
@@ -1044,7 +1051,7 @@ export function AnalyticsView({
       }
       data-testid="frequency-hub-view"
     >
-      {/* Clean 2-Tab Frequency Workspace Bar */}
+      {/* Clean 3-Tab Frequency Workspace Bar */}
       <nav
         aria-label="Áreas da aba Frequência"
         className="flex flex-col gap-3 rounded-[14px] border border-[#e3d7be] bg-white p-3 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:px-4 dark:border-[#3e3115] dark:bg-[#0b0a07] dark:shadow-none"
@@ -1077,7 +1084,9 @@ export function AnalyticsView({
         <p className="text-xs text-[#6f6452] dark:text-[#a69d88]">
           {effectiveMode === 'chamada'
             ? 'Marque presenças, convidados e feche o encontro para alimentar a Ata automaticamente.'
-            : 'Ata sincronizada com a lista de presença, planejamento e cadastro oficial de membros.'}
+            : effectiveMode === 'ata'
+              ? 'Ata sincronizada com a lista de presença, planejamento e cadastro oficial de membros.'
+              : 'Memória fotográfica dos encontros, backup no Google Drive e retrospectiva em tela cheia.'}
         </p>
       </nav>
 
@@ -1121,6 +1130,21 @@ export function AnalyticsView({
           controlledEventId={focusedEventId}
           onControlledEventIdChange={setFocusedEventId}
           onOpenAttendanceCall={() => onSwitchMode('chamada')}
+          onNotify={onNotify}
+        />
+      )}
+
+      {effectiveMode === 'album' && (
+        <GroupAlbumView
+          calendarYear={calendarYear}
+          groupName={groupName}
+          events={events}
+          monthlyThemes={monthlyThemes}
+          studies={studies}
+          annualPlanning={annualPlanning}
+          isAdmin={isAdmin}
+          initialEventId={focusedEventId}
+          onRequestAdminLogin={onRequestAdminLogin}
           onNotify={onNotify}
         />
       )}

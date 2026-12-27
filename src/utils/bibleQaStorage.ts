@@ -1,7 +1,6 @@
 import { BibleQaUserData } from '../types/bibleQa';
 import { BIBLE_QA_DEFAULT_FONT, clampBibleQaFontSize } from './bibleQaMath';
-
-const BIBLE_QA_STORAGE_KEY = 'gp_alianca_bible_qa_1001_user_data_v1';
+import { readCloudValue, writeCloudValue } from './cloudStore';
 
 export function createDefaultBibleQaUserData(): BibleQaUserData {
   return {
@@ -19,11 +18,9 @@ export function createDefaultBibleQaUserData(): BibleQaUserData {
 
 export function loadBibleQaUserData(): BibleQaUserData {
   const fallback = createDefaultBibleQaUserData();
-  if (typeof window === 'undefined') return fallback;
   try {
-    const raw = window.localStorage.getItem(BIBLE_QA_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<BibleQaUserData>;
+    const parsed = readCloudValue<Partial<BibleQaUserData>>('bible_qa_data');
+    if (!parsed || typeof parsed !== 'object') return fallback;
     const prefs = parsed.preferences;
     const readNumbers = Array.isArray(prefs?.readQuestionNumbers)
       ? Array.from(
@@ -59,12 +56,7 @@ export function loadBibleQaUserData(): BibleQaUserData {
 }
 
 export function saveBibleQaUserData(data: BibleQaUserData): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(BIBLE_QA_STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota / private-mode restrictions
-  }
+  writeCloudValue('bible_qa_data', data);
 }
 
 export function markBibleQaQuestionRead(

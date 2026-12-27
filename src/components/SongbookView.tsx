@@ -1,5 +1,4 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   ArrowDown,
   ArrowUp,
@@ -7,14 +6,11 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Cloud,
   ExternalLink,
   FileEdit,
   Heart,
   ListChecks,
   ListMusic,
-  LogIn,
-  LogOut,
   Maximize2,
   Minimize2,
   Minus,
@@ -31,23 +27,13 @@ import {
   X,
 } from 'lucide-react';
 import { BUILTIN_SONGBOOK_ENTRIES } from '../data/songbookCatalog';
-import { auth, googleProvider } from '../firebase';
 import {
   SongbookCategory,
   SongbookEntry,
   SongbookMoment,
   SongbookUserData,
 } from '../types/songbook';
-import { ensureUserProfileDoc } from '../utils/bibleCloudSync';
-import {
-  deleteCloudCustomSong,
-  deleteCloudSongbookFavorite,
-  deleteCloudSongbookNote,
-  saveCloudCustomSong,
-  saveCloudSongbookFavorite,
-  saveCloudSongbookNote,
-  subscribeToCloudSongbookData,
-} from '../utils/songbookCloudSync';
+import { subscribeCloudChanges } from '../utils/cloudStore';
 import {
   buildBananaCifrasUrl,
   buildCifraClubSearchUrl,
@@ -198,73 +184,28 @@ export function SongbookView({
   const [newBibleRef, setNewBibleRef] = useState('');
   const [newLyrics, setNewLyrics] = useState('');
 
-  // Status feedback & Firebase Auth
+  // Status feedback
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const skipNextCloudWriteRef = useRef(false);
 
-  // Persist localStorage on changes
+  // Persist to Supabase cloudStore on changes
   useEffect(() => {
+    if (skipNextCloudWriteRef.current) {
+      skipNextCloudWriteRef.current = false;
+      return;
+    }
     saveLocalSongbookUserData(userData);
   }, [userData]);
 
-  // Listen to Firebase Auth state
+  // Receive real-time updates from Supabase cloudStore
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-    });
-    return () => unsub();
-  }, []);
-
-  // Subscribe to cloud Firestore songbook data when signed in
-  useEffect(() => {
-    if (!firebaseUser?.uid) return;
-    let unsubCloud: (() => void) | null = null;
-    let cancelled = false;
-
-    const initCloud = async () => {
-      try {
-        await ensureUserProfileDoc(firebaseUser);
-        if (cancelled) return;
-        unsubCloud = subscribeToCloudSongbookData(firebaseUser.uid, {
-          onFavorites: (cloudFavs) => {
-            setUserData((prev) => ({
-              ...prev,
-              favorites: { ...prev.favorites, ...cloudFavs },
-            }));
-          },
-          onNotesAndLyrics: (cloudNotes, cloudLyrics) => {
-            setUserData((prev) => ({
-              ...prev,
-              notes: { ...prev.notes, ...cloudNotes },
-              customLyrics: { ...prev.customLyrics, ...cloudLyrics },
-            }));
-          },
-          onCustomSongs: (cloudSongs) => {
-            if (cloudSongs.length === 0) return;
-            setUserData((prev) => {
-              const byId = new Map<string, SongbookEntry>();
-              for (const s of prev.customSongs) byId.set(s.id, s);
-              for (const s of cloudSongs) byId.set(s.id, s);
-              return { ...prev, customSongs: Array.from(byId.values()) };
-            });
-          },
-          onError: () => {
-            setSyncError('Não foi possível sincronizar o caderno de corinhos na nuvem agora.');
-          },
-        });
-      } catch {
-        setSyncError('Sincronização com a nuvem temporariamente indisponível.');
+    return subscribeCloudChanges((changedKeys) => {
+      if (changedKeys.includes('songbook_user_data')) {
+        skipNextCloudWriteRef.current = true;
+        setUserData(loadLocalSongbookUserData());
       }
-    };
-
-    initCloud();
-    return () => {
-      cancelled = true;
-      if (unsubCloud) unsubCloud();
-    };
-  }, [firebaseUser]);
+    });
+  }, []);
 
   const allSongs = useMemo(
     () => getAllSongbookEntries(userData.customSongs),
@@ -464,23 +405,6 @@ export function SongbookView({
       return { ...prev, favorites: nextFavs };
     });
 
-    if (firebaseUser?.uid) {
-      try {
-        if (exists) {
-          await deleteCloudSongbookFavorite(firebaseUser.uid, song.id);
-        } else {
-          await saveCloudSongbookFavorite(firebaseUser.uid, {
-            songId: song.id,
-            title: song.title,
-            artist: song.artist,
-            category: song.category,
-          });
-        }
-      } catch {
-        setSyncError('Erro ao sincronizar favorito na nuvem.');
-      }
-    }
-
     flashSaved(exists ? 'Removido dos favoritos' : `"${song.title}" favoritado`);
   };
 
@@ -520,7 +444,6 @@ export function SongbookView({
     event.preventDefault();
     const cleanedContent = sanitizeSongText(noteDraft, SONGBOOK_NOTE_MAX_LENGTH);
     const cleanedKey = sanitizeSongText(customKeyDraft, 12);
-    const existingLyrics = userData.customLyrics[currentSong.id]?.lyrics ?? '';
 
     const keyChanged = cleanedKey && cleanedKey !== currentSong.keySignature;
 
@@ -530,13 +453,6 @@ export function SongbookView({
         delete nextNotes[currentSong.id];
         return { ...prev, notes: nextNotes };
       });
-      if (firebaseUser?.uid && !existingLyrics) {
-        try {
-          await deleteCloudSongbookNote(firebaseUser.uid, currentSong.id);
-        } catch {
-          setSyncError('Erro ao atualizar nota na nuvem.');
-        }
-      }
       setNoteModalOpen(false);
       flashSaved('Nota removida');
       return;
@@ -557,20 +473,6 @@ export function SongbookView({
       },
     }));
     setNoteModalOpen(false);
-
-    if (firebaseUser?.uid) {
-      try {
-        await saveCloudSongbookNote(firebaseUser.uid, {
-          songId: currentSong.id,
-          title: currentSong.title,
-          customKey: cleanedKey,
-          content: cleanedContent,
-          customLyrics: existingLyrics,
-        });
-      } catch {
-        setSyncError('Erro ao sincronizar anotação e tom na nuvem.');
-      }
-    }
 
     flashSaved('Tom e anotação salvos');
   };
@@ -600,25 +502,6 @@ export function SongbookView({
     });
 
     setLyricsModalOpen(false);
-
-    if (firebaseUser?.uid) {
-      try {
-        const note = userData.notes[currentSong.id];
-        if (!cleanedLyrics && !note?.content && !note?.customKey) {
-          await deleteCloudSongbookNote(firebaseUser.uid, currentSong.id);
-        } else {
-          await saveCloudSongbookNote(firebaseUser.uid, {
-            songId: currentSong.id,
-            title: currentSong.title,
-            customKey: note?.customKey ?? '',
-            content: note?.content ?? '',
-            customLyrics: cleanedLyrics,
-          });
-        }
-      } catch {
-        setSyncError('Erro ao sincronizar letra personalizada na nuvem.');
-      }
-    }
 
     flashSaved(
       cleanedLyrics ? 'Letra do GP salva para leitura e projeção' : 'Letra personalizada removida'
@@ -668,14 +551,6 @@ export function SongbookView({
     setNewSongModalOpen(false);
     setActiveTab('reader');
 
-    if (firebaseUser?.uid) {
-      try {
-        await saveCloudCustomSong(firebaseUser.uid, created);
-      } catch {
-        setSyncError('Erro ao sincronizar novo corinho na nuvem.');
-      }
-    }
-
     flashSaved(`Corinho "${created.title}" adicionado ao caderno`);
   };
 
@@ -688,37 +563,7 @@ export function SongbookView({
     if (currentSongId === songId) {
       setCurrentSongId(BUILTIN_SONGBOOK_ENTRIES[0].id);
     }
-    if (firebaseUser?.uid) {
-      try {
-        await deleteCloudCustomSong(firebaseUser.uid, songId);
-      } catch {
-        setSyncError('Erro ao remover corinho personalizado da nuvem.');
-      }
-    }
     flashSaved('Corinho personalizado removido');
-  };
-
-  const handleSignInGoogle = async () => {
-    setAuthBusy(true);
-    setSyncError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-      flashSaved('Conta Google conectada');
-    } catch {
-      setSyncError('Não foi possível conectar com o Google agora.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleSignOutGoogle = async () => {
-    setAuthBusy(true);
-    try {
-      await signOut(auth);
-      flashSaved('Desconectado da nuvem');
-    } finally {
-      setAuthBusy(false);
-    }
   };
 
   const favoriteList = useMemo(
@@ -893,36 +738,6 @@ export function SongbookView({
               </>
             )}
           </button>
-
-          {firebaseUser ? (
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs text-[#166534] dark:text-[#72e0a1]">
-                <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="max-w-[120px] truncate">
-                  {firebaseUser.displayName || firebaseUser.email}
-                </span>
-              </span>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={handleSignOutGoogle}
-                className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 py-1.5 text-xs font-medium text-[#5a5143] hover:border-[#b45309] hover:text-[#b45309] dark:border-[#3a2d10] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sair</span>
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleSignInGoogle}
-              className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cbb78c] bg-white px-3 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
-            >
-              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sincronizar</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -939,22 +754,6 @@ export function SongbookView({
             className="opacity-70 hover:opacity-100"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
-      {syncError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 dark:border-[#5e4716] dark:bg-[#1a1306] dark:text-[#f5dc8e]"
-        >
-          <span>{syncError}</span>
-          <button
-            type="button"
-            onClick={() => setSyncError(null)}
-            className="underline hover:no-underline"
-          >
-            Fechar
           </button>
         </div>
       )}

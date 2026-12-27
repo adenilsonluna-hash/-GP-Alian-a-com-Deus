@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   ArrowRight,
   BookMarked,
@@ -7,14 +6,10 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  Cloud,
-  CloudOff,
   FileText,
   Highlighter,
   Library,
   Loader2,
-  LogIn,
-  LogOut,
   Minus,
   Moon,
   PencilLine,
@@ -28,7 +23,6 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { auth, signInWithGoogle, signOutFirebaseUser } from '../firebase';
 import {
   BIBLE_BOOKS,
   BIBLE_BOOK_BY_ID,
@@ -79,17 +73,7 @@ import {
   saveLicensedAraCorpusToDevice,
   saveLocalBibleUserData,
 } from '../utils/bibleStorage';
-import {
-  deleteCloudBibleFavorite,
-  deleteCloudBibleHighlight,
-  deleteCloudBibleNote,
-  ensureUserProfileDoc,
-  saveCloudBibleFavorite,
-  saveCloudBibleHighlight,
-  saveCloudBibleNote,
-  saveCloudBiblePreferences,
-  subscribeToCloudBibleData,
-} from '../utils/bibleCloudSync';
+import { subscribeCloudChanges } from '../utils/cloudStore';
 import { AppThemeMode } from '../utils/theme';
 import { TabDashboardSummary } from './TabDashboardSummary';
 import { BibleCoverHero } from './BibleCoverHero';
@@ -113,14 +97,10 @@ export function BibleView({
   initialTarget,
   onClearInitialTarget,
 }: BibleViewProps) {
-  // --- Auth & Cloud Sync State ---
-  const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [syncError, setSyncError] = useState<string | null>(null);
   const [syncSavedToast, setSyncSavedToast] = useState<string | null>(null);
+  const skipNextCloudWriteRef = useRef(false);
 
-  // --- User Study Data (auto-saved locally + synced to Firestore when signed in) ---
+  // --- User Study Data (synced via Supabase cloudStore) ---
   const [userData, setUserData] = useState<BibleUserData>(() => loadLocalBibleUserData());
 
   // --- Active View & Navigation ---
@@ -186,8 +166,6 @@ export function BibleView({
     'all'
   );
 
-  const prefSyncTimerRef = useRef<number | null>(null);
-
   const flashSaved = useCallback((label: string) => {
     setSyncSavedToast(label);
     window.setTimeout(() => {
@@ -220,65 +198,24 @@ export function BibleView({
     };
   }, []);
 
-  // --- Persist local study data automatically ---
+  // --- Persist study data automatically to Supabase cloudStore ---
   useEffect(() => {
+    if (skipNextCloudWriteRef.current) {
+      skipNextCloudWriteRef.current = false;
+      return;
+    }
     saveLocalBibleUserData(userData);
   }, [userData]);
 
-  // --- Firebase Auth listener ---
+  // --- Receive real-time updates from Supabase cloudStore ---
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      setFirebaseUser(user);
-      setAuthReady(true);
+    return subscribeCloudChanges((changedKeys) => {
+      if (changedKeys.includes('bible_user_data')) {
+        skipNextCloudWriteRef.current = true;
+        setUserData(loadLocalBibleUserData());
+      }
     });
-    return unsub;
   }, []);
-
-  // --- Subscribe to Firestore private user collections when signed in ---
-  useEffect(() => {
-    if (!authReady || !firebaseUser?.uid) return;
-    let cancelled = false;
-    let unsubCloud: (() => void) | null = null;
-
-    void ensureUserProfileDoc(firebaseUser)
-      .then(() => {
-        if (cancelled) return;
-        setSyncError(null);
-        unsubCloud = subscribeToCloudBibleData(firebaseUser.uid, {
-          onPreferences: (prefs) => {
-            setUserData((prev) => ({ ...prev, preferences: prefs }));
-          },
-          onHighlights: (highlights) => {
-            setUserData((prev) => ({ ...prev, highlights }));
-          },
-          onNotes: (notes) => {
-            setUserData((prev) => ({ ...prev, notes }));
-          },
-          onFavorites: (favorites) => {
-            setUserData((prev) => ({ ...prev, favorites }));
-          },
-          onError: (err) => {
-            setSyncError(
-              err.message.includes('Quota exceeded')
-                ? 'Limite diário do Firestore atingido. Seus dados continuam salvos localmente.'
-                : 'Não foi possível sincronizar com a nuvem no momento. Salvamento local mantido.'
-            );
-          },
-        });
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSyncError(
-            'Sua conta precisa estar com e-mail verificado para sincronização na nuvem. Seus dados permanecem salvos localmente.'
-          );
-        }
-      });
-
-    return () => {
-      cancelled = true;
-      if (unsubCloud) unsubCloud();
-    };
-  }, [authReady, firebaseUser]);
 
   // --- Active Local Corpus ---
   const activeCorpus = useMemo<BibleCorpusMap>(() => {
@@ -418,7 +355,7 @@ export function BibleView({
     return null;
   }, [chapter, currentBook.id, currentCacheKey, loadingChapter, localLicensedCorpus, remoteChapterCache]);
 
-  // --- Sync preferences (debounced >= 1s for Firestore quota efficiency) ---
+  // --- Sync preferences to cloudStore ---
   const schedulePreferencesSync = useCallback(
     (nextPrefs: { fontSize: number; lastBookId: string; lastChapter: number }) => {
       setUserData((prev) => ({
@@ -428,18 +365,8 @@ export function BibleView({
           updatedAt: new Date().toISOString(),
         },
       }));
-
-      if (!firebaseUser?.uid) return;
-      if (prefSyncTimerRef.current) {
-        window.clearTimeout(prefSyncTimerRef.current);
-      }
-      prefSyncTimerRef.current = window.setTimeout(() => {
-        void saveCloudBiblePreferences(firebaseUser.uid, nextPrefs).catch(() => {
-          // Handled safely
-        });
-      }, 1100);
     },
-    [firebaseUser]
+    []
   );
 
   // --- Navigation Helpers ---
@@ -552,29 +479,6 @@ export function BibleView({
       return { ...prev, highlights: nextHighlights };
     });
 
-    if (firebaseUser?.uid) {
-      for (const v of selectedVerseObjects) {
-        const key = makeVerseKey(currentBook.id, chapter, v.verse);
-        try {
-          if (!color) {
-            await deleteCloudBibleHighlight(firebaseUser.uid, key);
-          } else {
-            await saveCloudBibleHighlight(firebaseUser.uid, {
-              verseKey: key,
-              bookId: currentBook.id,
-              chapter,
-              verse: v.verse,
-              color,
-              referenceLabel: formatVerseReferenceLabel(currentBook.id, chapter, v.verse),
-              textSnapshot: sanitizeBibleTextSnapshot(v.text),
-            });
-          }
-        } catch {
-          setSyncError('Erro ao sincronizar destaque na nuvem.');
-        }
-      }
-    }
-
     flashSaved(color ? 'Destaque salvo' : 'Destaque removido');
   };
 
@@ -584,13 +488,6 @@ export function BibleView({
       delete next[key];
       return { ...prev, highlights: next };
     });
-    if (firebaseUser?.uid) {
-      try {
-        await deleteCloudBibleHighlight(firebaseUser.uid, key);
-      } catch {
-        setSyncError('Erro ao remover destaque na nuvem.');
-      }
-    }
     flashSaved('Destaque removido');
   };
 
@@ -623,28 +520,6 @@ export function BibleView({
       return { ...prev, favorites: nextFavs };
     });
 
-    if (firebaseUser?.uid) {
-      for (const v of selectedVerseObjects) {
-        const key = makeVerseKey(currentBook.id, chapter, v.verse);
-        try {
-          if (allAlreadyFav) {
-            await deleteCloudBibleFavorite(firebaseUser.uid, key);
-          } else {
-            await saveCloudBibleFavorite(firebaseUser.uid, {
-              verseKey: key,
-              bookId: currentBook.id,
-              chapter,
-              verse: v.verse,
-              referenceLabel: formatVerseReferenceLabel(currentBook.id, chapter, v.verse),
-              textSnapshot: sanitizeBibleTextSnapshot(v.text),
-            });
-          }
-        } catch {
-          setSyncError('Erro ao sincronizar favorito na nuvem.');
-        }
-      }
-    }
-
     flashSaved(allAlreadyFav ? 'Removido dos favoritos' : 'Adicionado aos favoritos');
   };
 
@@ -654,13 +529,6 @@ export function BibleView({
       delete next[key];
       return { ...prev, favorites: next };
     });
-    if (firebaseUser?.uid) {
-      try {
-        await deleteCloudBibleFavorite(firebaseUser.uid, key);
-      } catch {
-        setSyncError('Erro ao remover favorito na nuvem.');
-      }
-    }
     flashSaved('Favorito removido');
   };
 
@@ -701,21 +569,6 @@ export function BibleView({
       },
     }));
 
-    if (firebaseUser?.uid) {
-      try {
-        await saveCloudBibleNote(firebaseUser.uid, {
-          verseKey: key,
-          bookId: currentBook.id,
-          chapter,
-          verse: noteModalVerse.verse,
-          referenceLabel: refLabel,
-          content: clean,
-        });
-      } catch {
-        setSyncError('Erro ao sincronizar anotação na nuvem.');
-      }
-    }
-
     setNoteModalVerse(null);
     flashSaved('Anotação salva');
   };
@@ -726,13 +579,6 @@ export function BibleView({
       delete next[key];
       return { ...prev, notes: next };
     });
-    if (firebaseUser?.uid) {
-      try {
-        await deleteCloudBibleNote(firebaseUser.uid, key);
-      } catch {
-        setSyncError('Erro ao remover anotação na nuvem.');
-      }
-    }
     flashSaved('Anotação excluída');
   };
 
@@ -768,34 +614,6 @@ export function BibleView({
       tone: 'success',
       text: 'Arquivo local removido. A leitura integral continua ativa automaticamente.',
     });
-  };
-
-  // --- Google Auth ---
-  const handleGoogleSignIn = async () => {
-    setAuthBusy(true);
-    setSyncError(null);
-    try {
-      const cred = await signInWithGoogle();
-      if (cred.user?.uid) {
-        await ensureUserProfileDoc(cred.user);
-        await saveCloudBiblePreferences(cred.user.uid, userData.preferences);
-        flashSaved('Sincronização ativada');
-      }
-    } catch {
-      setSyncError('Não foi possível concluir o login com o Google.');
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleGoogleSignOut = async () => {
-    setAuthBusy(true);
-    try {
-      await signOutFirebaseUser();
-      flashSaved('Desconectado da nuvem');
-    } finally {
-      setAuthBusy(false);
-    }
   };
 
   // --- Advanced Full-Bible Search Execution ---
@@ -1014,7 +832,7 @@ export function BibleView({
             id: 'bible-favorites',
             label: 'Versículos favoritos',
             value: favoritesCount,
-            subtext: firebaseUser ? 'Sincronizado na nuvem' : 'Salvo no dispositivo',
+            subtext: 'Sincronizado na nuvem',
             tone: 'neutral',
             testId: 'bible-kpi-favorites',
           },
@@ -1095,66 +913,8 @@ export function BibleView({
               </>
             )}
           </button>
-
-          {firebaseUser ? (
-            <div className="flex flex-1 items-center justify-between gap-2.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs sm:flex-initial sm:justify-start dark:border-[#1e7f46]/55 dark:bg-[#06120b]">
-              <div className="flex min-w-0 items-center gap-2">
-                <Cloud
-                  className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-[#4ade80]"
-                  aria-hidden="true"
-                />
-                <span className="max-w-[160px] truncate text-emerald-950 dark:text-[#e6f7ec]">
-                  {firebaseUser.displayName || firebaseUser.email}
-                </span>
-              </div>
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={handleGoogleSignOut}
-                className="inline-flex shrink-0 items-center gap-1 text-emerald-800 hover:text-emerald-950 dark:text-[#a6d4b6] dark:hover:text-white"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Sair</span>
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleGoogleSignIn}
-              data-testid="bible-google-sync-btn"
-              className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#cbb78c] bg-[#faf6ee] px-3.5 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#9a6f18] hover:bg-[#f2ead8] sm:flex-initial dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c] dark:hover:bg-[#110d04]"
-            >
-              {authBusy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <LogIn className="h-3.5 w-3.5 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
-              )}
-              <span>Sincronizar com Google</span>
-            </button>
-          )}
         </div>
       </div>
-
-      {syncError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 dark:border-[#5a3b12] dark:bg-[#140d04] dark:text-[#ffd18a]"
-        >
-          <span className="flex items-center gap-2">
-            <CloudOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{syncError}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setSyncError(null)}
-            aria-label="Fechar aviso de sincronização"
-            className="text-amber-800 hover:text-amber-950 dark:text-[#c8bfa8] dark:hover:text-white"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      )}
 
       {/* ==================== TAB 1: WALLPAPER COVER ==================== */}
       {activeTab === 'cover' && (

@@ -26,6 +26,11 @@ export const CLOUD_DOC_KEYS = [
   'roleta_active_round',
   'roleta_audit_log',
   'roleta_annual_observations',
+  'bible_user_data',
+  'bible_qa_data',
+  'hymnal_user_data',
+  'songbook_user_data',
+  'group_album',
 ] as const;
 
 export type CloudDocKey = (typeof CLOUD_DOC_KEYS)[number];
@@ -33,6 +38,8 @@ export type CloudDocKey = (typeof CLOUD_DOC_KEYS)[number];
 const CLOUD_DOC_KEY_SET = new Set<string>(CLOUD_DOC_KEYS);
 const TABLE_NAME = 'gp_workspace_documents';
 const WRITE_DEBOUNCE_MS = 220;
+const RETRY_DELAYS_MS = [600, 1500] as const;
+const VISIBILITY_REFRESH_MIN_INTERVAL_MS = 15_000;
 
 export interface CloudWorkspaceRow {
   workspace_id: string;
@@ -152,6 +159,7 @@ export class CloudWorkspaceStore {
   private readonly lastSerialized = new Map<CloudDocKey, string>();
   private readonly pendingTimers = new Map<CloudDocKey, ReturnType<typeof setTimeout>>();
   private readonly pendingWrites = new Map<CloudDocKey, unknown>();
+  private readonly retryCounts = new Map<CloudDocKey, number>();
   private readonly listeners = new Set<CloudChangeListener>();
   private readonly clientId: string;
   private workspaceId: string;
@@ -160,6 +168,8 @@ export class CloudWorkspaceStore {
   private bootstrapped = false;
   private readyForRemoteWrites = false;
   private bootstrapPromise: Promise<boolean> | null = null;
+  private refreshPromise: Promise<CloudDocKey[]> | null = null;
+  private lastRefreshAt = 0;
   private suppressWrites = false;
 
   constructor(options?: {
@@ -280,8 +290,26 @@ export class CloudWorkspaceStore {
         payload,
         client_id: this.clientId,
       });
+      this.retryCounts.delete(key);
     } catch (err) {
-      console.error(`[Supabase Sync] Erro ao salvar chave "${key}":`, err);
+      const attempt = this.retryCounts.get(key) ?? 0;
+      if (attempt < RETRY_DELAYS_MS.length) {
+        const delayMs = RETRY_DELAYS_MS[attempt];
+        this.retryCounts.set(key, attempt + 1);
+        if (!this.pendingWrites.has(key)) {
+          this.pendingWrites.set(key, payload);
+        }
+        const existingTimer = this.pendingTimers.get(key);
+        if (existingTimer) clearTimeout(existingTimer);
+        const timer = setTimeout(() => {
+          this.pendingTimers.delete(key);
+          void this.flushKey(key);
+        }, delayMs);
+        this.pendingTimers.set(key, timer);
+      } else {
+        this.retryCounts.delete(key);
+        console.error(`[Supabase Sync] Erro ao salvar chave "${key}":`, err);
+      }
     }
   }
 
@@ -295,6 +323,49 @@ export class CloudWorkspaceStore {
       }
     }
     await Promise.all(keys.map((key) => this.flushKey(key)));
+  }
+
+  public async refreshFromCloud(): Promise<CloudDocKey[]> {
+    if (!this.transport || !this.bootstrapped) return [];
+    if (this.refreshPromise) return this.refreshPromise;
+
+    this.refreshPromise = (async () => {
+      try {
+        const rows = await this.transport!.fetchAll(this.workspaceId);
+        const changedKeys: CloudDocKey[] = [];
+        for (const row of rows) {
+          if (!isValidCloudDocKey(row.doc_key)) continue;
+          // Preserve locally queued edits waiting to flush
+          if (this.pendingWrites.has(row.doc_key)) continue;
+          let serialized = '';
+          try {
+            serialized = JSON.stringify(row.payload);
+          } catch {
+            continue;
+          }
+          if (this.lastSerialized.get(row.doc_key) === serialized) continue;
+          this.cache.set(row.doc_key, row.payload);
+          this.lastSerialized.set(row.doc_key, serialized);
+          changedKeys.push(row.doc_key);
+        }
+        this.lastRefreshAt = Date.now();
+        if (changedKeys.length > 0) {
+          this.notify(changedKeys);
+        }
+        return changedKeys;
+      } catch (err) {
+        console.error('[Supabase Sync] Falha ao atualizar dados da nuvem:', err);
+        return [];
+      } finally {
+        this.refreshPromise = null;
+      }
+    })();
+
+    return this.refreshPromise;
+  }
+
+  public shouldRefreshOnVisibility(now = Date.now()): boolean {
+    return now - this.lastRefreshAt >= VISIBILITY_REFRESH_MIN_INTERVAL_MS;
   }
 
   public applyRealtimeEvent(event: CloudRealtimeEvent): boolean {
@@ -375,6 +446,7 @@ export class CloudWorkspaceStore {
           });
         }
 
+        this.lastRefreshAt = Date.now();
         this.readyForRemoteWrites = true;
         this.bootstrapped = true;
         return true;
@@ -394,6 +466,7 @@ export class CloudWorkspaceStore {
       clearTimeout(timer);
     }
     this.pendingTimers.clear();
+    this.retryCounts.clear();
     if (this.unsubscribeRealtime) {
       this.unsubscribeRealtime();
       this.unsubscribeRealtime = null;
@@ -401,6 +474,7 @@ export class CloudWorkspaceStore {
     this.bootstrapped = false;
     this.readyForRemoteWrites = false;
     this.bootstrapPromise = null;
+    this.refreshPromise = null;
   }
 }
 
@@ -410,6 +484,17 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => {
     void cloudStore.flushAll();
   });
+  window.addEventListener('online', () => {
+    void cloudStore.flushAll();
+    void cloudStore.refreshFromCloud();
+  });
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && cloudStore.shouldRefreshOnVisibility()) {
+        void cloudStore.refreshFromCloud();
+      }
+    });
+  }
 }
 
 export function readCloudValue<T>(key: CloudDocKey): T | null {
@@ -430,6 +515,10 @@ export function subscribeCloudChanges(listener: CloudChangeListener): () => void
 
 export function bootstrapCloudWorkspace(): Promise<boolean> {
   return cloudStore.bootstrap();
+}
+
+export function refreshCloudWorkspace(): Promise<CloudDocKey[]> {
+  return cloudStore.refreshFromCloud();
 }
 
 export function runWithoutCloudWrites(fn: () => void): void {

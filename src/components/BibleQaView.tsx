@@ -1,5 +1,4 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,16 +7,12 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Cloud,
-  CloudOff,
   Eye,
   EyeOff,
   FileDown,
   Filter,
   HelpCircle,
   Highlighter,
-  LogIn,
-  LogOut,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -29,7 +24,6 @@ import {
   StickyNote,
   Trash2,
 } from 'lucide-react';
-import { auth, signInWithGoogle, signOutFirebaseUser } from '../firebase';
 import {
   BibleQaBibleTarget,
   BibleQaDataset,
@@ -43,14 +37,7 @@ import {
   BibleQaSectionId,
   BibleQaUserData,
 } from '../types/bibleQa';
-import { ensureUserProfileDoc } from '../utils/bibleCloudSync';
-import {
-  loadBibleQaCloudData,
-  saveBibleQaPreferencesCloud,
-  setBibleQaFavoriteCloud,
-  setBibleQaHighlightCloud,
-  setBibleQaNoteCloud,
-} from '../utils/bibleQaCloudSync';
+import { subscribeCloudChanges } from '../utils/cloudStore';
 import {
   BIBLE_QA_HIGHLIGHT_SWATCHES,
   BIBLE_QA_MAX_FONT,
@@ -155,15 +142,9 @@ export function BibleQaView({
   const [shareItem, setShareItem] = useState<BibleQaItem | null>(null);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
-  // Firebase Auth sync
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [cloudSynced, setCloudSynced] = useState(false);
-
-  const prefSyncTimerRef = useRef<number | null>(null);
-  const lastSyncedPrefSigRef = useRef<string>('');
   const noteAutoSaveTimerRef = useRef<number | null>(null);
   const readerCardRef = useRef<HTMLDivElement | null>(null);
+  const skipNextCloudWriteRef = useRef(false);
 
   // Fetch dataset once on mount
   const fetchDataset = useCallback(async () => {
@@ -185,53 +166,25 @@ export function BibleQaView({
     void fetchDataset();
   }, [fetchDataset]);
 
-  // Persist userData locally whenever it changes
+  // Persist userData to Supabase cloudStore whenever it changes
   useEffect(() => {
+    if (skipNextCloudWriteRef.current) {
+      skipNextCloudWriteRef.current = false;
+      return;
+    }
     saveBibleQaUserData(userData);
   }, [userData]);
 
-  // Subscribe to Firebase Auth & hydrate cloud data
+  // Receive real-time updates from Supabase cloudStore
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      if (!user) {
-        setCloudSynced(false);
-        return;
-      }
-      try {
-        await ensureUserProfileDoc(user);
-        const merged = await loadBibleQaCloudData(user.uid, loadBibleQaUserData());
-        setUserData(merged);
-        setCurrentNumber(merged.preferences.lastQuestionNumber || 1);
-        lastSyncedPrefSigRef.current = `${merged.preferences.fontSize}:${merged.preferences.lastQuestionNumber}:${merged.preferences.readQuestionNumbers.length}`;
-        setCloudSynced(true);
-      } catch {
-        setCloudSynced(false);
+    return subscribeCloudChanges((changedKeys) => {
+      if (changedKeys.includes('bible_qa_data')) {
+        skipNextCloudWriteRef.current = true;
+        const fresh = loadBibleQaUserData();
+        setUserData(fresh);
       }
     });
-    return () => unsubscribe();
   }, []);
-
-  // Debounced Firestore sync for reader preferences (>= 1200ms)
-  useEffect(() => {
-    if (!firebaseUser) return;
-    const sig = `${userData.preferences.fontSize}:${userData.preferences.lastQuestionNumber}:${userData.preferences.readQuestionNumbers.length}`;
-    if (sig === lastSyncedPrefSigRef.current) return;
-
-    if (prefSyncTimerRef.current) {
-      window.clearTimeout(prefSyncTimerRef.current);
-    }
-    prefSyncTimerRef.current = window.setTimeout(() => {
-      lastSyncedPrefSigRef.current = sig;
-      void saveBibleQaPreferencesCloud(firebaseUser.uid, userData.preferences);
-    }, 1200);
-
-    return () => {
-      if (prefSyncTimerRef.current) {
-        window.clearTimeout(prefSyncTimerRef.current);
-      }
-    };
-  }, [firebaseUser, userData.preferences]);
 
   const items = dataset?.items ?? [];
   const sections = dataset?.sections ?? [];
@@ -425,9 +378,6 @@ export function BibleQaView({
         delete nextFavs[key];
         return { ...prev, favorites: nextFavs };
       });
-      if (firebaseUser) {
-        void setBibleQaFavoriteCloud(firebaseUser.uid, null, key);
-      }
     } else {
       const fav: BibleQaFavorite = {
         qaKey: key,
@@ -440,9 +390,6 @@ export function BibleQaView({
         ...prev,
         favorites: { ...prev.favorites, [key]: fav },
       }));
-      if (firebaseUser) {
-        void setBibleQaFavoriteCloud(firebaseUser.uid, fav, key);
-      }
     }
   };
 
@@ -456,9 +403,6 @@ export function BibleQaView({
         delete nextHl[key];
         return { ...prev, highlights: nextHl };
       });
-      if (firebaseUser) {
-        void setBibleQaHighlightCloud(firebaseUser.uid, null, key);
-      }
       return;
     }
 
@@ -473,9 +417,6 @@ export function BibleQaView({
       ...prev,
       highlights: { ...prev.highlights, [key]: highlight },
     }));
-    if (firebaseUser) {
-      void setBibleQaHighlightCloud(firebaseUser.uid, highlight, key);
-    }
   };
 
   const commitNoteSave = useCallback(
@@ -491,9 +432,6 @@ export function BibleQaView({
           delete nextNotes[key];
           return { ...prev, notes: nextNotes };
         });
-        if (firebaseUser) {
-          void setBibleQaNoteCloud(firebaseUser.uid, null, key);
-        }
         if (showSavedLabel) setNoteSaveFeedback('Anotação removida.');
         return;
       }
@@ -516,14 +454,11 @@ export function BibleQaView({
         ...prev,
         notes: { ...prev.notes, [key]: note },
       }));
-      if (firebaseUser) {
-        void setBibleQaNoteCloud(firebaseUser.uid, note, key);
-      }
       if (showSavedLabel) {
         setNoteSaveFeedback('Anotação salva automaticamente.');
       }
     },
-    [firebaseUser, userData.notes]
+    [userData.notes]
   );
 
   // Debounced note auto-save (>= 1200ms) while editing
@@ -553,26 +488,6 @@ export function BibleQaView({
       }
     };
   }, [noteEditorOpen, currentItem, noteDraft, themeTagDraft, commitNoteSave, userData.notes]);
-
-  const handleGoogleSignIn = async () => {
-    setAuthBusy(true);
-    try {
-      await signInWithGoogle();
-    } catch {
-      // Handled gracefully if popup is closed
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleGoogleSignOut = async () => {
-    setAuthBusy(true);
-    try {
-      await signOutFirebaseUser();
-    } finally {
-      setAuthBusy(false);
-    }
-  };
 
   // Saved lists derived
   const favoritesList = useMemo(
@@ -739,35 +654,6 @@ export function BibleQaView({
                   <span className="hidden sm:inline">Tela Cheia</span>
                 </>
               )}
-            </button>
-          )}
-
-          {/* Subtle Cloud Sync Button */}
-          {firebaseUser ? (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleGoogleSignOut}
-              title={`Sincronizado na nuvem como ${firebaseUser.email ?? 'usuário'}. Clique para sair.`}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#dfd2b5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#9a6f18] dark:border-[#2a210d] dark:bg-[#080808] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c]"
-            >
-              {cloudSynced ? (
-                <Cloud className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              ) : (
-                <CloudOff className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={authBusy}
-              onClick={handleGoogleSignIn}
-              title="Entrar com Google para sincronizar favoritos, destaques e notas na nuvem"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#dfd2b5] bg-white px-2.5 py-1.5 text-xs font-medium text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#1c1812] dark:border-[#2a210d] dark:bg-[#080808] dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
-            >
-              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden xl:inline">Sincronizar</span>
             </button>
           )}
         </div>
@@ -1759,9 +1645,7 @@ export function BibleQaView({
                 Favoritos, Destaques e Anotações
               </h2>
               <p className="text-xs text-[#5a5143] dark:text-[#a69d88]">
-                {firebaseUser
-                  ? 'Seus registros pessoais estão sincronizados com sua conta Google.'
-                  : 'Salvos automaticamente neste dispositivo. Entre com Google no topo para sincronizar na nuvem.'}
+                Seus favoritos, destaques e anotações são salvos automaticamente na nuvem.
               </p>
             </div>
 

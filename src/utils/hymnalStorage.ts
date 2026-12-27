@@ -1,7 +1,6 @@
 import { HymnalUserData } from '../types/hymnal';
+import { readCloudValue, writeCloudValue } from './cloudStore';
 import { clampHymnalFontSize, clampHymnNumber, HYMNAL_FONT_DEFAULT } from './hymnalMath';
-
-const HYMNAL_USER_DATA_KEY = 'gp_alianca_cantor_cristao_v1';
 
 export function createDefaultHymnalUserData(): HymnalUserData {
   return {
@@ -17,11 +16,9 @@ export function createDefaultHymnalUserData(): HymnalUserData {
 
 export function loadLocalHymnalUserData(): HymnalUserData {
   const fallback = createDefaultHymnalUserData();
-  if (typeof window === 'undefined') return fallback;
   try {
-    const raw = window.localStorage.getItem(HYMNAL_USER_DATA_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<HymnalUserData>;
+    const parsed = readCloudValue<Partial<HymnalUserData>>('hymnal_user_data');
+    if (!parsed || typeof parsed !== 'object') return fallback;
     return {
       preferences: {
         fontSize: clampHymnalFontSize(parsed.preferences?.fontSize ?? HYMNAL_FONT_DEFAULT),
@@ -38,10 +35,5 @@ export function loadLocalHymnalUserData(): HymnalUserData {
 }
 
 export function saveLocalHymnalUserData(data: HymnalUserData): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(HYMNAL_USER_DATA_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota issues cleanly
-  }
+  writeCloudValue('hymnal_user_data', data);
 }

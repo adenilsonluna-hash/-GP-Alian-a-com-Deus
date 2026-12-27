@@ -1,8 +1,7 @@
 import { BUILTIN_SONGBOOK_ENTRIES } from '../data/songbookCatalog';
 import { SongbookEntry, SongbookUserData } from '../types/songbook';
+import { readCloudValue, writeCloudValue } from './cloudStore';
 import { clampSongbookFontSize, SONGBOOK_FONT_DEFAULT } from './songbookMath';
-
-const SONGBOOK_STORAGE_KEY = 'gp_alianca_corinhos_v1';
 
 export function createDefaultSongbookUserData(): SongbookUserData {
   return {
@@ -22,12 +21,10 @@ export function createDefaultSongbookUserData(): SongbookUserData {
 
 export function loadLocalSongbookUserData(): SongbookUserData {
   const fallback = createDefaultSongbookUserData();
-  if (typeof window === 'undefined') return fallback;
 
   try {
-    const raw = window.localStorage.getItem(SONGBOOK_STORAGE_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<SongbookUserData>;
+    const parsed = readCloudValue<Partial<SongbookUserData>>('songbook_user_data');
+    if (!parsed || typeof parsed !== 'object') return fallback;
 
     const customSongs: SongbookEntry[] = Array.isArray(parsed.customSongs)
       ? parsed.customSongs.filter(
@@ -69,10 +66,5 @@ export function loadLocalSongbookUserData(): SongbookUserData {
 }
 
 export function saveLocalSongbookUserData(data: SongbookUserData): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SONGBOOK_STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignore storage quota errors
-  }
+  writeCloudValue('songbook_user_data', data);
 }

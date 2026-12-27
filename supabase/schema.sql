@@ -1,5 +1,16 @@
--- GP Aliança com Deus — Schema Supabase com Sincronização em Tempo Real
--- Execute este script no SQL Editor do seu projeto Supabase (https://supabase.com/dashboard).
+-- ============================================================================
+-- GP Aliança com Deus — Schema Completo para Supabase (PostgreSQL + Realtime)
+-- ============================================================================
+-- Passo a passo de ativação:
+--   1. Acesse o painel do Supabase -> SQL Editor -> New query.
+--   2. Cole e execute TODO este script (seguro para reexecutar quando precisar).
+--   3. Em Project Settings -> API, copie "Project URL" e "anon public key"
+--      (ou "publishable key").
+--   4. Configure as variáveis de ambiente no Vercel / .env:
+--        VITE_SUPABASE_URL="https://SEU-PROJETO.supabase.co"
+--        VITE_SUPABASE_ANON_KEY="SUA-CHAVE-ANON-OU-PUBLISHABLE"
+--        VITE_SUPABASE_WORKSPACE_ID="gp_alianca_default"  (opcional)
+-- ============================================================================
 
 create table if not exists public.gp_workspace_documents (
   workspace_id text not null default 'gp_alianca_default',
@@ -8,8 +19,15 @@ create table if not exists public.gp_workspace_documents (
   client_id text,
   updated_at timestamptz not null default now(),
   constraint gp_workspace_documents_pkey primary key (workspace_id, doc_key),
-  constraint gp_workspace_documents_workspace_len check (char_length(workspace_id) between 1 and 80),
-  constraint gp_workspace_documents_doc_key_allowed check (
+  constraint gp_workspace_documents_workspace_len check (char_length(workspace_id) between 1 and 80)
+);
+
+-- Atualiza de forma idempotente a lista completa de módulos sincronizados
+alter table public.gp_workspace_documents
+  drop constraint if exists gp_workspace_documents_doc_key_allowed;
+
+alter table public.gp_workspace_documents
+  add constraint gp_workspace_documents_doc_key_allowed check (
     doc_key in (
       'events',
       'planner_draft_events',
@@ -34,10 +52,14 @@ create table if not exists public.gp_workspace_documents (
       'roleta_history',
       'roleta_active_round',
       'roleta_audit_log',
-      'roleta_annual_observations'
+      'roleta_annual_observations',
+      'bible_user_data',
+      'bible_qa_data',
+      'hymnal_user_data',
+      'songbook_user_data',
+      'group_album'
     )
-  )
-);
+  );
 
 create index if not exists idx_gp_workspace_documents_workspace
   on public.gp_workspace_documents (workspace_id, updated_at desc);
@@ -78,34 +100,35 @@ $$;
 -- Row Level Security (RLS)
 alter table public.gp_workspace_documents enable row level security;
 
--- Políticas para leitura, cadastro, edição e exclusão no workspace compartilhado do GP.
--- Dica de segurança: se ativar Supabase Auth no futuro, substitua "to anon, authenticated"
--- por "to authenticated" para exigir login antes de gravar alterações.
+-- Políticas para leitura, cadastro, edição e exclusão no workspace configurado.
+-- Dica de segurança: se quiser restringir a um único workspace fixo, troque
+-- "char_length(workspace_id) between 1 and 80" por "workspace_id = 'gp_alianca_default'".
+-- Se ativar Supabase Auth no futuro, troque "to anon, authenticated" por "to authenticated".
 drop policy if exists "gp_workspace_select" on public.gp_workspace_documents;
 create policy "gp_workspace_select"
   on public.gp_workspace_documents
   for select
   to anon, authenticated
-  using (workspace_id = 'gp_alianca_default');
+  using (char_length(workspace_id) between 1 and 80);
 
 drop policy if exists "gp_workspace_insert" on public.gp_workspace_documents;
 create policy "gp_workspace_insert"
   on public.gp_workspace_documents
   for insert
   to anon, authenticated
-  with check (workspace_id = 'gp_alianca_default');
+  with check (char_length(workspace_id) between 1 and 80);
 
 drop policy if exists "gp_workspace_update" on public.gp_workspace_documents;
 create policy "gp_workspace_update"
   on public.gp_workspace_documents
   for update
   to anon, authenticated
-  using (workspace_id = 'gp_alianca_default')
-  with check (workspace_id = 'gp_alianca_default');
+  using (char_length(workspace_id) between 1 and 80)
+  with check (char_length(workspace_id) between 1 and 80);
 
 drop policy if exists "gp_workspace_delete" on public.gp_workspace_documents;
 create policy "gp_workspace_delete"
   on public.gp_workspace_documents
   for delete
   to anon, authenticated
-  using (workspace_id = 'gp_alianca_default');
+  using (char_length(workspace_id) between 1 and 80);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  CLOUD_DOC_KEYS,
   CloudRealtimeEvent,
   CloudStoreTransport,
   CloudWorkspaceRow,
@@ -47,6 +48,13 @@ test('validateSupabaseConfig rejects AI Studio URLs, non-Supabase tokens, secret
   );
   assert.equal(secretKey.valid, false);
   assert.equal(secretKey.reason, 'invalid_key_format');
+
+  const patToken = validateSupabaseConfig(
+    'https://abcdefghijkl.supabase.co',
+    'sbp_SyntheticPersonalAccessTokenForUnitTestingOnly123'
+  );
+  assert.equal(patToken.valid, false);
+  assert.equal(patToken.reason, 'personal_access_token');
 
   const insecureHttp = validateSupabaseConfig(
     'http://abcdefghijkl.supabase.co',
@@ -161,3 +169,108 @@ test('CloudWorkspaceStore hydrates from cloud, syncs writes/deletes, deduplicate
   unsub();
   store.dispose();
 });
+
+test('CLOUD_DOC_KEYS covers all 29 domain documents including Bible, Q&A, Hymnal, Songbook, and Group Album', () => {
+  assert.equal(CLOUD_DOC_KEYS.length, 29);
+  assert.equal(new Set(CLOUD_DOC_KEYS).size, 29);
+  for (const key of [
+    'bible_user_data',
+    'bible_qa_data',
+    'hymnal_user_data',
+    'songbook_user_data',
+    'group_album',
+  ] as const) {
+    assert.ok(CLOUD_DOC_KEYS.includes(key));
+  }
+});
+
+test('CloudWorkspaceStore refreshFromCloud applies remote changes without overwriting queued local edits', async () => {
+  let remoteRows: CloudWorkspaceRow[] = [
+    {
+      workspace_id: 'gp_test',
+      doc_key: 'hymnal_user_data',
+      payload: { favorites: [1] },
+      client_id: 'remote-1',
+    },
+    {
+      workspace_id: 'gp_test',
+      doc_key: 'bible_user_data',
+      payload: { favorites: ['GEN:1:1'] },
+      client_id: 'remote-1',
+    },
+  ];
+
+  const transport: CloudStoreTransport = {
+    async fetchAll() {
+      return remoteRows;
+    },
+    async upsertRow() {},
+    async deleteRow() {},
+  };
+
+  const store = new CloudWorkspaceStore({ workspaceId: 'gp_test', clientId: 'local-1' });
+  await store.bootstrap(transport);
+
+  // Queue a local edit to bible_user_data (still pending in debounce queue)
+  store.write('bible_user_data', { favorites: ['GEN:1:1', 'PSA:23:1'] });
+
+  // Simulate remote updates on both keys before local edit flushes
+  remoteRows = [
+    {
+      workspace_id: 'gp_test',
+      doc_key: 'hymnal_user_data',
+      payload: { favorites: [1, 15] },
+      client_id: 'remote-2',
+    },
+    {
+      workspace_id: 'gp_test',
+      doc_key: 'bible_user_data',
+      payload: { favorites: ['JHN:3:16'] },
+      client_id: 'remote-2',
+    },
+  ];
+
+  const changed = await store.refreshFromCloud();
+  assert.deepEqual(changed, ['hymnal_user_data']);
+  assert.deepEqual(store.read('hymnal_user_data'), { favorites: [1, 15] });
+  // Locally queued bible_user_data edit is preserved
+  assert.deepEqual(store.read('bible_user_data'), { favorites: ['GEN:1:1', 'PSA:23:1'] });
+
+  store.dispose();
+});
+
+test('CloudWorkspaceStore retries transient upsert failures and persists on recovery', async () => {
+  let attempts = 0;
+  const persisted: CloudWorkspaceRow[] = [];
+
+  const transport: CloudStoreTransport = {
+    async fetchAll() {
+      return [];
+    },
+    async upsertRow(row) {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('Transient network hiccup');
+      }
+      persisted.push(row);
+    },
+    async deleteRow() {},
+  };
+
+  const store = new CloudWorkspaceStore({ workspaceId: 'gp_test', clientId: 'local-retry' });
+  await store.bootstrap(transport);
+
+  store.write('songbook_user_data', { favorites: ['c1'] });
+  await store.flushAll();
+  assert.equal(attempts, 1);
+  assert.equal(persisted.length, 0);
+
+  // Wait for first retry backoff (600ms) + small buffer
+  await new Promise((resolve) => setTimeout(resolve, 750));
+  assert.equal(attempts, 2);
+  assert.equal(persisted.length, 1);
+  assert.equal(persisted[0].doc_key, 'songbook_user_data');
+
+  store.dispose();
+});
+

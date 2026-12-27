@@ -247,16 +247,28 @@ export default function App() {
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [pendingAdminView, setPendingAdminView] = useState<ViewMode | null>(null);
 
-  const [activeView, setActiveView] = useState<ViewMode>('grid');
+  const [activeView, setActiveView] = useState<ViewMode>(() => {
+    if (typeof window === 'undefined') return 'grid';
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    return tabParam === 'album' ? 'analytics' : 'grid';
+  });
   const [bibleJumpTarget, setBibleJumpTarget] = useState<BibleQaBibleTarget | null>(null);
-  const [presenceTab, setPresenceTab] = useState<PresenceWorkspaceMode>('chamada');
+  const [presenceTab, setPresenceTab] = useState<PresenceWorkspaceMode>(() => {
+    if (typeof window === 'undefined') return 'chamada';
+    const tabParam = new URLSearchParams(window.location.search).get('tab');
+    return tabParam === 'album' ? 'album' : 'chamada';
+  });
   const [guideInitialTab, setGuideInitialTab] = useState<GuideHubTab | null>(null);
   const [guideMeetingIdToConfigure, setGuideMeetingIdToConfigure] = useState<string | null>(null);
   const [memberEditTargetId, setMemberEditTargetId] = useState<string | null>(null);
   const [memberStatusFilter, setMemberStatusFilter] = useState<MemberListFilter | null>(null);
   const [selectedPrintDoc, setSelectedPrintDoc] = useState<PrintDocType>('calendar');
   const [whatsappTargetEventId, setWhatsappTargetEventId] = useState<string | null>(null);
-  const [attendanceTargetEventId, setAttendanceTargetEventId] = useState<string | null>(null);
+  const [attendanceTargetEventId, setAttendanceTargetEventId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('tab') === 'album' ? params.get('encontro') : null;
+  });
   const [attendanceTargetCoupleId, setAttendanceTargetCoupleId] = useState<string | null>(null);
   const [attendanceTargetStatusFilter, setAttendanceTargetStatusFilter] =
     useState<FrequencyHistoryFilter | null>(null);
@@ -960,7 +972,7 @@ export default function App() {
     setCalendarDraftEvents([]);
     savePlannerDraftEvents([]);
     showNotice(
-      'Todos os eventos do calendário foram zerados. Use Salvar e Enviar para o Calendário no planejamento quando quiser preenchê-lo novamente.'
+      'Calendário zerado. Envie o planejamento novamente quando quiser preencher as datas.'
     );
   };
 

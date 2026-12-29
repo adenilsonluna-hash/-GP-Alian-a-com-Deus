@@ -82,6 +82,7 @@ import {
   distributeAnnualStudiesToCalendarDraft,
   ensureAnnualYearPlan,
   extractMonthThemesMapForYear,
+  normalizeAnnualItemActivityType,
   resolveAnnualMonthDisplay,
   saveAllAnnualYearMonths,
 } from './utils/annualPlanningMath';
@@ -503,6 +504,18 @@ export default function App() {
         monthMeta.month,
         monthMeta.theme
       );
+      const filledStudies = resolved.studies
+        .filter(
+          (s) =>
+            normalizeAnnualItemActivityType(s.activityType) === 'study' &&
+            s.title.trim().length > 0
+        )
+        .map((s) => ({
+          id: s.id,
+          title: s.title.trim(),
+          bibleRef: s.bibleRef.trim() || undefined,
+          scheduledDate: s.scheduledDate,
+        }));
       return {
         ...monthMeta,
         theme: resolved.themeTitle,
@@ -511,6 +524,7 @@ export default function App() {
         studyDescription: resolved.description || undefined,
         studyObjective: resolved.objective || undefined,
         plannedStudiesCount: resolved.filledStudiesCount,
+        plannedStudies: filledStudies.length > 0 ? filledStudies : undefined,
       };
     });
   }, [settings, annualPlanning, activeYear]);

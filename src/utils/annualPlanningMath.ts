@@ -513,7 +513,7 @@ export function createDefaultAnnualPlanningState(
   const themes = cloneDefaultAnnualThemeLibrary();
   const yearPlan = buildDefaultYearPlan(initialYear, themes, customMonthThemes);
   return {
-    version: 1,
+    version: 3,
     themes,
     years: {
       [String(initialYear)]: yearPlan,
@@ -532,52 +532,123 @@ export function normalizeAnnualPlanningState(
 
   const candidate = raw as Partial<AnnualPlanningState>;
   const defaultThemes = cloneDefaultAnnualThemeLibrary();
+  const isV3 = candidate.version === 3;
+  const isV2 = candidate.version === 2;
+
+  const sanitizeStudies = (rawStudies: unknown): AnnualStudySuggestion[] =>
+    Array.isArray(rawStudies)
+      ? rawStudies
+          .filter(
+            (s): s is AnnualStudySuggestion =>
+              Boolean(s && typeof s === 'object' && typeof s.id === 'string' && typeof s.title === 'string')
+          )
+          .map((s) => ({
+            id: s.id,
+            title: s.title.trim(),
+            bibleRef: typeof s.bibleRef === 'string' ? s.bibleRef.trim() : '',
+            description: typeof s.description === 'string' ? s.description.trim() : '',
+            objective: typeof s.objective === 'string' ? s.objective.trim() : '',
+            isCustom: Boolean(s.isCustom),
+          }))
+          .filter((s) => s.title.length > 0)
+      : [];
 
   let themes: AnnualThemeLibraryItem[];
   if (Array.isArray(candidate.themes) && candidate.themes.length > 0) {
-    const byId = new Map<string, AnnualThemeLibraryItem>();
-    for (const def of defaultThemes) {
-      byId.set(def.id, def);
-    }
-    const merged: AnnualThemeLibraryItem[] = [];
-    const seen = new Set<string>();
-
-    for (const item of candidate.themes) {
-      if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id.trim()) {
-        continue;
+    if (isV3) {
+      // Version 3 treats the saved library as authoritative so user deletions/edits of any theme or subtheme persist
+      const cleaned: AnnualThemeLibraryItem[] = [];
+      const seenIds = new Set<string>();
+      for (const item of candidate.themes) {
+        if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id.trim()) {
+          continue;
+        }
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        cleaned.push({
+          id: item.id,
+          number:
+            typeof item.number === 'number' && Number.isFinite(item.number)
+              ? item.number
+              : cleaned.length + 1,
+          title:
+            typeof item.title === 'string' && item.title.trim()
+              ? item.title.trim()
+              : 'Tema do Mês',
+          isCustom: Boolean(item.isCustom),
+          studies: sanitizeStudies(item.studies),
+        });
       }
-      const fallbackDef = byId.get(item.id);
-      const validStudies = Array.isArray(item.studies)
-        ? item.studies
-            .filter(
-              (s): s is AnnualStudySuggestion =>
-                Boolean(s && typeof s === 'object' && typeof s.id === 'string' && typeof s.title === 'string')
-            )
-            .map((s) => ({
-              id: s.id,
-              title: s.title.trim(),
-              bibleRef: typeof s.bibleRef === 'string' ? s.bibleRef.trim() : '',
-              description: typeof s.description === 'string' ? s.description.trim() : '',
-              objective: typeof s.objective === 'string' ? s.objective.trim() : '',
-              isCustom: Boolean(s.isCustom),
-            }))
-        : [];
-      merged.push({
-        id: item.id,
-        number: typeof item.number === 'number' && Number.isFinite(item.number) ? item.number : merged.length + 1,
-        title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : fallbackDef?.title ?? 'Tema do Mês',
-        isCustom: typeof item.isCustom === 'boolean' ? item.isCustom : !fallbackDef,
-        studies: validStudies.length > 0 ? validStudies : fallbackDef ? fallbackDef.studies.map((s) => ({ ...s })) : [],
+      themes = cleaned.length > 0 ? cleaned : defaultThemes;
+    } else {
+      // Migrate v1/v2 -> v3 (60 themes x 20 subthemes = 1,200 devotionals)
+      // while preserving custom themes, custom studies, edited default theme titles, and v2 edits.
+      const candidateById = new Map<string, AnnualThemeLibraryItem>();
+      const customThemes: AnnualThemeLibraryItem[] = [];
+      const defaultIds = new Set(defaultThemes.map((d) => d.id));
+
+      for (const item of candidate.themes) {
+        if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id.trim()) {
+          continue;
+        }
+        if (defaultIds.has(item.id)) {
+          candidateById.set(item.id, item);
+        } else {
+          customThemes.push({
+            id: item.id,
+            number:
+              typeof item.number === 'number' && Number.isFinite(item.number)
+                ? item.number
+                : 60 + customThemes.length + 1,
+            title:
+              typeof item.title === 'string' && item.title.trim()
+                ? item.title.trim()
+                : 'Tema do Mês',
+            isCustom: true,
+            studies: sanitizeStudies(item.studies),
+          });
+        }
+      }
+
+      const upgradedDefaults = defaultThemes.map((def) => {
+        const prev = candidateById.get(def.id);
+        if (!prev) return def;
+        const prevStudies = sanitizeStudies(prev.studies);
+        const prevStudyById = new Map(prevStudies.map((s) => [s.id, s]));
+        const existingStudyIds = new Set(def.studies.map((s) => s.id));
+        const mergedDefaults = def.studies.map((s) => {
+          if (isV2) {
+            const edited = prevStudyById.get(s.id);
+            if (edited) {
+              return {
+                ...s,
+                title: edited.title || s.title,
+                bibleRef: edited.bibleRef || s.bibleRef,
+                description: edited.description || s.description,
+                objective: edited.objective || s.objective,
+              };
+            }
+          }
+          return { ...s };
+        });
+        const extraStudies = prevStudies.filter(
+          (s) => s.isCustom && !existingStudyIds.has(s.id)
+        );
+        return {
+          ...def,
+          title:
+            typeof prev.title === 'string' && prev.title.trim() ? prev.title.trim() : def.title,
+          studies: [...mergedDefaults, ...extraStudies],
+        };
       });
-      seen.add(item.id);
-    }
 
-    for (const def of defaultThemes) {
-      if (!seen.has(def.id)) {
-        merged.push(def);
-      }
+      const renumberedCustom = customThemes.map((ct, idx) => ({
+        ...ct,
+        number: Math.max(upgradedDefaults.length + idx + 1, ct.number),
+      }));
+
+      themes = [...upgradedDefaults, ...renumberedCustom];
     }
-    themes = merged;
   } else {
     themes = defaultThemes;
   }
@@ -680,7 +751,7 @@ export function normalizeAnnualPlanningState(
   }
 
   const baseState: AnnualPlanningState = {
-    version: 1,
+    version: 3,
     themes,
     years: normalizedYears,
   };
@@ -765,7 +836,8 @@ export function selectAnnualMonthTheme(
   state: AnnualPlanningState,
   year: number,
   month: number,
-  themeId: string
+  themeId: string,
+  options?: { avoidUsedSuggestions?: boolean }
 ): AnnualPlanningState {
   const ensured = ensureAnnualYearPlan(state, year);
   const theme = ensured.themes.find((t) => t.id === themeId);
@@ -776,7 +848,6 @@ export function selectAnnualMonthTheme(
   const currentMonth = currentYearPlan.months[month];
   const now = new Date().toISOString();
 
-  // If the month already has multiple studies configured, keep them intact and only change the month theme!
   const existingStudies =
     currentMonth?.studies && currentMonth.studies.length > 0
       ? currentMonth.studies
@@ -785,11 +856,110 @@ export function selectAnnualMonthTheme(
         : [];
 
   let nextAssignment: AnnualMonthAssignment;
-  if (currentMonth && existingStudies.length > 1) {
+
+  if (options?.avoidUsedSuggestions) {
+    // Collect devotionals already used in OTHER months of the same year
+    const usedIds = new Set<string>();
+    const usedTitleKeys = new Set<string>();
+    for (let m = 1; m <= 12; m += 1) {
+      if (m === month) continue;
+      const otherResolved = resolveAnnualMonthDisplay(ensured, year, m);
+      for (const s of otherResolved.studies) {
+        if (normalizeAnnualItemActivityType(s.activityType) !== 'study') continue;
+        if (s.suggestionId) usedIds.add(s.suggestionId);
+        const key = normalizeDuplicateTextKey(s.title);
+        if (key.length >= 3) usedTitleKeys.add(key);
+      }
+    }
+
+    const pickNextUnusedSuggestion = (): AnnualStudySuggestion | undefined => {
+      const found = theme.studies.find(
+        (s) =>
+          !usedIds.has(s.id) &&
+          !(normalizeDuplicateTextKey(s.title).length >= 3 && usedTitleKeys.has(normalizeDuplicateTextKey(s.title)))
+      );
+      if (found) {
+        usedIds.add(found.id);
+        const key = normalizeDuplicateTextKey(found.title);
+        if (key.length >= 3) usedTitleKeys.add(key);
+      }
+      return found;
+    };
+
+    const baseList =
+      existingStudies.length > 0
+        ? existingStudies
+        : [
+            {
+              id: makeStudyItemId(month, '01'),
+              order: 1,
+              title: '',
+              bibleRef: '',
+              description: '',
+              objective: '',
+            },
+          ];
+
+    // Preserve non-study items and manually typed custom devotionals (no suggestionId)
+    for (const item of baseList) {
+      if (
+        normalizeAnnualItemActivityType(item.activityType) === 'study' &&
+        !item.suggestionId &&
+        item.title.trim().length > 0
+      ) {
+        const key = normalizeDuplicateTextKey(item.title);
+        if (key.length >= 3) usedTitleKeys.add(key);
+      }
+    }
+
+    const refreshedStudies = baseList.map((item, idx) => {
+      const activityType = normalizeAnnualItemActivityType(item.activityType);
+      if (activityType !== 'study') {
+        return { ...item, order: idx + 1 };
+      }
+      const isCustomManual = !item.suggestionId && item.title.trim().length > 0;
+      if (isCustomManual) {
+        return { ...item, order: idx + 1 };
+      }
+      const suggestion = pickNextUnusedSuggestion();
+      if (suggestion) {
+        return {
+          ...item,
+          order: idx + 1,
+          suggestionId: suggestion.id,
+          title: suggestion.title,
+          bibleRef: suggestion.bibleRef,
+          description: suggestion.description,
+          objective: suggestion.objective,
+        };
+      }
+      return {
+        ...item,
+        order: idx + 1,
+        suggestionId: undefined,
+        title: '',
+        bibleRef: '',
+        description: '',
+        objective: '',
+      };
+    });
+
+    nextAssignment = syncAssignmentWithStudies(
+      {
+        ...(currentMonth ?? buildAssignmentFromTheme(month, theme, 0)),
+        themeId: theme.id,
+        customThemeTitle: undefined,
+        preservedStudies: undefined,
+      },
+      refreshedStudies,
+      now
+    );
+  } else if (currentMonth && existingStudies.length > 1) {
     nextAssignment = {
       ...currentMonth,
       themeId: theme.id,
       customThemeTitle: undefined,
+      preservedStudies: undefined,
       updatedAt: now,
     };
   } else {
@@ -966,7 +1136,8 @@ export function setAnnualMonthFrequency(
   month: number,
   frequency: MonthlyStudyFrequency,
   studyWeekday: number = 5,
-  customCount?: number
+  customCount?: number,
+  options?: { autoFillFromTheme?: boolean }
 ): AnnualPlanningState {
   const ensured = ensureAnnualYearPlan(state, year);
   if (month < 1 || month > 12) return ensured;
@@ -1010,7 +1181,7 @@ export function setAnnualMonthFrequency(
     }
   }
 
-  const nextStudies: AnnualMonthStudyItem[] = occurrences.map((isoDate, idx) => {
+  let nextStudies: AnnualMonthStudyItem[] = occurrences.map((isoDate, idx) => {
     const existing = pool[idx];
     if (existing) {
       const keepCustomDate =
@@ -1032,6 +1203,59 @@ export function setAnnualMonthFrequency(
       scheduledDate: isoDate,
     };
   });
+
+  if (options?.autoFillFromTheme) {
+    const theme = ensured.themes.find((t) => t.id === currentMonth.themeId);
+    if (theme && theme.studies.length > 0) {
+      const usedIds = new Set<string>();
+      const usedTitleKeys = new Set<string>();
+      for (let m = 1; m <= 12; m += 1) {
+        if (m === month) continue;
+        const otherResolved = resolveAnnualMonthDisplay(ensured, year, m);
+        for (const s of otherResolved.studies) {
+          if (normalizeAnnualItemActivityType(s.activityType) !== 'study') continue;
+          if (s.suggestionId) usedIds.add(s.suggestionId);
+          const key = normalizeDuplicateTextKey(s.title);
+          if (key.length >= 3) usedTitleKeys.add(key);
+        }
+      }
+      for (const s of nextStudies) {
+        if (normalizeAnnualItemActivityType(s.activityType) !== 'study') continue;
+        if (s.suggestionId) usedIds.add(s.suggestionId);
+        const key = normalizeDuplicateTextKey(s.title);
+        if (key.length >= 3) usedTitleKeys.add(key);
+      }
+
+      nextStudies = nextStudies.map((item) => {
+        if (
+          normalizeAnnualItemActivityType(item.activityType) !== 'study' ||
+          item.title.trim().length > 0
+        ) {
+          return item;
+        }
+        const suggestion = theme.studies.find(
+          (s) =>
+            !usedIds.has(s.id) &&
+            !(
+              normalizeDuplicateTextKey(s.title).length >= 3 &&
+              usedTitleKeys.has(normalizeDuplicateTextKey(s.title))
+            )
+        );
+        if (!suggestion) return item;
+        usedIds.add(suggestion.id);
+        const key = normalizeDuplicateTextKey(suggestion.title);
+        if (key.length >= 3) usedTitleKeys.add(key);
+        return {
+          ...item,
+          suggestionId: suggestion.id,
+          title: suggestion.title,
+          bibleRef: suggestion.bibleRef,
+          description: suggestion.description,
+          objective: suggestion.objective,
+        };
+      });
+    }
+  }
 
   // Preserve any filled studies that fall beyond the selected smaller frequency
   const overflowPreserved = pool
@@ -1500,24 +1724,60 @@ export function isStudyUsedInAnyYear(
 
 export function deleteAnnualTheme(
   state: AnnualPlanningState,
-  themeId: string
+  themeId: string,
+  options?: { allowDeleteInUse?: boolean }
 ): { state: AnnualPlanningState; deleted: boolean; reason?: string } {
   const target = state.themes.find((t) => t.id === themeId);
   if (!target) return { state, deleted: false, reason: 'Tema não encontrado.' };
-  if (!target.isCustom) {
-    return { state, deleted: false, reason: 'Os 50 temas principais padrão não podem ser excluídos.' };
+  if (state.themes.length <= 1) {
+    return { state, deleted: false, reason: 'É necessário manter pelo menos 1 tema do mês na biblioteca.' };
   }
-  if (isThemeUsedInAnyYear(state, themeId)) {
+  const inUse = isThemeUsedInAnyYear(state, themeId);
+  if (inUse && !options?.allowDeleteInUse) {
     return {
       state,
       deleted: false,
       reason: 'Este tema está vinculado a pelo menos um mês no planejamento anual.',
     };
   }
+
+  const remainingThemes = state.themes.filter((t) => t.id !== themeId);
+  const now = new Date().toISOString();
+  const nextYears: Record<string, AnnualYearPlan> = {};
+
+  for (const [yearKey, yearPlan] of Object.entries(state.years)) {
+    const usedIdsInYear = new Set<string>(
+      Object.values(yearPlan.months)
+        .map((m) => m.themeId)
+        .filter((id) => id !== themeId)
+    );
+    let yearChanged = false;
+    const nextMonths: Record<number, AnnualMonthAssignment> = { ...yearPlan.months };
+
+    for (let m = 1; m <= 12; m += 1) {
+      const assignment = nextMonths[m];
+      if (!assignment || assignment.themeId !== themeId) continue;
+      yearChanged = true;
+      const replacement =
+        remainingThemes.find((t) => !usedIdsInYear.has(t.id)) ?? remainingThemes[0];
+      usedIdsInYear.add(replacement.id);
+      nextMonths[m] = {
+        ...assignment,
+        themeId: replacement.id,
+        updatedAt: now,
+      };
+    }
+
+    nextYears[yearKey] = yearChanged
+      ? { ...yearPlan, months: nextMonths, updatedAt: now }
+      : yearPlan;
+  }
+
   return {
     state: {
       ...state,
-      themes: state.themes.filter((t) => t.id !== themeId),
+      themes: remainingThemes,
+      years: nextYears,
     },
     deleted: true,
   };
@@ -1585,23 +1845,49 @@ export function updateStudyInAnnualTheme(
 export function deleteStudyFromAnnualTheme(
   state: AnnualPlanningState,
   themeId: string,
-  studyId: string
+  studyId: string,
+  options?: { allowDeleteInUse?: boolean }
 ): { state: AnnualPlanningState; deleted: boolean; reason?: string } {
   const theme = state.themes.find((t) => t.id === themeId);
   if (!theme) return { state, deleted: false, reason: 'Tema não encontrado.' };
-  if (theme.studies.length <= 1) {
-    return {
-      state,
-      deleted: false,
-      reason: 'Cada tema precisa manter pelo menos 1 sugestão de estudo.',
-    };
+  if (!theme.studies.some((s) => s.id === studyId)) {
+    return { state, deleted: false, reason: 'Sugestão de encontro não encontrada.' };
   }
-  if (isStudyUsedInAnyYear(state, themeId, studyId)) {
+  const inUse = isStudyUsedInAnyYear(state, themeId, studyId);
+  if (inUse && !options?.allowDeleteInUse) {
     return {
       state,
       deleted: false,
       reason: 'Este estudo está selecionado em um mês do planejamento anual.',
     };
+  }
+
+  const now = new Date().toISOString();
+  const nextYears: Record<string, AnnualYearPlan> = {};
+  for (const [yearKey, yearPlan] of Object.entries(state.years)) {
+    let yearChanged = false;
+    const nextMonths: Record<number, AnnualMonthAssignment> = { ...yearPlan.months };
+    for (let m = 1; m <= 12; m += 1) {
+      const assignment = nextMonths[m];
+      if (!assignment || assignment.themeId !== themeId) continue;
+      const hasLinkedStudy =
+        assignment.studyId === studyId ||
+        Boolean(assignment.studies?.some((s) => s.suggestionId === studyId));
+      if (!hasLinkedStudy) continue;
+      yearChanged = true;
+      const nextStudies = assignment.studies?.map((s) =>
+        s.suggestionId === studyId ? { ...s, suggestionId: undefined } : s
+      );
+      nextMonths[m] = {
+        ...assignment,
+        studyId: assignment.studyId === studyId ? '' : assignment.studyId,
+        ...(nextStudies ? { studies: nextStudies } : {}),
+        updatedAt: now,
+      };
+    }
+    nextYears[yearKey] = yearChanged
+      ? { ...yearPlan, months: nextMonths, updatedAt: now }
+      : yearPlan;
   }
 
   return {
@@ -1610,6 +1896,7 @@ export function deleteStudyFromAnnualTheme(
       themes: state.themes.map((t) =>
         t.id === themeId ? { ...t, studies: t.studies.filter((s) => s.id !== studyId) } : t
       ),
+      years: nextYears,
     },
     deleted: true,
   };
@@ -2485,4 +2772,87 @@ export function findDuplicateCalendarDevotionalEvents(
       normalizeDuplicateTextKey(evt.title) === key
   );
 }
+
+/**
+ * Returns monthly themes available for selection in `targetMonth` of `year`.
+ * Any theme already selected in another month of the same year is excluded
+ * so no monthly theme repeats across months (always preserving `targetMonth`'s own theme).
+ */
+export function getAvailableThemesForMonth(
+  state: AnnualPlanningState,
+  year: number,
+  targetMonth: number
+): AnnualThemeLibraryItem[] {
+  const safeYear = clampCalendarYear(year);
+  const currentResolved = resolveAnnualMonthDisplay(state, safeYear, targetMonth);
+  const usedThemeIds = new Set<string>();
+  const usedThemeKeys = new Set<string>();
+
+  for (let m = 1; m <= 12; m += 1) {
+    if (m === targetMonth) continue;
+    const resolved = resolveAnnualMonthDisplay(state, safeYear, m);
+    if (resolved.themeId) usedThemeIds.add(resolved.themeId);
+    const titleKey = normalizeDuplicateTextKey(resolved.themeTitle);
+    if (titleKey.length >= 2) usedThemeKeys.add(titleKey);
+  }
+
+  return state.themes.filter((theme) => {
+    if (theme.id === currentResolved.themeId) return true;
+    if (usedThemeIds.has(theme.id)) return false;
+    const key = normalizeDuplicateTextKey(theme.title);
+    if (key.length >= 2 && usedThemeKeys.has(key)) return false;
+    return true;
+  });
+}
+
+/**
+ * Returns devotional suggestions linked to `targetMonth`'s chosen monthly theme
+ * that are NOT already used in any other encontro of the same month or any other month
+ * of `year` (always keeping the suggestion currently assigned to `targetItemId`).
+ */
+export function getAvailableSuggestionsForStudyItem(
+  state: AnnualPlanningState,
+  year: number,
+  targetMonth: number,
+  targetItemId: string,
+  explicitThemeId?: string
+): AnnualStudySuggestion[] {
+  const safeYear = clampCalendarYear(year);
+  const currentResolved = resolveAnnualMonthDisplay(state, safeYear, targetMonth);
+  const themeId = explicitThemeId || currentResolved.themeId;
+  const theme = state.themes.find((t) => t.id === themeId);
+  if (!theme) return [];
+
+  const currentItem = currentResolved.studies.find((s) => s.id === targetItemId);
+  const currentSuggestionId = currentItem?.suggestionId;
+  const currentItemTitleKey = normalizeDuplicateTextKey(currentItem?.title);
+
+  const usedSuggestionIds = new Set<string>();
+  const usedTitleKeys = new Set<string>();
+
+  for (let m = 1; m <= 12; m += 1) {
+    const resolved = resolveAnnualMonthDisplay(state, safeYear, m);
+    for (const studyItem of resolved.studies) {
+      if (m === targetMonth && studyItem.id === targetItemId) continue;
+      if (normalizeAnnualItemActivityType(studyItem.activityType) !== 'study') continue;
+      if (studyItem.suggestionId) usedSuggestionIds.add(studyItem.suggestionId);
+      const key = normalizeDuplicateTextKey(studyItem.title);
+      if (key.length >= 3) usedTitleKeys.add(key);
+    }
+  }
+
+  return theme.studies.filter((suggestion) => {
+    const suggestionKey = normalizeDuplicateTextKey(suggestion.title);
+    if (
+      (currentSuggestionId && suggestion.id === currentSuggestionId) ||
+      (currentItemTitleKey.length >= 3 && suggestionKey === currentItemTitleKey)
+    ) {
+      return true;
+    }
+    if (usedSuggestionIds.has(suggestion.id)) return false;
+    if (suggestionKey.length >= 3 && usedTitleKeys.has(suggestionKey)) return false;
+    return true;
+  });
+}
+
 

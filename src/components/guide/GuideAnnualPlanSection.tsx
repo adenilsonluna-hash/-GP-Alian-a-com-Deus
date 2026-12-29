@@ -17,6 +17,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Search,
   Sparkles,
   Trash2,
   X,
@@ -50,6 +51,8 @@ import {
   findDuplicateDevotionalUsage,
   findDuplicateMonthThemeUsage,
   getAvailablePlanningYears,
+  getAvailableSuggestionsForStudyItem,
+  getAvailableThemesForMonth,
   getBirthdayCelebrationMonthsForScope,
   isStudyUsedInAnyYear,
   isThemeUsedInAnyYear,
@@ -89,8 +92,29 @@ interface GuideAnnualPlanSectionProps {
   onNotify?: (message: string) => void;
 }
 
-const COLLAPSED_STUDIES_PREVIEW = 5;
-const SHORT_MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const SHORT_MONTHS = [
+  'Jan',
+  'Fev',
+  'Mar',
+  'Abr',
+  'Mai',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Set',
+  'Out',
+  'Nov',
+  'Dez',
+];
+
+const FIELD_INPUT_CLASS =
+  'min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-3 py-1.5 text-sm font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25';
+
+const FIELD_SELECT_CLASS =
+  'min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25';
+
+const DETAIL_FIELD_CLASS =
+  'w-full rounded-lg border border-[#cbb78c] bg-white px-3 py-2 text-xs font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25';
 
 type AnnualFormDisplayMode = 'none' | 'monthly' | 'annual';
 
@@ -128,9 +152,11 @@ export function GuideAnnualPlanSection({
   const [selectedMonth, setSelectedMonth] = useState<number>(1);
   const [monthSnapshots, setMonthSnapshots] = useState<Record<string, AnnualMonthAssignment>>({});
   const [expandedStudyKey, setExpandedStudyKey] = useState<string | null>(null);
-  const [expandedLongMonths, setExpandedLongMonths] = useState<Record<number, boolean>>({});
   const [editingMonthTheme, setEditingMonthTheme] = useState<number | null>(null);
   const [monthThemeTitleDraft, setMonthThemeTitleDraft] = useState('');
+  const [monthThemeEditScope, setMonthThemeEditScope] = useState<'library' | 'month'>('library');
+  const [confirmDeleteThemeKey, setConfirmDeleteThemeKey] = useState<string | null>(null);
+  const [confirmDeleteStudyKey, setConfirmDeleteStudyKey] = useState<string | null>(null);
   const [confirmedDuplicateKeys, setConfirmedDuplicateKeys] = useState<Record<string, boolean>>({});
   const [duplicatePrompt, setDuplicatePrompt] = useState<{
     title: string;
@@ -141,6 +167,47 @@ export function GuideAnnualPlanSection({
     onChangeChoice?: () => void;
     onKeepChoice: () => void;
   } | null>(null);
+
+  // Modal: New Year
+  const [newYearModalOpen, setNewYearModalOpen] = useState(false);
+  const [newYearValue, setNewYearValue] = useState<number>(() => planningYear + 1);
+  const [newYearMode, setNewYearMode] = useState<'default' | 'clone'>('default');
+
+  // Modal: New Principal Theme
+  const [newThemeModalOpen, setNewThemeModalOpen] = useState(false);
+  const [newThemeTargetMonth, setNewThemeTargetMonth] = useState<number | null>(null);
+  const [newThemeTitle, setNewThemeTitle] = useState('');
+  const [newThemeStudyTitle, setNewThemeStudyTitle] = useState('');
+  const [newThemeBibleRef, setNewThemeBibleRef] = useState('');
+  const [newThemeDescription, setNewThemeDescription] = useState('');
+  const [newThemeObjective, setNewThemeObjective] = useState('');
+
+  // Modal: Manage All Monthly Themes Library
+  const [manageAllThemesOpen, setManageAllThemesOpen] = useState(false);
+  const [themeLibrarySearch, setThemeLibrarySearch] = useState('');
+  const [editingLibraryThemeId, setEditingLibraryThemeId] = useState<string | null>(null);
+  const [editingLibraryThemeDraft, setEditingLibraryThemeDraft] = useState('');
+
+  // Modal: Manage Theme & Studies
+  const [manageThemeId, setManageThemeId] = useState<string | null>(null);
+  const [editingThemeHeaderTitle, setEditingThemeHeaderTitle] = useState('');
+  const [isEditingThemeHeader, setIsEditingThemeHeader] = useState(false);
+  const [showAddStudyForm, setShowAddStudyForm] = useState(false);
+  const [newStudyDraft, setNewStudyDraft] = useState({
+    title: '',
+    bibleRef: '',
+    description: '',
+    objective: '',
+  });
+  const [editingStudyId, setEditingStudyId] = useState<string | null>(null);
+  const [editStudyDraft, setEditStudyDraft] = useState({
+    title: '',
+    bibleRef: '',
+    description: '',
+    objective: '',
+  });
+  const [modalFeedback, setModalFeedback] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const selectableCategories = useMemo(
     () => getSelectableEventCategories(calendarCategories),
@@ -165,38 +232,34 @@ export function GuideAnnualPlanSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusMonthRequest?.token]);
 
-  // New year modal
-  const [newYearModalOpen, setNewYearModalOpen] = useState(false);
-  const [newYearValue, setNewYearValue] = useState<number>(() => planningYear + 1);
-  const [newYearMode, setNewYearMode] = useState<'default' | 'clone'>('default');
-
-  // New theme modal
-  const [newThemeModalOpen, setNewThemeModalOpen] = useState(false);
-  const [newThemeTitle, setNewThemeTitle] = useState('');
-  const [newThemeStudyTitle, setNewThemeStudyTitle] = useState('');
-  const [newThemeBibleRef, setNewThemeBibleRef] = useState('');
-  const [newThemeDescription, setNewThemeDescription] = useState('');
-  const [newThemeObjective, setNewThemeObjective] = useState('');
-
-  // Manage theme & studies modal
-  const [manageThemeId, setManageThemeId] = useState<string | null>(null);
-  const [themeTitleEditDraft, setThemeTitleEditDraft] = useState('');
-  const [editingStudyId, setEditingStudyId] = useState<string | null>(null);
-  const [studyEditDraft, setStudyEditDraft] = useState({
-    title: '',
-    bibleRef: '',
-    description: '',
-    objective: '',
-  });
-  const [newStudyOpen, setNewStudyOpen] = useState(false);
-  const [newStudyDraft, setNewStudyDraft] = useState({
-    title: '',
-    bibleRef: '',
-    description: '',
-    objective: '',
-  });
-  const [manageError, setManageError] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  useEffect(() => {
+    if (!newYearModalOpen && !newThemeModalOpen && !manageThemeId && !manageAllThemesOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (manageThemeId) {
+          setManageThemeId(null);
+          setIsEditingThemeHeader(false);
+          setShowAddStudyForm(false);
+          setEditingStudyId(null);
+          setConfirmDeleteThemeKey(null);
+          setConfirmDeleteStudyKey(null);
+          setModalFeedback(null);
+        } else if (newThemeModalOpen) {
+          setNewThemeModalOpen(false);
+          setNewThemeTargetMonth(null);
+        } else if (manageAllThemesOpen) {
+          setManageAllThemesOpen(false);
+          setEditingLibraryThemeId(null);
+          setConfirmDeleteThemeKey(null);
+        } else if (newYearModalOpen) {
+          setNewYearModalOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [newYearModalOpen, newThemeModalOpen, manageThemeId, manageAllThemesOpen]);
 
   const availableYears = useMemo(
     () => getAvailablePlanningYears(annualPlanning, activeCalendarYear),
@@ -234,7 +297,11 @@ export function GuideAnnualPlanSection({
     onNotify?.(msg);
     window.setTimeout(() => {
       setStatusMessage((prev) => (prev === msg ? null : prev));
-    }, 3800);
+    }, 4200);
+  };
+
+  const handleToggleFormMode = (target: 'monthly' | 'annual') => {
+    setFormMode((prev) => (prev === target ? 'none' : target));
   };
 
   const handleOpenNewYearModal = () => {
@@ -262,10 +329,194 @@ export function GuideAnnualPlanSection({
     );
   };
 
+  const handleOpenNewThemeModal = (targetMonth: number | null = null) => {
+    setNewThemeTargetMonth(targetMonth);
+    setNewThemeModalOpen(true);
+  };
+
+  const handleCreateTheme = (e: FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = newThemeTitle.trim();
+    if (!cleanTitle) return;
+    const { state: withNewTheme, createdTheme } = addAnnualTheme(annualPlanning, cleanTitle, {
+      title: newThemeStudyTitle.trim(),
+      bibleRef: newThemeBibleRef.trim(),
+      description: newThemeDescription.trim(),
+      objective: newThemeObjective.trim(),
+    });
+    if (!createdTheme) return;
+    const finalState =
+      newThemeTargetMonth !== null
+        ? selectAnnualMonthTheme(withNewTheme, planningYear, newThemeTargetMonth, createdTheme.id, {
+            avoidUsedSuggestions: true,
+          })
+        : withNewTheme;
+    onUpdateAnnualPlanning(finalState);
+    setNewThemeTitle('');
+    setNewThemeStudyTitle('');
+    setNewThemeBibleRef('');
+    setNewThemeDescription('');
+    setNewThemeObjective('');
+    setNewThemeModalOpen(false);
+    const assignedMonthName =
+      newThemeTargetMonth !== null ? ANNUAL_MONTH_NAMES[newThemeTargetMonth - 1]?.name : null;
+    setNewThemeTargetMonth(null);
+    announce(
+      assignedMonthName
+        ? `Tema "${createdTheme.number}. ${createdTheme.title}" criado e aplicado em ${assignedMonthName}.`
+        : `Tema "${createdTheme.number}. ${createdTheme.title}" adicionado à biblioteca.`
+    );
+  };
+
+  const handleOpenManageTheme = (
+    theme: AnnualThemeLibraryItem,
+    options?: { openAddForm?: boolean; editStudyId?: string }
+  ) => {
+    setManageThemeId(theme.id);
+    setEditingThemeHeaderTitle(theme.title);
+    setIsEditingThemeHeader(false);
+    setShowAddStudyForm(Boolean(options?.openAddForm));
+    if (options?.editStudyId) {
+      const targetStudy = theme.studies.find((s) => s.id === options.editStudyId);
+      if (targetStudy) {
+        setEditingStudyId(targetStudy.id);
+        setEditStudyDraft({
+          title: targetStudy.title,
+          bibleRef: targetStudy.bibleRef,
+          description: targetStudy.description,
+          objective: targetStudy.objective,
+        });
+      } else {
+        setEditingStudyId(null);
+      }
+    } else {
+      setEditingStudyId(null);
+    }
+    setConfirmDeleteThemeKey(null);
+    setConfirmDeleteStudyKey(null);
+    setModalFeedback(null);
+    setNewStudyDraft({ title: '', bibleRef: '', description: '', objective: '' });
+  };
+
+  const handleCloseManageTheme = () => {
+    setManageThemeId(null);
+    setIsEditingThemeHeader(false);
+    setShowAddStudyForm(false);
+    setEditingStudyId(null);
+    setConfirmDeleteThemeKey(null);
+    setConfirmDeleteStudyKey(null);
+    setModalFeedback(null);
+  };
+
+  const handleSaveThemeHeaderTitle = () => {
+    if (!managedTheme) return;
+    const clean = editingThemeHeaderTitle.trim();
+    if (!clean) return;
+    const nextState = updateAnnualThemeTitle(annualPlanning, managedTheme.id, clean);
+    onUpdateAnnualPlanning(nextState);
+    setIsEditingThemeHeader(false);
+    setModalFeedback('Nome do tema atualizado na biblioteca.');
+    announce('Nome do tema atualizado na biblioteca.');
+  };
+
+  const handleDeleteThemeById = (themeId: string, closeManagedModal = false) => {
+    const result = deleteAnnualTheme(annualPlanning, themeId, { allowDeleteInUse: true });
+    if (!result.deleted) {
+      setModalFeedback(result.reason ?? 'Não foi possível excluir este tema.');
+      announce(result.reason ?? 'Não foi possível excluir este tema.');
+      return;
+    }
+    onUpdateAnnualPlanning(result.state);
+    setConfirmDeleteThemeKey(null);
+    if (closeManagedModal || manageThemeId === themeId) {
+      handleCloseManageTheme();
+    }
+    announce('Tema do mês excluído da biblioteca.');
+  };
+
+  const handleSaveLibraryThemeTitle = (themeId: string) => {
+    const clean = editingLibraryThemeDraft.trim();
+    if (!clean) return;
+    const nextState = updateAnnualThemeTitle(annualPlanning, themeId, clean);
+    onUpdateAnnualPlanning(nextState);
+    setEditingLibraryThemeId(null);
+    announce('Tema do mês atualizado na biblioteca.');
+  };
+
+  const handleAddStudyToManagedTheme = (e: FormEvent) => {
+    e.preventDefault();
+    if (!managedTheme || !newStudyDraft.title.trim()) return;
+    const { state: nextState, createdStudy } = addStudyToAnnualTheme(
+      annualPlanning,
+      managedTheme.id,
+      newStudyDraft
+    );
+    if (!createdStudy) return;
+    onUpdateAnnualPlanning(nextState);
+    setNewStudyDraft({ title: '', bibleRef: '', description: '', objective: '' });
+    setShowAddStudyForm(false);
+    setModalFeedback('Nova sugestão de encontro adicionada ao tema.');
+    announce('Nova sugestão de encontro adicionada ao tema.');
+  };
+
+  const handleStartEditStudy = (study: AnnualStudySuggestion) => {
+    setEditingStudyId(study.id);
+    setEditStudyDraft({
+      title: study.title,
+      bibleRef: study.bibleRef,
+      description: study.description,
+      objective: study.objective,
+    });
+    setModalFeedback(null);
+  };
+
+  const handleSaveEditedStudy = (studyId: string) => {
+    if (!managedTheme || !editStudyDraft.title.trim()) return;
+    const nextState = updateStudyInAnnualTheme(
+      annualPlanning,
+      managedTheme.id,
+      studyId,
+      editStudyDraft
+    );
+    onUpdateAnnualPlanning(nextState);
+    setEditingStudyId(null);
+    setModalFeedback('Sugestão de encontro atualizada.');
+    announce('Sugestão de encontro atualizada.');
+  };
+
+  const handleDeleteStudyFromThemeById = (themeId: string, studyId: string) => {
+    const result = deleteStudyFromAnnualTheme(annualPlanning, themeId, studyId, {
+      allowDeleteInUse: true,
+    });
+    if (!result.deleted) {
+      setModalFeedback(result.reason ?? 'Não foi possível excluir este subtema.');
+      announce(result.reason ?? 'Não foi possível excluir este subtema.');
+      return;
+    }
+    onUpdateAnnualPlanning(result.state);
+    setConfirmDeleteStudyKey(null);
+    setModalFeedback('Subtema / sugestão de encontro excluído.');
+    announce('Subtema / sugestão de encontro excluído.');
+  };
+
+  const handleReorderThemeStudy = (studyId: string, direction: 'up' | 'down') => {
+    if (!managedTheme) return;
+    const nextState = reorderAnnualThemeStudies(
+      annualPlanning,
+      managedTheme.id,
+      studyId,
+      direction
+    );
+    onUpdateAnnualPlanning(nextState);
+  };
+
   const applyMonthThemeSelection = (month: number, nextThemeId: string) => {
-    const nextState = selectAnnualMonthTheme(annualPlanning, planningYear, month, nextThemeId);
+    const nextState = selectAnnualMonthTheme(annualPlanning, planningYear, month, nextThemeId, {
+      avoidUsedSuggestions: true,
+    });
     onUpdateAnnualPlanning(nextState);
     setEditingMonthTheme(null);
+    setConfirmDeleteThemeKey(null);
     const monthName = ANNUAL_MONTH_NAMES[month - 1]?.name ?? `Mês ${month}`;
     announce(`Tema de ${monthName} (${planningYear}) atualizado e sincronizado.`);
   };
@@ -313,7 +564,8 @@ export function GuideAnnualPlanSection({
       month,
       frequency,
       studyWeekday,
-      customCount
+      customCount,
+      { autoFillFromTheme: true }
     );
     onUpdateAnnualPlanning(nextState);
     const resolved = resolveAnnualMonthDisplay(nextState, planningYear, month);
@@ -338,7 +590,8 @@ export function GuideAnnualPlanSection({
       month,
       'personalizado',
       studyWeekday,
-      clamped
+      clamped,
+      { autoFillFromTheme: true }
     );
     onUpdateAnnualPlanning(nextState);
   };
@@ -523,7 +776,6 @@ export function GuideAnnualPlanSection({
     );
     if (!createdItem) return;
     onUpdateAnnualPlanning(nextState);
-    setExpandedLongMonths((prev) => ({ ...prev, [month]: true }));
     const monthName = ANNUAL_MONTH_NAMES[month - 1]?.name ?? `Mês ${month}`;
     announce(
       `Encontro ${String(createdItem.order).padStart(2, '0')} adicionado em ${monthName} (${planningYear}).`
@@ -551,23 +803,38 @@ export function GuideAnnualPlanSection({
     onUpdateAnnualPlanning(nextState);
   };
 
-  const handleStartEditMonthThemeTitle = (month: number, currentTitle: string) => {
+  const handleStartEditMonthThemeTitle = (
+    month: number,
+    currentTitle: string,
+    scope: 'library' | 'month' = 'library'
+  ) => {
     setEditingMonthTheme(month);
+    setMonthThemeEditScope(scope);
     setMonthThemeTitleDraft(currentTitle);
+    setConfirmDeleteThemeKey(null);
   };
 
-  const applyMonthThemeTitle = (month: number, cleanTitle: string) => {
-    const nextState = updateAnnualMonthAssignment(annualPlanning, planningYear, month, {
-      customThemeTitle: cleanTitle,
-    });
+  const applyMonthThemeTitle = (month: number, cleanTitle: string, selectedThemeId?: string) => {
+    let nextState = annualPlanning;
+    if (monthThemeEditScope === 'library' && selectedThemeId) {
+      nextState = updateAnnualThemeTitle(nextState, selectedThemeId, cleanTitle);
+      nextState = updateAnnualMonthAssignment(nextState, planningYear, month, {
+        customThemeTitle: '',
+      });
+    } else {
+      nextState = updateAnnualMonthAssignment(nextState, planningYear, month, {
+        customThemeTitle: cleanTitle,
+      });
+    }
     onUpdateAnnualPlanning(nextState);
     setEditingMonthTheme(null);
     const monthName = ANNUAL_MONTH_NAMES[month - 1]?.name ?? `Mês ${month}`;
-    announce(`Título do tema de ${monthName} (${planningYear}) atualizado.`);
+    announce(`Tema do mês de ${monthName} (${planningYear}) atualizado.`);
   };
 
-  const handleSaveMonthThemeTitle = (month: number) => {
+  const handleSaveMonthThemeTitle = (month: number, selectedThemeId?: string) => {
     const cleanTitle = monthThemeTitleDraft.trim();
+    if (!cleanTitle) return;
     const duplicateMatches = findDuplicateMonthThemeUsage(annualPlanning, planningYear, month, {
       themeTitle: cleanTitle,
     });
@@ -588,12 +855,12 @@ export function GuideAnnualPlanSection({
             ...prev,
             [`theme:${planningYear}:${month}:${normalizeDuplicateTextKey(cleanTitle)}`]: true,
           }));
-          applyMonthThemeTitle(month, cleanTitle);
+          applyMonthThemeTitle(month, cleanTitle, selectedThemeId);
         },
       });
       return;
     }
-    applyMonthThemeTitle(month, cleanTitle);
+    applyMonthThemeTitle(month, cleanTitle, selectedThemeId);
   };
 
   const handleResetMonthThemeTitle = (month: number) => {
@@ -602,119 +869,6 @@ export function GuideAnnualPlanSection({
     });
     onUpdateAnnualPlanning(nextState);
     setEditingMonthTheme(null);
-  };
-
-  const handleCreateNewTheme = (e: FormEvent) => {
-    e.preventDefault();
-    if (!newThemeTitle.trim()) return;
-    const { state: nextState, createdTheme } = addAnnualTheme(annualPlanning, newThemeTitle, {
-      title: newThemeStudyTitle,
-      bibleRef: newThemeBibleRef,
-      description: newThemeDescription,
-      objective: newThemeObjective,
-    });
-    if (!createdTheme) return;
-    onUpdateAnnualPlanning(nextState);
-    setNewThemeTitle('');
-    setNewThemeStudyTitle('');
-    setNewThemeBibleRef('');
-    setNewThemeDescription('');
-    setNewThemeObjective('');
-    setNewThemeModalOpen(false);
-    announce(`Tema "${createdTheme.number}. ${createdTheme.title}" adicionado à biblioteca.`);
-  };
-
-  const handleOpenManageTheme = (theme: AnnualThemeLibraryItem) => {
-    setManageThemeId(theme.id);
-    setThemeTitleEditDraft(theme.title);
-    setEditingStudyId(null);
-    setNewStudyOpen(false);
-    setManageError(null);
-  };
-
-  const handleSaveManagedThemeTitle = () => {
-    if (!managedTheme || !themeTitleEditDraft.trim()) return;
-    const nextState = updateAnnualThemeTitle(annualPlanning, managedTheme.id, themeTitleEditDraft);
-    onUpdateAnnualPlanning(nextState);
-    announce('Nome do tema atualizado na biblioteca.');
-  };
-
-  const handleDeleteManagedTheme = () => {
-    if (!managedTheme) return;
-    const result = deleteAnnualTheme(annualPlanning, managedTheme.id);
-    if (!result.deleted) {
-      setManageError(result.reason ?? 'Não foi possível excluir este tema.');
-      return;
-    }
-    onUpdateAnnualPlanning(result.state);
-    setManageThemeId(null);
-    announce('Tema personalizado excluído da biblioteca.');
-  };
-
-  const handleStartEditStudy = (study: AnnualStudySuggestion) => {
-    setEditingStudyId(study.id);
-    setStudyEditDraft({
-      title: study.title,
-      bibleRef: study.bibleRef,
-      description: study.description,
-      objective: study.objective,
-    });
-    setManageError(null);
-  };
-
-  const handleSaveEditStudy = (studyId: string) => {
-    if (!managedTheme || !studyEditDraft.title.trim()) return;
-    const nextState = updateStudyInAnnualTheme(
-      annualPlanning,
-      managedTheme.id,
-      studyId,
-      studyEditDraft
-    );
-    onUpdateAnnualPlanning(nextState);
-    setEditingStudyId(null);
-    announce('Sugestão de estudo atualizada.');
-  };
-
-  const handleAddStudyToManagedTheme = (e: FormEvent) => {
-    e.preventDefault();
-    if (!managedTheme || !newStudyDraft.title.trim()) return;
-    const { state: nextState, createdStudy } = addStudyToAnnualTheme(
-      annualPlanning,
-      managedTheme.id,
-      newStudyDraft
-    );
-    if (!createdStudy) return;
-    onUpdateAnnualPlanning(nextState);
-    setNewStudyDraft({ title: '', bibleRef: '', description: '', objective: '' });
-    setNewStudyOpen(false);
-    announce('Nova sugestão de estudo adicionada ao tema.');
-  };
-
-  const handleDeleteStudy = (studyId: string) => {
-    if (!managedTheme) return;
-    const result = deleteStudyFromAnnualTheme(annualPlanning, managedTheme.id, studyId);
-    if (!result.deleted) {
-      setManageError(result.reason ?? 'Não foi possível excluir este estudo.');
-      return;
-    }
-    onUpdateAnnualPlanning(result.state);
-    setManageError(null);
-    announce('Sugestão de estudo removida.');
-  };
-
-  const handleReorderStudy = (studyId: string, direction: 'up' | 'down') => {
-    if (!managedTheme) return;
-    const nextState = reorderAnnualThemeStudies(
-      annualPlanning,
-      managedTheme.id,
-      studyId,
-      direction
-    );
-    onUpdateAnnualPlanning(nextState);
-  };
-
-  const handleToggleFormMode = (mode: 'monthly' | 'annual') => {
-    setFormMode((prev) => (prev === mode ? 'none' : mode));
   };
 
   const handleOpenMonthDirectly = (month: number) => {
@@ -861,19 +1015,15 @@ export function GuideAnnualPlanSection({
       MONTHLY_STUDY_FREQUENCY_OPTIONS.find((opt) => opt.id === activeFrequency)?.label ?? null;
     const monthStudies = resolved.studies;
     const daysInMonth = new Date(planningYear, month, 0).getDate();
-    const isLongList = monthStudies.length > COLLAPSED_STUDIES_PREVIEW + 1;
-    const isMonthListExpanded = Boolean(expandedLongMonths[month]);
-    const visibleStudies =
-      isLongList && !isMonthListExpanded
-        ? monthStudies.slice(0, COLLAPSED_STUDIES_PREVIEW)
-        : monthStudies;
+    const visibleStudies = monthStudies;
+    const availableMonthThemes = getAvailableThemesForMonth(annualPlanning, planningYear, month);
 
     const monthThemeDup = findDuplicateMonthThemeUsage(annualPlanning, planningYear, month, {
       themeId: resolved.themeId,
       themeTitle: resolved.themeTitle,
     });
 
-    // PROTECTED READ-ONLY VIEW (once saved, stays protected until new planning or "Editar mês")
+    // PROTECTED READ-ONLY VIEW
     if (isMonthSaved) {
       return (
         <div
@@ -882,7 +1032,7 @@ export function GuideAnnualPlanSection({
           data-month-saved="true"
           className="grid grid-cols-1 gap-4 bg-[#fcfaf4]/70 p-4 transition-colors sm:p-5 lg:grid-cols-12 lg:gap-0 dark:bg-[#0f0e0a]"
         >
-          {/* COLUMN 1: 1. TEMA DO MÊS (Read-Only Saved Card) */}
+          {/* COLUMN 1: 1. TEMA DO MÊS (Read-Only) */}
           <div className="space-y-3 lg:col-span-4 lg:pr-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-baseline gap-2">
@@ -950,8 +1100,8 @@ export function GuideAnnualPlanSection({
             </div>
           </div>
 
-          {/* COLUMN 2: 2. ENCONTROS E COMEMORAÇÕES (Read-Only Saved Summary) */}
-          <div className="space-y-3 border-t border-[#ece2cc] pt-3.5 lg:col-span-8 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0 dark:border-[#2c2310]">
+          {/* COLUMN 2: 2. ENCONTROS E COMEMORAÇÕES (Read-Only) */}
+          <div className="space-y-3 border-t border-[#ece2cc] pt-4 lg:col-span-8 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0 dark:border-[#2c2310]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
                 <span className="font-bold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
@@ -1067,15 +1217,18 @@ export function GuideAnnualPlanSection({
                         <span>
                           Devocional repetido em{' '}
                           {devotionalDup
-                            .map((c) => `${c.monthName} (Encontro ${String(c.order).padStart(2, '0')})`)
+                            .map(
+                              (c) =>
+                                `${c.monthName} (Encontro ${String(c.order).padStart(2, '0')})`
+                            )
                             .join(', ')}
                         </span>
                       </p>
                     )}
 
                     {studyItem.bibleRef.trim() && (
-                      <p className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#7a540e] dark:text-[#d9b24c]">
-                        <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-[#7a540e] dark:text-[#d9b24c]">
+                        <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>{studyItem.bibleRef}</span>
                       </p>
                     )}
@@ -1101,7 +1254,7 @@ export function GuideAnnualPlanSection({
                     )}
 
                     {(studyItem.description.trim() || studyItem.objective.trim()) && (
-                      <div className="mt-1.5 space-y-0.5 text-[11px] text-[#5a5143] dark:text-[#bdb39c]">
+                      <div className="mt-1.5 space-y-1 text-xs leading-relaxed text-[#5a5143] dark:text-[#bdb39c]">
                         {studyItem.description.trim() && <p>{studyItem.description}</p>}
                         {studyItem.objective.trim() && (
                           <p>
@@ -1117,41 +1270,12 @@ export function GuideAnnualPlanSection({
                 );
               })}
             </div>
-
-            {isLongList && (
-              <button
-                type="button"
-                onClick={() =>
-                  setExpandedLongMonths((prev) => ({
-                    ...prev,
-                    [month]: !isMonthListExpanded,
-                  }))
-                }
-                data-testid={`annual-expand-all-studies-${code}`}
-                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#d6c8aa] bg-[#faf7f0]/60 px-3 py-1.5 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] dark:border-[#3e3115] dark:bg-[#141109] dark:text-[#d9b24c]"
-              >
-                {isMonthListExpanded ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5" />
-                    <span>Recolher lista de {name}</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="h-3.5 w-3.5" />
-                    <span>
-                      Mostrar todos os {monthStudies.length} encontros de {name} (+
-                      {monthStudies.length - COLLAPSED_STUDIES_PREVIEW} ocultos)
-                    </span>
-                  </>
-                )}
-              </button>
-            )}
           </div>
         </div>
       );
     }
 
-    // ACTIVE EDITING VIEW (unsaved month or unlocked via "Editar mês")
+    // ACTIVE EDITING VIEW
     return (
       <div
         key={month}
@@ -1159,7 +1283,7 @@ export function GuideAnnualPlanSection({
         data-month-saved="false"
         className="grid grid-cols-1 gap-4 p-4 transition-colors sm:p-5 lg:grid-cols-12 lg:gap-0"
       >
-        {/* COLUMN 1: 1. TEMA DO MÊS (single principal theme per month) */}
+        {/* COLUMN 1: 1. TEMA DO MÊS */}
         <div className="space-y-3 lg:col-span-4 lg:pr-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-baseline gap-2">
@@ -1170,35 +1294,37 @@ export function GuideAnnualPlanSection({
                 {name}
               </span>
             </div>
-            <span className="rounded-md bg-[#faf7f0] px-2 py-0.5 text-[11px] font-semibold text-[#9a6f18] dark:bg-[#1a150a] dark:text-[#d9b24c]">
+            <span className="rounded-md border border-[#d9b24c]/45 bg-[#faf7f0] px-2 py-0.5 text-[11px] font-semibold text-[#8a6012] dark:border-[#5a4619] dark:bg-[#1a150a] dark:text-[#f5dc8e]">
               Em edição
             </span>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-[#e6dcc6] bg-[#faf7f0]/50 p-3 dark:border-[#2c2310] dark:bg-[#141109]/60">
-            <label
-              htmlFor={`month-theme-select-${code}`}
-              className="block text-[10px] font-bold uppercase tracking-[0.14em] text-[#8a6012] dark:text-[#d9b24c]"
-            >
-              1. Tema do Mês
-            </label>
-            <select
-              id={`month-theme-select-${code}`}
-              data-testid={`annual-theme-select-${code}`}
-              value={selectedTheme?.id ?? ''}
-              onChange={(e) => handleSelectMonthTheme(month, e.target.value)}
-              className="min-h-[40px] w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-2 text-sm font-medium text-[#1e1b14] transition-colors focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e] dark:focus:border-[#d9b24c]"
-            >
-              {annualPlanning.themes.map((theme) => (
-                <option
-                  key={theme.id}
-                  value={theme.id}
-                  className="bg-white text-[#1e1b14] dark:bg-black dark:text-[#f5dc8e]"
-                >
-                  {theme.number}. {theme.title}
-                </option>
-              ))}
-            </select>
+          <div className="space-y-2.5 rounded-xl border border-[#e3d7bd] bg-[#faf7f0]/75 p-3.5 dark:border-[#2c2310] dark:bg-[#141109]/85">
+            <div>
+              <label
+                htmlFor={`month-theme-select-${code}`}
+                className="mb-1.5 block text-[11px] font-bold uppercase tracking-[0.12em] text-[#7a540e] dark:text-[#d9b24c]"
+              >
+                1. Tema do Mês
+              </label>
+              <select
+                id={`month-theme-select-${code}`}
+                data-testid={`annual-theme-select-${code}`}
+                value={selectedTheme?.id ?? ''}
+                onChange={(e) => handleSelectMonthTheme(month, e.target.value)}
+                className={FIELD_INPUT_CLASS}
+              >
+                {availableMonthThemes.map((theme) => (
+                  <option
+                    key={theme.id}
+                    value={theme.id}
+                    className="bg-white text-[#1e1b14] dark:bg-black dark:text-[#f5dc8e]"
+                  >
+                    {theme.number}. {theme.title}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {monthThemeDup.length > 0 && (
               <div
@@ -1213,32 +1339,47 @@ export function GuideAnnualPlanSection({
               </div>
             )}
 
-            {/* Optional month-specific display title override */}
+            {/* Inline Edit / Add / Delete controls for Tema do Mês */}
             {isEditingThemeName ? (
               <div className="flex flex-col gap-2 rounded-lg border border-[#dfd2b5] bg-white p-2.5 dark:border-[#3e3115] dark:bg-black">
                 <label className="text-[11px] font-semibold text-[#7a540e] dark:text-[#d9b24c]">
-                  Título exibido apenas em {name} ({planningYear})
+                  {monthThemeEditScope === 'library'
+                    ? `Editar tema nº ${selectedTheme?.number ?? ''} na biblioteca`
+                    : `Título exibido apenas em ${name} (${planningYear})`}
                 </label>
                 <input
                   type="text"
+                  data-testid={`annual-edit-theme-input-${code}`}
                   value={monthThemeTitleDraft}
                   onChange={(e) => setMonthThemeTitleDraft(e.target.value)}
-                  className="min-h-[36px] w-full rounded-md border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
+                  className={DETAIL_FIELD_CLASS}
                 />
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#5a5143] dark:text-[#c8bfa8]">
+                  <input
+                    type="checkbox"
+                    checked={monthThemeEditScope === 'month'}
+                    onChange={(e) =>
+                      setMonthThemeEditScope(e.target.checked ? 'month' : 'library')
+                    }
+                    className="h-3.5 w-3.5 accent-[#9a6f18] dark:accent-[#d9b24c]"
+                  />
+                  <span>Personalizar somente em {name}</span>
+                </label>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => handleSaveMonthThemeTitle(month)}
-                    className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap rounded-md bg-[#9a6f18] px-3 py-1 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                    data-testid={`annual-save-theme-edit-${code}`}
+                    onClick={() => handleSaveMonthThemeTitle(month, selectedTheme?.id)}
+                    className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-md bg-[#9a6f18] px-3 py-1 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
                   >
                     <Save className="h-3 w-3" />
-                    Aplicar
+                    Salvar
                   </button>
                   {hasCustomThemeTitle && (
                     <button
                       type="button"
                       onClick={() => handleResetMonthThemeTitle(month)}
-                      className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap rounded-md border border-[#dfd2b5] px-2.5 py-1 text-xs font-medium text-[#5a5143] hover:bg-[#f2ead9] dark:border-[#3e3115] dark:text-[#c8bfa8]"
+                      className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-md border border-[#dfd2b5] px-2.5 py-1 text-xs font-medium text-[#5a5143] hover:bg-[#f2ead9] dark:border-[#3e3115] dark:text-[#c8bfa8]"
                     >
                       <RotateCcw className="h-3 w-3" />
                       Usar padrão
@@ -1247,47 +1388,112 @@ export function GuideAnnualPlanSection({
                   <button
                     type="button"
                     onClick={() => setEditingMonthTheme(null)}
-                    className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs text-[#6b6050] hover:text-[#1e1b14] dark:text-[#a89e8a]"
+                    className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs text-[#6b6050] hover:text-[#1e1b14] dark:text-[#a89e8a]"
                   >
                     Cancelar
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
-                <span className="text-[#6b6050] dark:text-[#a89e8a]">
-                  {hasCustomThemeTitle ? (
-                    <>
-                      Personalizado:{' '}
-                      <strong className="font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
-                        {resolved.themeTitle}
-                      </strong>
-                    </>
-                  ) : (
-                    <>
-                      Tema nº {selectedTheme?.number} · {selectedTheme?.studies.length ?? 0}{' '}
-                      sugestões
-                    </>
+              <div className="space-y-2 pt-0.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#6b6050] dark:text-[#a89e8a]">
+                    {hasCustomThemeTitle ? (
+                      <>
+                        Personalizado:{' '}
+                        <strong className="font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
+                          {resolved.themeTitle}
+                        </strong>
+                      </>
+                    ) : (
+                      <>
+                        Tema nº {selectedTheme?.number} · {selectedTheme?.studies.length ?? 0}{' '}
+                        {selectedTheme?.studies.length === 1 ? 'sugestão' : 'sugestões'}
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <button
+                    type="button"
+                    data-testid={`annual-edit-theme-btn-${code}`}
+                    onClick={() =>
+                      handleStartEditMonthThemeTitle(
+                        month,
+                        resolved.themeTitle,
+                        hasCustomThemeTitle ? 'month' : 'library'
+                      )
+                    }
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#8a6012] hover:underline dark:text-[#d9b24c]"
+                  >
+                    <Edit3 className="h-3 w-3 shrink-0" />
+                    <span>Editar</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`annual-add-theme-inline-btn-${code}`}
+                    onClick={() => handleOpenNewThemeModal(month)}
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#8a6012] hover:underline dark:text-[#d9b24c]"
+                  >
+                    <Plus className="h-3 w-3 shrink-0" />
+                    <span>Adicionar</span>
+                  </button>
+                  {selectedTheme && annualPlanning.themes.length > 1 && (
+                    <button
+                      type="button"
+                      data-testid={`annual-delete-theme-inline-btn-${code}`}
+                      onClick={() =>
+                        setConfirmDeleteThemeKey(
+                          confirmDeleteThemeKey === `month:${code}:${selectedTheme.id}`
+                            ? null
+                            : `month:${code}:${selectedTheme.id}`
+                        )
+                      }
+                      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-red-700 hover:underline dark:text-red-400"
+                    >
+                      <Trash2 className="h-3 w-3 shrink-0" />
+                      <span>Excluir</span>
+                    </button>
                   )}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleStartEditMonthThemeTitle(month, resolved.themeTitle)}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#8a6012] hover:underline dark:text-[#d9b24c]"
-                >
-                  <Edit3 className="h-3 w-3 shrink-0" />
-                  <span>Personalizar</span>
-                </button>
+                </div>
+
+                {selectedTheme &&
+                  confirmDeleteThemeKey === `month:${code}:${selectedTheme.id}` && (
+                    <div
+                      data-testid={`annual-delete-theme-confirm-${code}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-red-50/90 px-2.5 py-2 text-[11px] text-red-900 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200"
+                    >
+                      <span>Excluir este tema do mês da biblioteca?</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid={`annual-confirm-delete-theme-btn-${code}`}
+                          onClick={() => handleDeleteThemeById(selectedTheme.id)}
+                          className="rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700"
+                        >
+                          Confirmar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteThemeKey(null)}
+                          className="rounded-md border border-red-300 px-2 py-1 text-[11px] font-medium text-red-800 hover:bg-red-100 dark:border-red-800 dark:text-red-200 dark:hover:bg-red-950/60"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
               </div>
             )}
           </div>
         </div>
 
-        {/* COLUMN 2: 2. ENCONTROS E COMEMORAÇÕES (frequency checkboxes + dynamic multi-study list) */}
-        <div className="space-y-3 border-t border-[#ece2cc] pt-3.5 lg:col-span-8 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0 dark:border-[#2c2310]">
+        {/* COLUMN 2: 2. ENCONTROS E COMEMORAÇÕES */}
+        <div className="space-y-3 border-t border-[#ece2cc] pt-4 lg:col-span-8 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0 dark:border-[#2c2310]">
           {/* Section Header Row */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
               <span className="font-bold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
                 2. Encontros e Comemorações
               </span>
@@ -1310,7 +1516,7 @@ export function GuideAnnualPlanSection({
                 type="button"
                 onClick={() => handleOpenManageTheme(selectedTheme)}
                 data-testid={`manage-theme-studies-${code}`}
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-2.5 py-1 text-[11px] font-semibold text-[#7a540e] transition-colors hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-2.5 py-1 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
               >
                 <Layers className="h-3.5 w-3.5 shrink-0" />
                 <span>Sugestões do tema</span>
@@ -1318,31 +1524,31 @@ export function GuideAnnualPlanSection({
             )}
           </div>
 
-          {/* Frequency Selector Panel */}
-          <div className="rounded-xl border border-[#e6dcc6] bg-[#faf7f0]/75 p-3 dark:border-[#2c2310] dark:bg-[#141109]/80">
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3.5 sm:gap-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#6b6050] dark:text-[#a89e8a]">
-                Frequência:
-              </span>
-              <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-1.5">
+          {/* Frequency Selector Panel (Checkboxes) */}
+          <div className="rounded-xl border border-[#e3d7bd] bg-[#faf7f0]/75 p-3 dark:border-[#2c2310] dark:bg-[#141109]/85">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#6b6050] dark:text-[#a89e8a]">
+                  Frequência:
+                </span>
                 {MONTHLY_STUDY_FREQUENCY_OPTIONS.map((opt) => {
-                  const isChecked = activeFrequency === opt.id;
+                  const isSelected = activeFrequency === opt.id;
                   return (
                     <label
                       key={opt.id}
                       title={opt.helper}
-                      className={`inline-flex min-h-[34px] cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-colors sm:min-h-0 sm:border-transparent sm:px-1.5 sm:py-0.5 ${
-                        isChecked
-                          ? 'border-[#9a6f18]/45 bg-white font-semibold text-[#7a540e] sm:bg-transparent dark:border-[#d9b24c]/45 dark:bg-black dark:text-[#f5dc8e] dark:sm:bg-transparent'
-                          : 'border-[#e6dcc6]/80 bg-white/60 font-medium text-[#5a5143] hover:text-[#1e1b14] sm:bg-transparent dark:border-[#2c2310] dark:bg-black/40 dark:text-[#bdb39c] dark:hover:text-[#f5dc8e] dark:sm:bg-transparent'
+                      className={`inline-flex min-h-[32px] cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        isSelected
+                          ? 'border-[#9a6f18] bg-[#9a6f18]/12 text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#d9b24c]/18 dark:text-[#f5dc8e]'
+                          : 'border-[#dfd2b5] bg-white text-[#5a5143] hover:border-[#9a6f18] hover:text-[#1e1b14] dark:border-[#332912] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]'
                       }`}
                     >
                       <input
                         type="checkbox"
-                        checked={isChecked}
+                        checked={isSelected}
                         data-testid={`annual-freq-${code}-${opt.id}`}
                         onChange={() => handleSelectFrequency(month, opt.id)}
-                        className="h-3.5 w-3.5 rounded border-[#bfa878] text-[#9a6f18] accent-[#9a6f18] focus:ring-[#9a6f18] dark:border-[#5e4a1f] dark:accent-[#d9b24c]"
+                        className="h-3.5 w-3.5 accent-[#9a6f18] dark:accent-[#d9b24c]"
                       />
                       <span>{opt.label}</span>
                     </label>
@@ -1351,7 +1557,7 @@ export function GuideAnnualPlanSection({
               </div>
 
               {activeFrequency === 'personalizado' && (
-                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5a5143] sm:ml-auto dark:text-[#d8cfb9]">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
                   <span>Qtd:</span>
                   <input
                     type="number"
@@ -1361,7 +1567,7 @@ export function GuideAnnualPlanSection({
                     data-testid={`annual-custom-count-${code}`}
                     aria-label={`Quantidade personalizada de encontros em ${name}`}
                     onChange={(e) => handleChangeCustomCount(month, e.target.value)}
-                    className="min-h-[34px] w-16 rounded-md border border-[#d6c8aa] bg-white px-2 py-0.5 text-center text-xs font-semibold text-[#1e1b14] tabular-nums focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                    className="min-h-[32px] w-16 rounded-lg border border-[#cbb78c] bg-white px-2 py-0.5 text-center text-xs font-semibold text-[#14110c] tabular-nums focus:border-[#9a6f18] focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7]"
                   />
                 </label>
               )}
@@ -1429,18 +1635,18 @@ export function GuideAnnualPlanSection({
                     ? 'border-emerald-600/35 bg-emerald-50/30 dark:border-emerald-700/40 dark:bg-[#0b1610]'
                     : activityType === 'other'
                       ? 'border-sky-600/35 bg-sky-50/30 dark:border-sky-700/40 dark:bg-[#0b1219]'
-                      : 'border-[#e6dcc6] bg-white dark:border-[#2c2310] dark:bg-[#110f0a]';
+                      : 'border-[#e3d7bd] bg-white dark:border-[#2c2310] dark:bg-[#110f0a]';
 
               return (
                 <div
                   key={studyItem.id}
                   data-testid={`annual-study-row-${code}-${studyItem.order}`}
-                  className={`rounded-xl border p-3 transition-colors focus-within:border-[#9a6f18]/70 dark:focus-within:border-[#d9b24c]/70 ${rowAccentClass}`}
+                  className={`rounded-xl border p-3 transition-colors focus-within:border-[#9a6f18]/75 dark:focus-within:border-[#d9b24c]/75 ${rowAccentClass}`}
                 >
-                  {/* Row 1: Encontro Badge + Quick Actions */}
-                  <div className="flex items-center justify-between gap-2">
+                  {/* Row 1: Encontro Header + Reorder/Details/Remove Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 font-mono text-xs font-bold uppercase tracking-wider text-[#9a6f18] tabular-nums dark:text-[#d9b24c]">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wider text-[#9a6f18] tabular-nums dark:text-[#d9b24c]">
                         {activityType === 'birthday' && (
                           <Cake className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         )}
@@ -1485,17 +1691,22 @@ export function GuideAnnualPlanSection({
                         type="button"
                         onClick={() => setExpandedStudyKey(isItemExpanded ? null : detailKey)}
                         data-testid={`annual-study-details-btn-${code}-${studyItem.order}`}
-                        className="inline-flex h-8 items-center gap-1 rounded-md border border-transparent px-2 text-[11px] font-semibold text-[#5a5143] transition-colors hover:border-[#dfd2b5] hover:bg-[#faf7f0] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:border-[#3e3115] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]"
+                        aria-expanded={isItemExpanded}
+                        className={`inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-semibold transition-colors ${
+                          isItemExpanded
+                            ? 'border-[#9a6f18]/50 bg-[#faf7f0] text-[#7a540e] dark:border-[#d9b24c]/50 dark:bg-[#1a150a] dark:text-[#f5dc8e]'
+                            : 'border-transparent text-[#5a5143] hover:border-[#dfd2b5] hover:bg-[#faf7f0] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:border-[#3e3115] dark:hover:bg-[#1a150a] dark:hover:text-[#f5dc8e]'
+                        }`}
                       >
                         {isItemExpanded ? (
                           <>
                             <ChevronUp className="h-3.5 w-3.5 shrink-0" />
-                            <span className="hidden sm:inline">Fechar</span>
+                            <span>Fechar</span>
                           </>
                         ) : (
                           <>
                             <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                            <span className="hidden sm:inline">Detalhes</span>
+                            <span>Detalhes</span>
                           </>
                         )}
                       </button>
@@ -1516,13 +1727,17 @@ export function GuideAnnualPlanSection({
                     </div>
                   </div>
 
-                  {/* Row 2: Type + Date (2 clear labeled columns) */}
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {/* Row 2: Type + Date */}
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#7c705c] dark:text-[#a89e8a]">
+                      <label
+                        htmlFor={`item-type-${code}-${studyItem.id}`}
+                        className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]"
+                      >
                         Tipo de programação
                       </label>
                       <select
+                        id={`item-type-${code}-${studyItem.id}`}
                         aria-label={`Tipo de programação do dia ${orderLabel} de ${name}`}
                         data-testid={`annual-item-type-${code}-${studyItem.order}`}
                         value={activityType}
@@ -1533,7 +1748,7 @@ export function GuideAnnualPlanSection({
                             e.target.value as AnnualItemActivityType
                           )
                         }
-                        className="min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
+                        className={FIELD_SELECT_CLASS}
                       >
                         {ANNUAL_ACTIVITY_TYPE_OPTIONS.map((opt) => (
                           <option
@@ -1548,10 +1763,14 @@ export function GuideAnnualPlanSection({
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#7c705c] dark:text-[#a89e8a]">
+                      <label
+                        htmlFor={`item-date-${code}-${studyItem.id}`}
+                        className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]"
+                      >
                         Data prevista
                       </label>
                       <input
+                        id={`item-date-${code}-${studyItem.id}`}
                         type="date"
                         value={studyItem.scheduledDate ?? ''}
                         onChange={(e) =>
@@ -1561,18 +1780,22 @@ export function GuideAnnualPlanSection({
                         }
                         aria-label={`Data prevista do item ${orderLabel} de ${name}`}
                         data-testid={`annual-study-date-${code}-${studyItem.order}`}
-                        className="min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14110c] tabular-nums focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
+                        className={`${FIELD_SELECT_CLASS} font-medium tabular-nums`}
                       />
                     </div>
                   </div>
 
-                  {/* Row 3: Title Input + Contextual Selector by Activity Type */}
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-12">
+                  {/* Row 3: Title Input + Contextual Selector */}
+                  <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
                     <div className="sm:col-span-7">
-                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#7c705c] dark:text-[#a89e8a]">
+                      <label
+                        htmlFor={`item-title-${code}-${studyItem.id}`}
+                        className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]"
+                      >
                         {activityType === 'study' ? 'Tema do devocional' : 'Título da atividade'}
                       </label>
                       <input
+                        id={`item-title-${code}-${studyItem.id}`}
                         type="text"
                         value={studyItem.title}
                         onChange={(e) =>
@@ -1595,49 +1818,155 @@ export function GuideAnnualPlanSection({
                               ? 'Ex.: Jantar Especial dos Casais, Confraternização...'
                               : activityType === 'other'
                                 ? 'Ex.: Vigília de Oração, Visita Pastoral, Retiro...'
-                                : `Tema do Encontro ${orderLabel} (opcional)...`
+                                : `Tema do Devocional ${orderLabel}...`
                         }
                         aria-label={`Título do item ${orderLabel} de ${name}`}
                         data-testid={`annual-study-title-${code}-${studyItem.order}`}
-                        className="min-h-[38px] w-full rounded-lg border border-[#d6c8aa] bg-white px-2.5 py-1.5 text-sm text-[#1e1b14] placeholder:text-[#9c907b] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e] dark:placeholder:text-[#6f6552] dark:focus:border-[#d9b24c]"
+                        className={FIELD_INPUT_CLASS}
                       />
                     </div>
 
                     <div className="sm:col-span-5">
-                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#7c705c] dark:text-[#a89e8a]">
-                        {activityType === 'study'
-                          ? 'Sugestão do tema'
-                          : activityType === 'birthday'
-                            ? 'Período celebrado'
-                            : activityType === 'fellowship'
-                              ? 'Modelo rápido'
-                              : 'Categoria'}
-                      </label>
-                      {activityType === 'study' && (
-                        <select
-                          aria-label={`Escolher sugestão bíblica para Encontro ${orderLabel} de ${name}`}
-                          data-testid={`annual-study-pick-${code}-${studyItem.order}`}
-                          value={studyItem.suggestionId ?? ''}
-                          onChange={(e) =>
-                            handlePickStudySuggestion(month, studyItem.id, e.target.value)
-                          }
-                          className="min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
+                      <div className="mb-1 flex items-center justify-between gap-1.5">
+                        <label
+                          htmlFor={`item-pick-${code}-${studyItem.id}`}
+                          className="block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]"
                         >
-                          <option value="">Escolher sugestão...</option>
-                          {(selectedTheme?.studies ?? []).map((suggestion, sIdx) => (
-                            <option
-                              key={suggestion.id}
-                              value={suggestion.id}
-                              className="bg-white text-[#1e1b14] dark:bg-black dark:text-[#f5dc8e]"
+                          {activityType === 'study'
+                            ? 'Sugestão do tema'
+                            : activityType === 'birthday'
+                              ? 'Período celebrado'
+                              : activityType === 'fellowship'
+                                ? 'Modelo rápido'
+                                : 'Categoria'}
+                        </label>
+                        {activityType === 'study' && selectedTheme && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Adicionar subtema ao tema do mês"
+                              aria-label={`Adicionar subtema para ${selectedTheme.title}`}
+                              data-testid={`annual-subtheme-add-${code}-${studyItem.order}`}
+                              onClick={() =>
+                                handleOpenManageTheme(selectedTheme, { openAddForm: true })
+                              }
+                              className="inline-flex h-5 items-center gap-0.5 rounded px-1 text-[10px] font-semibold text-[#8a6012] hover:bg-[#faf7f0] hover:underline dark:text-[#d9b24c] dark:hover:bg-[#1a150a]"
                             >
-                              {sIdx + 1}. {suggestion.title}
-                            </option>
-                          ))}
-                        </select>
-                      )}
+                              <Plus className="h-2.5 w-2.5" />
+                              <span>Novo</span>
+                            </button>
+                            <button
+                              type="button"
+                              title="Editar subtema"
+                              aria-label={`Editar subtema do encontro ${orderLabel}`}
+                              data-testid={`annual-subtheme-edit-${code}-${studyItem.order}`}
+                              onClick={() =>
+                                handleOpenManageTheme(selectedTheme, {
+                                  editStudyId: studyItem.suggestionId,
+                                })
+                              }
+                              className="inline-flex h-5 items-center gap-0.5 rounded px-1 text-[10px] font-semibold text-[#8a6012] hover:bg-[#faf7f0] hover:underline dark:text-[#d9b24c] dark:hover:bg-[#1a150a]"
+                            >
+                              <Edit3 className="h-2.5 w-2.5" />
+                              <span>Editar</span>
+                            </button>
+                            {studyItem.suggestionId &&
+                              selectedTheme.studies.some(
+                                (s) => s.id === studyItem.suggestionId
+                              ) && (
+                                <button
+                                  type="button"
+                                  title="Excluir este subtema da lista de sugestões"
+                                  aria-label={`Excluir subtema selecionado do encontro ${orderLabel}`}
+                                  data-testid={`annual-subtheme-delete-${code}-${studyItem.order}`}
+                                  onClick={() =>
+                                    setConfirmDeleteStudyKey(
+                                      confirmDeleteStudyKey ===
+                                        `inline:${code}:${studyItem.id}:${studyItem.suggestionId}`
+                                        ? null
+                                        : `inline:${code}:${studyItem.id}:${studyItem.suggestionId}`
+                                    )
+                                  }
+                                  className="inline-flex h-5 items-center gap-0.5 rounded px-1 text-[10px] font-semibold text-red-700 hover:bg-red-50 hover:underline dark:text-red-400 dark:hover:bg-red-950/40"
+                                >
+                                  <Trash2 className="h-2.5 w-2.5" />
+                                </button>
+                              )}
+                          </div>
+                        )}
+                      </div>
+                      {activityType === 'study' &&
+                        (() => {
+                          const availableSuggestions = getAvailableSuggestionsForStudyItem(
+                            annualPlanning,
+                            planningYear,
+                            month,
+                            studyItem.id,
+                            selectedTheme?.id
+                          );
+                          return (
+                            <>
+                              <select
+                                id={`item-pick-${code}-${studyItem.id}`}
+                                aria-label={`Escolher sugestão bíblica para Encontro ${orderLabel} de ${name}`}
+                                data-testid={`annual-study-pick-${code}-${studyItem.order}`}
+                                value={studyItem.suggestionId ?? ''}
+                                onChange={(e) =>
+                                  handlePickStudySuggestion(month, studyItem.id, e.target.value)
+                                }
+                                className={FIELD_SELECT_CLASS}
+                              >
+                                <option value="">
+                                  {availableSuggestions.length > 0
+                                    ? 'Escolher sugestão...'
+                                    : 'Sem sugestões livres neste tema'}
+                                </option>
+                                {availableSuggestions.map((suggestion, sIdx) => (
+                                  <option
+                                    key={suggestion.id}
+                                    value={suggestion.id}
+                                    className="bg-white text-[#1e1b14] dark:bg-black dark:text-[#f5dc8e]"
+                                  >
+                                    {sIdx + 1}. {suggestion.title}
+                                  </option>
+                                ))}
+                              </select>
+                              {selectedTheme &&
+                                studyItem.suggestionId &&
+                                confirmDeleteStudyKey ===
+                                  `inline:${code}:${studyItem.id}:${studyItem.suggestionId}` && (
+                                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-red-300 bg-red-50/90 px-2 py-1.5 text-[11px] text-red-900 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
+                                    <span>Excluir subtema da lista?</span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          handleDeleteStudyFromThemeById(
+                                            selectedTheme.id,
+                                            studyItem.suggestionId!
+                                          )
+                                        }
+                                        className="rounded bg-red-600 px-2 py-0.5 text-[10px] font-semibold text-white hover:bg-red-700"
+                                      >
+                                        Confirmar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteStudyKey(null)}
+                                        className="rounded border border-red-300 px-1.5 py-0.5 text-[10px] font-medium text-red-800 dark:border-red-800 dark:text-red-200"
+                                      >
+                                        Não
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                            </>
+                          );
+                        })()}
 
                       {activityType === 'birthday' && (
                         <select
+                          id={`item-pick-${code}-${studyItem.id}`}
                           aria-label={`Período dos aniversariantes comemorados no item ${orderLabel} de ${name}`}
                           data-testid={`annual-birthday-scope-${code}-${studyItem.order}`}
                           value={birthdayScope}
@@ -1648,7 +1977,7 @@ export function GuideAnnualPlanSection({
                               e.target.value as AnnualBirthdayCelebrationScope
                             )
                           }
-                          className="min-h-[38px] w-full rounded-lg border border-amber-500/45 bg-white px-2.5 py-1.5 text-xs font-medium text-[#7a540e] focus:border-[#9a6f18] focus:outline-none dark:border-amber-600/45 dark:bg-black dark:text-[#f5dc8e]"
+                          className={FIELD_SELECT_CLASS}
                         >
                           {ANNUAL_BIRTHDAY_SCOPE_OPTIONS.map((scopeOpt) => (
                             <option
@@ -1664,6 +1993,7 @@ export function GuideAnnualPlanSection({
 
                       {activityType === 'fellowship' && (
                         <select
+                          id={`item-pick-${code}-${studyItem.id}`}
                           aria-label={`Sugestão de comemoração para item ${orderLabel} de ${name}`}
                           data-testid={`annual-fellowship-pick-${code}-${studyItem.order}`}
                           value={
@@ -1677,7 +2007,7 @@ export function GuideAnnualPlanSection({
                               title: e.target.value,
                             });
                           }}
-                          className="min-h-[38px] w-full rounded-lg border border-emerald-600/35 bg-white px-2.5 py-1.5 text-xs text-[#2d4a37] focus:border-emerald-700 focus:outline-none dark:border-emerald-700/45 dark:bg-black dark:text-emerald-200"
+                          className={FIELD_SELECT_CLASS}
                         >
                           <option value="">Escolher modelo...</option>
                           {ANNUAL_FELLOWSHIP_PRESETS.map((preset) => (
@@ -1694,6 +2024,7 @@ export function GuideAnnualPlanSection({
 
                       {activityType === 'other' && (
                         <select
+                          id={`item-pick-${code}-${studyItem.id}`}
                           aria-label={`Categoria da atividade para item ${orderLabel} de ${name}`}
                           data-testid={`annual-other-category-${code}-${studyItem.order}`}
                           value={studyItem.customCategoryId ?? ''}
@@ -1704,7 +2035,7 @@ export function GuideAnnualPlanSection({
                               customActivityLabel: cat?.name || undefined,
                             });
                           }}
-                          className="min-h-[38px] w-full rounded-lg border border-sky-600/35 bg-white px-2.5 py-1.5 text-xs text-[#1f3d56] focus:border-sky-700 focus:outline-none dark:border-sky-700/45 dark:bg-black dark:text-sky-200"
+                          className={FIELD_SELECT_CLASS}
                         >
                           <option value="">Escolher categoria...</option>
                           {selectableCategories.map((cat) => (
@@ -1725,14 +2056,17 @@ export function GuideAnnualPlanSection({
                   {devotionalDup && devotionalDup.length > 0 && (
                     <div
                       data-testid={`annual-study-dup-notice-${code}-${studyItem.order}`}
-                      className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-500/45 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-600/45 dark:bg-amber-950/35 dark:text-amber-200"
+                      className="mt-2.5 flex items-start gap-1.5 rounded-lg border border-amber-500/45 bg-amber-50/90 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-600/45 dark:bg-amber-950/35 dark:text-amber-200"
                     >
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
                       <span>
                         Devocional repetido em{' '}
                         <strong>
                           {devotionalDup
-                            .map((c) => `${c.monthName} (Encontro ${String(c.order).padStart(2, '0')})`)
+                            .map(
+                              (c) =>
+                                `${c.monthName} (Encontro ${String(c.order).padStart(2, '0')})`
+                            )
                             .join(', ')}
                         </strong>
                         .
@@ -1744,7 +2078,7 @@ export function GuideAnnualPlanSection({
                   {activityType === 'birthday' && birthdayScope === 'personalizado' && (
                     <div
                       data-testid={`annual-birthday-custom-months-${code}-${studyItem.order}`}
-                      className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-500/30 bg-white/80 px-2.5 py-2 dark:border-amber-700/35 dark:bg-black/60"
+                      className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-500/30 bg-white/80 px-2.5 py-2 dark:border-amber-700/35 dark:bg-black/60"
                     >
                       <span className="mr-1 text-[11px] font-semibold text-[#7a540e] dark:text-[#d9b24c]">
                         Meses celebrados:
@@ -1783,7 +2117,7 @@ export function GuideAnnualPlanSection({
 
                   {/* Live Birthday Celebrants Preview */}
                   {activityType === 'birthday' && (
-                    <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-[#7a540e] dark:text-[#e5c97b]">
+                    <div className="mt-2 flex items-start gap-1.5 text-[11px] text-[#7a540e] dark:text-[#e5c97b]">
                       <Cake className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                       <span>
                         {matchingBirthdays.length > 0 ? (
@@ -1812,22 +2146,29 @@ export function GuideAnnualPlanSection({
                     </div>
                   )}
 
-                  {/* Compact Bible Reference preview (for study items) */}
+                  {/* Compact Bible Reference preview when collapsed */}
                   {!isItemExpanded && activityType === 'study' && studyItem.bibleRef.trim() && (
-                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[#7a540e] dark:text-[#d9b24c]">
-                      <BookOpen className="h-3 w-3 shrink-0" />
+                    <p className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-[#7a540e] dark:text-[#d9b24c]">
+                      <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span className="truncate">{studyItem.bibleRef}</span>
-                    </div>
+                    </p>
                   )}
 
-                  {/* Expandable Study Details */}
+                  {/* Expandable Study Details (Referência Bíblica, Descrição Breve, Objetivo Espiritual) */}
                   {isItemExpanded && (
-                    <div className="mt-2.5 grid grid-cols-1 gap-2.5 rounded-lg border border-[#e6dcc6] bg-[#faf7f0] p-3 sm:grid-cols-2 dark:border-[#332912] dark:bg-black">
+                    <div
+                      data-testid={`annual-study-details-panel-${code}-${studyItem.order}`}
+                      className="mt-3 grid grid-cols-1 gap-2.5 rounded-xl border border-[#dfd2b5] bg-[#faf7f0] p-3 sm:grid-cols-2 dark:border-[#332912] dark:bg-black"
+                    >
                       <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
+                        <label
+                          htmlFor={`item-bibleref-${code}-${studyItem.id}`}
+                          className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]"
+                        >
                           Referência Bíblica
                         </label>
                         <input
+                          id={`item-bibleref-${code}-${studyItem.id}`}
                           type="text"
                           value={studyItem.bibleRef}
                           onChange={(e) =>
@@ -1835,15 +2176,20 @@ export function GuideAnnualPlanSection({
                               bibleRef: e.target.value,
                             })
                           }
-                          placeholder="Ex.: Salmos 127:1; Efésios 5:21-33"
-                          className="w-full rounded-md border border-[#d6c8aa] bg-white px-2.5 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#f5dc8e]"
+                          placeholder="Ex.: Efésios 5:21-33; Salmos 127:1"
+                          className={DETAIL_FIELD_CLASS}
                         />
                       </div>
+
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
+                        <label
+                          htmlFor={`item-desc-${code}-${studyItem.id}`}
+                          className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]"
+                        >
                           Descrição Breve
                         </label>
                         <textarea
+                          id={`item-desc-${code}-${studyItem.id}`}
                           rows={2}
                           value={studyItem.description}
                           onChange={(e) =>
@@ -1851,15 +2197,20 @@ export function GuideAnnualPlanSection({
                               description: e.target.value,
                             })
                           }
-                          placeholder="Resumo ou direcionamento deste encontro..."
-                          className="w-full rounded-md border border-[#d6c8aa] bg-white px-2.5 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#f5dc8e]"
+                          placeholder="Resumo prático do que será ministrado no encontro..."
+                          className={DETAIL_FIELD_CLASS}
                         />
                       </div>
+
                       <div>
-                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
+                        <label
+                          htmlFor={`item-obj-${code}-${studyItem.id}`}
+                          className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]"
+                        >
                           Objetivo Espiritual
                         </label>
                         <textarea
+                          id={`item-obj-${code}-${studyItem.id}`}
                           rows={2}
                           value={studyItem.objective}
                           onChange={(e) =>
@@ -1867,8 +2218,8 @@ export function GuideAnnualPlanSection({
                               objective: e.target.value,
                             })
                           }
-                          placeholder="Aplicação prática para os casais..."
-                          className="w-full rounded-md border border-[#d6c8aa] bg-white px-2.5 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#f5dc8e]"
+                          placeholder="Fruto esperado na vida dos casais e famílias..."
+                          className={DETAIL_FIELD_CLASS}
                         />
                       </div>
                     </div>
@@ -1878,37 +2229,7 @@ export function GuideAnnualPlanSection({
             })}
           </div>
 
-          {/* Expand/Collapse toggle for long lists (e.g. Diário with 28-31 studies) */}
-          {isLongList && (
-            <button
-              type="button"
-              onClick={() =>
-                setExpandedLongMonths((prev) => ({
-                  ...prev,
-                  [month]: !isMonthListExpanded,
-                }))
-              }
-              data-testid={`annual-expand-all-studies-${code}`}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[#d6c8aa] bg-[#faf7f0]/60 px-3 py-1.5 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] dark:border-[#3e3115] dark:bg-[#141109] dark:text-[#d9b24c]"
-            >
-              {isMonthListExpanded ? (
-                <>
-                  <ChevronUp className="h-3.5 w-3.5" />
-                  <span>Recolher lista de encontros de {name}</span>
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="h-3.5 w-3.5" />
-                  <span>
-                    Mostrar todos os {monthStudies.length} encontros de {name} (+
-                    {monthStudies.length - COLLAPSED_STUDIES_PREVIEW} ocultos)
-                  </span>
-                </>
-              )}
-            </button>
-          )}
-
-          {/* Footer Action: + Adicionar encontro ou atividade | Salvar mês (+ Cancelar edição) */}
+          {/* Footer Action: + Adicionar encontro | Salvar mês (+ Cancelar edição) */}
           <div className="flex flex-col gap-2 border-t border-[#ece2cc]/70 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#2c2310]/80">
             <button
               type="button"
@@ -1955,6 +2276,10 @@ export function GuideAnnualPlanSection({
   const selectedMonthMeta =
     ANNUAL_MONTH_NAMES.find((item) => item.month === selectedMonth) ?? ANNUAL_MONTH_NAMES[0];
 
+  const isManagedThemeUsed = managedTheme
+    ? isThemeUsedInAnyYear(annualPlanning, managedTheme.id)
+    : false;
+
   return (
     <section
       aria-label="Planejamento Anual – Temas, Estudos e Comemorações"
@@ -1963,7 +2288,7 @@ export function GuideAnnualPlanSection({
     >
       {/* Compact Direct Year & Library Utility Row */}
       <div className="flex flex-col gap-2.5 px-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-[#5a5143] dark:text-[#c8bfa8]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-[#5a5143] dark:text-[#c8bfa8]">
           <label className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#dfd2b5] bg-white px-2.5 py-1 text-xs font-medium text-[#5a5143] dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#d8cfb9]">
             <Calendar className="h-3.5 w-3.5 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]" />
             <span>Ano:</span>
@@ -1987,7 +2312,7 @@ export function GuideAnnualPlanSection({
             </select>
           </label>
 
-          <span className="tabular-nums">
+          <span className="text-xs tabular-nums">
             <strong className="font-semibold text-emerald-700 dark:text-emerald-400">
               {savedMonthsCount}/12
             </strong>{' '}
@@ -2025,7 +2350,7 @@ export function GuideAnnualPlanSection({
                 announce(`Calendário principal atualizado para ${planningYear}.`);
               }}
               data-testid="annual-plan-activate-year-btn"
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#9a6f18] bg-[#faf7f0] px-2.5 text-xs font-semibold text-[#7a540e] hover:bg-[#f2ead9] dark:border-[#d9b24c] dark:bg-[#1a150a] dark:text-[#f5dc8e]"
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#9a6f18] bg-[#faf7f0] px-2.5 text-xs font-semibold text-[#7a540e] hover:bg-[#f2ead9] dark:border-[#d9b24c] dark:bg-[#1a150a] dark:text-[#f5dc8e]"
             >
               <Check className="h-3.5 w-3.5 shrink-0" />
               <span>Ativar {planningYear}</span>
@@ -2033,12 +2358,12 @@ export function GuideAnnualPlanSection({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleOpenNewYearModal}
             data-testid="annual-plan-new-year-btn"
-            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 py-1.5 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#f5dc8e]"
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 py-1.5 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#d8cfb9] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" />
             <span>Novo ano</span>
@@ -2046,20 +2371,35 @@ export function GuideAnnualPlanSection({
 
           <button
             type="button"
-            onClick={() => setNewThemeModalOpen(true)}
+            onClick={() => handleOpenNewThemeModal(null)}
             data-testid="annual-plan-new-theme-btn"
-            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-[#faf7f0] px-3 py-1.5 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#9a6f18] dark:border-[#4a3a14] dark:bg-[#141109] dark:text-[#f5dc8e]"
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 py-1.5 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#d8cfb9] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" />
             <span>Novo tema</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setManageAllThemesOpen(true);
+              setThemeLibrarySearch('');
+              setEditingLibraryThemeId(null);
+              setConfirmDeleteThemeKey(null);
+            }}
+            data-testid="annual-plan-manage-themes-btn"
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-3 py-1.5 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#d8cfb9] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span>Temas ({annualPlanning.themes.length})</span>
+          </button>
         </div>
       </div>
 
-      {/* Suspended / Expandable Form Mode Selector (Mês por mês | Anual) */}
+      {/* Suspended / Expandable Form Mode Selector */}
       <div
         data-testid="annual-form-mode-bar"
-        className="flex flex-col gap-3 rounded-2xl border border-[#dfd2b5] bg-white px-4 py-3.5 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#3e3115] dark:bg-[#0d0d0d]"
+        className="flex flex-col gap-2.5 rounded-2xl border border-[#dfd2b5] bg-white px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#3e3115] dark:bg-[#0d0d0d]"
       >
         <div className="min-w-0">
           <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#7a540e] dark:text-[#d9b24c]">
@@ -2076,35 +2416,35 @@ export function GuideAnnualPlanSection({
 
         <div className="flex flex-wrap items-center gap-2">
           <label
-            className={`inline-flex min-h-[40px] flex-1 cursor-pointer select-none items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
+            className={`inline-flex min-h-[36px] cursor-pointer select-none items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
               formMode === 'monthly'
-                ? 'border-[#9a6f18] bg-[#faf7f0] text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#1a150a] dark:text-[#f5dc8e]'
-                : 'border-[#dfd2b5] bg-white text-[#5a5143] hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-black dark:text-[#d8cfb9] dark:hover:border-[#d9b24c]'
+                ? 'border-[#9a6f18] bg-[#9a6f18]/12 text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#d9b24c]/18 dark:text-[#f5dc8e]'
+                : 'border-[#dfd2b5] bg-[#faf7f0] text-[#5a5143] hover:border-[#9a6f18] dark:border-[#332912] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c]'
             }`}
           >
             <input
               type="checkbox"
               checked={formMode === 'monthly'}
-              onChange={() => handleToggleFormMode('monthly')}
               data-testid="annual-form-mode-monthly"
-              className="h-4 w-4 rounded border-[#bfa878] accent-[#9a6f18] focus:ring-[#9a6f18] dark:border-[#5e4a1f] dark:accent-[#d9b24c]"
+              onChange={() => handleToggleFormMode('monthly')}
+              className="h-3.5 w-3.5 accent-[#9a6f18] dark:accent-[#d9b24c]"
             />
             <span>Mês por mês</span>
           </label>
 
           <label
-            className={`inline-flex min-h-[40px] flex-1 cursor-pointer select-none items-center justify-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:flex-none ${
+            className={`inline-flex min-h-[36px] cursor-pointer select-none items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
               formMode === 'annual'
-                ? 'border-[#9a6f18] bg-[#faf7f0] text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#1a150a] dark:text-[#f5dc8e]'
-                : 'border-[#dfd2b5] bg-white text-[#5a5143] hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-black dark:text-[#d8cfb9] dark:hover:border-[#d9b24c]'
+                ? 'border-[#9a6f18] bg-[#9a6f18]/12 text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#d9b24c]/18 dark:text-[#f5dc8e]'
+                : 'border-[#dfd2b5] bg-[#faf7f0] text-[#5a5143] hover:border-[#9a6f18] dark:border-[#332912] dark:bg-black dark:text-[#c8bfa8] dark:hover:border-[#d9b24c]'
             }`}
           >
             <input
               type="checkbox"
               checked={formMode === 'annual'}
-              onChange={() => handleToggleFormMode('annual')}
               data-testid="annual-form-mode-annual"
-              className="h-4 w-4 rounded border-[#bfa878] accent-[#9a6f18] focus:ring-[#9a6f18] dark:border-[#5e4a1f] dark:accent-[#d9b24c]"
+              onChange={() => handleToggleFormMode('annual')}
+              className="h-3.5 w-3.5 accent-[#9a6f18] dark:accent-[#d9b24c]"
             />
             <span>Anual (12 meses)</span>
           </label>
@@ -2112,11 +2452,11 @@ export function GuideAnnualPlanSection({
           {formMode !== 'none' && (
             <button
               type="button"
-              onClick={() => setFormMode('none')}
               data-testid="annual-form-collapse-btn"
-              className="inline-flex min-h-[40px] items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 py-1.5 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#1e1b14] dark:border-[#3e3115] dark:bg-[#141109] dark:text-[#c8bfa8] dark:hover:text-[#f5dc8e]"
+              onClick={() => setFormMode('none')}
+              className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#6b6050] transition-colors hover:border-[#9a6f18] hover:text-[#1e1b14] dark:border-[#3e3115] dark:bg-black dark:text-[#a89e8a] dark:hover:text-[#f5dc8e]"
             >
-              <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <ChevronUp className="h-3.5 w-3.5 shrink-0" />
               <span>Recolher</span>
             </button>
           )}
@@ -2126,28 +2466,28 @@ export function GuideAnnualPlanSection({
       {statusMessage && (
         <div
           role="status"
-          className="rounded-lg border border-emerald-500/30 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+          className="rounded-lg border border-emerald-500/35 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
         >
           {statusMessage}
         </div>
       )}
 
-      {/* SUSPENDED OVERVIEW: Compact 12-Month Summary Grid */}
+      {/* SUSPENDED OVERVIEW: 12-Month Summary Grid */}
       {formMode === 'none' && (
         <div
           data-testid="annual-form-suspended-overview"
-          className="rounded-2xl border border-[#dfd2b5] bg-white p-3.5 shadow-xs sm:p-4 dark:border-[#3e3115] dark:bg-[#0d0d0d]"
+          className="rounded-2xl border border-[#dfd2b5] bg-white p-4 dark:border-[#3e3115] dark:bg-[#0d0d0d]"
         >
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#7a540e] dark:text-[#d9b24c]">
               Resumo dos 12 Meses ({planningYear})
             </span>
-            <span className="text-[11px] text-[#6b6050] dark:text-[#a89e8a]">
-              Toque em um mês para editar
+            <span className="text-xs text-[#6b6050] dark:text-[#a89e8a]">
+              Toque em um mês para abrir direto no modo Mês por mês
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
             {ANNUAL_MONTH_NAMES.map(({ month, code, name }) => {
               const resolved = resolveAnnualMonthDisplay(annualPlanning, planningYear, month);
               const hasThemeConflict = yearDuplicates.duplicateThemes.some((d) =>
@@ -2169,12 +2509,12 @@ export function GuideAnnualPlanSection({
                       ? 'border-amber-500/60 bg-amber-50/50 hover:border-amber-600 dark:border-amber-600/50 dark:bg-amber-950/20'
                       : resolved.isSaved
                         ? 'border-emerald-600/35 bg-emerald-50/35 hover:border-emerald-600 dark:border-emerald-800/50 dark:bg-emerald-950/20 dark:hover:border-emerald-600'
-                        : 'border-[#e6dcc6] bg-[#faf7f0]/60 hover:border-[#9a6f18] dark:border-[#2c2310] dark:bg-[#141109] dark:hover:border-[#d9b24c]'
+                        : 'border-[#e6dcc6] bg-[#faf7f0]/65 hover:border-[#9a6f18] hover:bg-[#faf7f0] dark:border-[#2c2310] dark:bg-[#141109] dark:hover:border-[#d9b24c] dark:hover:bg-[#1a150a]'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-1.5">
                     <span className="font-serif text-sm font-bold text-[#1e1b14] dark:text-[#f5dc8e]">
-                      <span className="mr-1.5 font-mono text-[11px] text-[#9a6f18] dark:text-[#d9b24c]">
+                      <span className="mr-1 font-mono text-[11px] text-[#9a6f18] dark:text-[#d9b24c]">
                         {code}
                       </span>
                       {name}
@@ -2195,9 +2535,11 @@ export function GuideAnnualPlanSection({
                       </span>
                     )}
                   </div>
+
                   <p className="mt-1 line-clamp-1 w-full text-xs font-medium text-[#4a4134] dark:text-[#d8cfb9]">
                     {resolved.themeTitle}
                   </p>
+
                   <span className="mt-1 text-[11px] text-[#7c705c] tabular-nums dark:text-[#9c917c]">
                     {resolved.filledStudiesCount}/{resolved.studies.length}{' '}
                     {resolved.studies.length === 1 ? 'encontro' : 'encontros'}
@@ -2212,7 +2554,7 @@ export function GuideAnnualPlanSection({
       {/* MONTH-BY-MONTH FORM VIEW */}
       {formMode === 'monthly' && (
         <div className="space-y-3" data-testid="annual-form-monthly-view">
-          {/* 12-Month Picker Strip (horizontal scroll on mobile, centered on sm+) */}
+          {/* 12-Month Picker Strip */}
           <div className="flex items-center gap-1.5 rounded-xl border border-[#dfd2b5] bg-[#faf7f0] p-2 dark:border-[#3e3115] dark:bg-[#141109]">
             <button
               type="button"
@@ -2289,8 +2631,8 @@ export function GuideAnnualPlanSection({
             </button>
           </div>
 
-          {/* Single-Month Card (clean 2-step layout without redundant table header) */}
-          <div className="overflow-hidden rounded-2xl border border-[#dfd2b5] bg-white shadow-sm dark:border-[#3e3115] dark:bg-[#0d0d0d]">
+          {/* Single-Month Editor Card */}
+          <div className="overflow-hidden rounded-2xl border border-[#dfd2b5] bg-white shadow-xs dark:border-[#3e3115] dark:bg-[#0d0d0d]">
             {renderMonthRow(selectedMonthMeta)}
           </div>
         </div>
@@ -2300,7 +2642,7 @@ export function GuideAnnualPlanSection({
       {formMode === 'annual' && (
         <div
           data-testid="annual-form-annual-view"
-          className="overflow-hidden rounded-2xl border border-[#dfd2b5] bg-white shadow-sm dark:border-[#3e3115] dark:bg-[#0d0d0d]"
+          className="overflow-hidden rounded-2xl border border-[#dfd2b5] bg-white shadow-xs dark:border-[#3e3115] dark:bg-[#0d0d0d]"
         >
           <div className="divide-y divide-[#ece2cc] dark:divide-[#261f10]">
             {ANNUAL_MONTH_NAMES.map((monthMeta) => renderMonthRow(monthMeta))}
@@ -2308,15 +2650,19 @@ export function GuideAnnualPlanSection({
         </div>
       )}
 
-      {/* MODAL: Create New Year */}
+      {/* MODAL 1: Create New Year */}
       {newYearModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="new-year-modal-title"
+          onClick={() => setNewYearModalOpen(false)}
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#dfd2b5] bg-white p-5 shadow-xl dark:border-[#3e3115] dark:bg-[#0d0d0d]">
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#dfd2b5] bg-white p-5 shadow-2xl dark:border-[#3e3115] dark:bg-[#0d0d0d]"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#9a6f18] dark:text-[#d9b24c]">
@@ -2332,7 +2678,7 @@ export function GuideAnnualPlanSection({
               <button
                 type="button"
                 onClick={() => setNewYearModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#6b6050] hover:bg-[#f2ead9] dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6b6050] hover:bg-[#f2ead9] dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
                 aria-label="Fechar"
               >
                 <X className="h-4 w-4" />
@@ -2341,10 +2687,14 @@ export function GuideAnnualPlanSection({
 
             <form onSubmit={handleCreateYear} className="mt-4 space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                <label
+                  htmlFor="new-year-input-field"
+                  className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]"
+                >
                   Ano do planejamento
                 </label>
                 <input
+                  id="new-year-input-field"
                   type="number"
                   min={2024}
                   max={2060}
@@ -2352,7 +2702,7 @@ export function GuideAnnualPlanSection({
                   data-testid="new-year-input"
                   value={newYearValue}
                   onChange={(e) => setNewYearValue(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#cbb78c] bg-white px-3 py-2 text-sm font-semibold text-[#14110c] tabular-nums focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
+                  className={`${FIELD_INPUT_CLASS} tabular-nums`}
                 />
               </div>
 
@@ -2400,14 +2750,14 @@ export function GuideAnnualPlanSection({
                 <button
                   type="button"
                   onClick={() => setNewYearModalOpen(false)}
-                  className="rounded-lg border border-[#dfd2b5] px-3.5 py-2 text-xs font-medium text-[#5a5143] hover:bg-[#f2ead9] dark:border-[#3e3115] dark:text-[#c8bfa8]"
+                  className="min-h-[38px] rounded-lg border border-[#dfd2b5] px-3.5 py-2 text-xs font-medium text-[#5a5143] hover:bg-[#f2ead9] dark:border-[#3e3115] dark:text-[#c8bfa8]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   data-testid="confirm-new-year-btn"
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Criar planejamento</span>
@@ -2418,99 +2768,127 @@ export function GuideAnnualPlanSection({
         </div>
       )}
 
-      {/* MODAL: Add New Principal Theme */}
+      {/* MODAL 2: Add New Principal Theme */}
       {newThemeModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="new-theme-modal-title"
+          onClick={() => setNewThemeModalOpen(false)}
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#dfd2b5] bg-white p-5 shadow-xl dark:border-[#3e3115] dark:bg-[#0d0d0d]">
+          <div
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#dfd2b5] bg-white p-5 shadow-2xl dark:border-[#3e3115] dark:bg-[#0d0d0d]"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#9a6f18] dark:text-[#d9b24c]">
-                  Biblioteca de Temas Principais
+                  Biblioteca de Temas
                 </p>
                 <h3
                   id="new-theme-modal-title"
                   className="mt-1 font-serif text-lg font-bold text-[#1e1b14] dark:text-[#f5dc8e]"
                 >
-                  Adicionar novo tema principal
+                  Adicionar Novo Tema Principal
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setNewThemeModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#6b6050] hover:bg-[#f2ead9] dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6b6050] hover:bg-[#f2ead9] dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
                 aria-label="Fechar"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateNewTheme} className="mt-4 space-y-3">
+            <form onSubmit={handleCreateTheme} className="mt-4 space-y-3.5">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                <label
+                  htmlFor="new-theme-title-input"
+                  className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]"
+                >
                   Nome do Tema Principal *
                 </label>
                 <input
+                  id="new-theme-title-input"
                   type="text"
                   required
+                  data-testid="new-theme-title-input"
                   value={newThemeTitle}
                   onChange={(e) => setNewThemeTitle(e.target.value)}
-                  placeholder="Ex.: Fidelidade e aliança no lar cristão."
-                  className="w-full rounded-lg border border-[#cbb78c] bg-white px-3 py-2 text-sm font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
+                  placeholder="Ex.: O poder da gratidão no lar cristão"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                <label
+                  htmlFor="new-theme-study-title-input"
+                  className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]"
+                >
                   Primeira Sugestão de Estudo (opcional)
                 </label>
                 <input
+                  id="new-theme-study-title-input"
                   type="text"
+                  data-testid="new-theme-study-title-input"
                   value={newThemeStudyTitle}
                   onChange={(e) => setNewThemeStudyTitle(e.target.value)}
-                  placeholder="Ex.: Aliança de fidelidade diante de Deus."
-                  className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-2 text-sm text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                  placeholder="Ex.: Cultivando um coração grato em todas as estações"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                <label
+                  htmlFor="new-theme-bibleref-input"
+                  className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]"
+                >
                   Referência Bíblica (opcional)
                 </label>
                 <input
+                  id="new-theme-bibleref-input"
                   type="text"
                   value={newThemeBibleRef}
                   onChange={(e) => setNewThemeBibleRef(e.target.value)}
-                  placeholder="Ex.: Malaquias 2:14-15; Hebreus 13:4"
-                  className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-2 text-sm text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                  placeholder="Ex.: 1 Tessalonicenses 5:18"
+                  className={FIELD_INPUT_CLASS}
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                  <label
+                    htmlFor="new-theme-desc-input"
+                    className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]"
+                  >
                     Descrição breve
                   </label>
                   <textarea
+                    id="new-theme-desc-input"
                     rows={2}
                     value={newThemeDescription}
                     onChange={(e) => setNewThemeDescription(e.target.value)}
-                    className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                    placeholder="Resumo do devocional..."
+                    className={DETAIL_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                  <label
+                    htmlFor="new-theme-obj-input"
+                    className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]"
+                  >
                     Objetivo espiritual
                   </label>
                   <textarea
+                    id="new-theme-obj-input"
                     rows={2}
                     value={newThemeObjective}
                     onChange={(e) => setNewThemeObjective(e.target.value)}
-                    className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                    placeholder="Aplicação prática para os casais..."
+                    className={DETAIL_FIELD_CLASS}
                   />
                 </div>
               </div>
@@ -2519,15 +2897,16 @@ export function GuideAnnualPlanSection({
                 <button
                   type="button"
                   onClick={() => setNewThemeModalOpen(false)}
-                  className="rounded-lg border border-[#dfd2b5] px-3.5 py-2 text-xs font-medium text-[#5a5143] hover:bg-[#f2ead9] dark:border-[#3e3115] dark:text-[#c8bfa8]"
+                  className="min-h-[38px] rounded-lg border border-[#dfd2b5] px-3.5 py-2 text-xs font-medium text-[#5a5143] hover:bg-[#f2ead9] dark:border-[#3e3115] dark:text-[#c8bfa8]"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                  data-testid="confirm-new-theme-btn"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
                 >
-                  <Save className="h-3.5 w-3.5" />
+                  <Plus className="h-3.5 w-3.5" />
                   <span>Salvar tema</span>
                 </button>
               </div>
@@ -2536,119 +2915,184 @@ export function GuideAnnualPlanSection({
         </div>
       )}
 
-      {/* MODAL: Manage Theme & Study Suggestions */}
+      {/* MODAL 3: Manage Theme & Studies */}
       {managedTheme && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="manage-theme-modal-title"
+          onClick={handleCloseManageTheme}
         >
-          <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#dfd2b5] bg-white shadow-2xl dark:border-[#3e3115] dark:bg-[#0d0d0d]">
-            <div className="flex items-start justify-between gap-3 border-b border-[#ece2cc] px-5 py-4 dark:border-[#2c2310]">
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#9a6f18] dark:text-[#d9b24c]">
-                  Gerenciar Tema nº {managedTheme.number} &amp; Sugestões de Estudo
-                </p>
-                <h3
-                  id="manage-theme-modal-title"
-                  className="mt-1 font-serif text-lg font-bold text-[#1e1b14] dark:text-[#f5dc8e]"
-                >
-                  {managedTheme.title}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setManageThemeId(null)}
-                className="rounded-lg p-1.5 text-[#6b6050] hover:bg-[#f2ead9] dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
-                aria-label="Fechar"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-4 overflow-y-auto p-5">
-              {/* Theme Title Editor */}
-              <div className="rounded-xl border border-[#dfd2b5] bg-[#faf7f0] p-3.5 dark:border-[#3e3115] dark:bg-black">
-                <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
-                  Título do Tema Principal na Biblioteca
-                </label>
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <input
-                    type="text"
-                    value={themeTitleEditDraft}
-                    onChange={(e) => setThemeTitleEditDraft(e.target.value)}
-                    className="min-w-0 flex-1 rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-sm text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#f5dc8e]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveManagedThemeTitle}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>Atualizar nome</span>
-                  </button>
-                  {managedTheme.isCustom && (
-                    <button
-                      type="button"
-                      onClick={handleDeleteManagedTheme}
-                      disabled={isThemeUsedInAnyYear(annualPlanning, managedTheme.id)}
-                      title={
-                        isThemeUsedInAnyYear(annualPlanning, managedTheme.id)
-                          ? 'Em uso em um mês do planejamento'
-                          : 'Excluir tema personalizado'
-                      }
-                      className="inline-flex shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-red-900/50 dark:text-red-300 dark:hover:bg-red-950/30"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Excluir tema</span>
-                    </button>
+          <div
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#dfd2b5] bg-white shadow-2xl dark:border-[#3e3115] dark:bg-[#0d0d0d]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="border-b border-[#ece2cc] px-5 py-4 dark:border-[#2c2310]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#9a6f18] dark:text-[#d9b24c]">
+                    Tema nº {managedTheme.number} · {managedTheme.studies.length}{' '}
+                    {managedTheme.studies.length === 1 ? 'sugestão' : 'sugestões'}
+                  </p>
+                  {isEditingThemeHeader ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={editingThemeHeaderTitle}
+                        onChange={(e) => setEditingThemeHeaderTitle(e.target.value)}
+                        aria-label="Editar título do tema"
+                        className={`${FIELD_INPUT_CLASS} flex-1`}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveThemeHeaderTitle}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#9a6f18] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        <span>Salvar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsEditingThemeHeader(false);
+                          setEditingThemeHeaderTitle(managedTheme.title);
+                        }}
+                        className="min-h-[38px] rounded-lg border border-[#dfd2b5] px-2.5 py-1.5 text-xs font-medium text-[#5a5143] dark:border-[#3e3115] dark:text-[#c8bfa8]"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <h3
+                        id="manage-theme-modal-title"
+                        className="font-serif text-lg font-bold text-[#1e1b14] dark:text-[#f5dc8e]"
+                      >
+                        {managedTheme.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingThemeHeaderTitle(managedTheme.title);
+                          setIsEditingThemeHeader(true);
+                        }}
+                        aria-label="Renomear tema"
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-[#8a6012] hover:bg-[#faf7f0] dark:text-[#d9b24c] dark:hover:bg-[#1a150a]"
+                      >
+                        <Edit3 className="h-3 w-3" />
+                        <span>Renomear</span>
+                      </button>
+                    </div>
                   )}
                 </div>
-              </div>
 
-              {manageError && (
-                <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300">
-                  {manageError}
-                </div>
-              )}
-
-              {/* Add Study Action */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-bold uppercase tracking-[0.14em] text-[#7a540e] dark:text-[#d9b24c]">
-                  Sugestões de Estudo ({managedTheme.studies.length})
-                </h4>
                 <button
                   type="button"
-                  onClick={() => setNewStudyOpen((prev) => !prev)}
-                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 py-1.5 text-xs font-semibold text-[#7a540e] hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                  onClick={handleCloseManageTheme}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#6b6050] hover:bg-[#f2ead9] dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
+                  aria-label="Fechar"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{newStudyOpen ? 'Fechar formulário' : 'Adicionar estudo'}</span>
+                  <X className="h-4 w-4" />
                 </button>
               </div>
 
-              {newStudyOpen && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddStudyForm((prev) => !prev);
+                    setModalFeedback(null);
+                  }}
+                  data-testid="toggle-add-theme-study-btn"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#9a6f18] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{showAddStudyForm ? 'Ocultar formulário' : 'Adicionar estudo'}</span>
+                </button>
+
+                {annualPlanning.themes.length > 1 && (
+                  <button
+                    type="button"
+                    data-testid="manage-theme-delete-btn"
+                    onClick={() =>
+                      setConfirmDeleteThemeKey(
+                        confirmDeleteThemeKey === `modal:${managedTheme.id}`
+                          ? null
+                          : `modal:${managedTheme.id}`
+                      )
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Excluir tema</span>
+                  </button>
+                )}
+              </div>
+
+              {confirmDeleteThemeKey === `modal:${managedTheme.id}` && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
+                  <span>
+                    {isManagedThemeUsed
+                      ? 'Este tema está em uso em um mês. Ao excluir, o mês será reatribuído automaticamente.'
+                      : 'Confirmar exclusão deste tema do mês da biblioteca?'}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="confirm-delete-managed-theme-btn"
+                      onClick={() => handleDeleteThemeById(managedTheme.id, true)}
+                      className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-700"
+                    >
+                      Confirmar exclusão
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteThemeKey(null)}
+                      className="rounded-md border border-red-300 px-2.5 py-1 text-xs font-medium text-red-800 dark:border-red-800 dark:text-red-200"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              {modalFeedback && (
+                <div className="rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-3 py-2 text-xs font-medium text-[#7a540e] dark:border-[#3e3115] dark:bg-[#1a150a] dark:text-[#f5dc8e]">
+                  {modalFeedback}
+                </div>
+              )}
+
+              {showAddStudyForm && (
                 <form
                   onSubmit={handleAddStudyToManagedTheme}
-                  className="space-y-3 rounded-xl border border-[#d9b24c]/50 bg-[#faf7f0] p-4 dark:bg-[#141109]"
+                  className="space-y-3 rounded-xl border border-[#dfd2b5] bg-[#faf7f0] p-3.5 dark:border-[#3e3115] dark:bg-[#141109]"
                 >
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
+                    Nova Sugestão de Estudo
+                  </p>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
-                      Título da Nova Sugestão de Estudo *
+                    <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
+                      Título do estudo *
                     </label>
                     <input
                       type="text"
                       required
+                      data-testid="add-theme-study-title-input"
                       value={newStudyDraft.title}
                       onChange={(e) =>
                         setNewStudyDraft((prev) => ({ ...prev, title: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-sm text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                      placeholder="Ex.: O perdão que restaura a aliança"
+                      className={FIELD_INPUT_CLASS}
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                    <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
                       Referência Bíblica
                     </label>
                     <input
@@ -2657,13 +3101,13 @@ export function GuideAnnualPlanSection({
                       onChange={(e) =>
                         setNewStudyDraft((prev) => ({ ...prev, bibleRef: e.target.value }))
                       }
-                      placeholder="Ex.: Efésios 5:21-33"
-                      className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-sm text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                      placeholder="Ex.: Colossenses 3:13"
+                      className={FIELD_INPUT_CLASS}
                     />
                   </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                      <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
                         Descrição breve
                       </label>
                       <textarea
@@ -2672,11 +3116,11 @@ export function GuideAnnualPlanSection({
                         onChange={(e) =>
                           setNewStudyDraft((prev) => ({ ...prev, description: e.target.value }))
                         }
-                        className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                        className={DETAIL_FIELD_CLASS}
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-semibold text-[#5a5143] dark:text-[#d8cfb9]">
+                      <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
                         Objetivo espiritual
                       </label>
                       <textarea
@@ -2685,174 +3129,232 @@ export function GuideAnnualPlanSection({
                         onChange={(e) =>
                           setNewStudyDraft((prev) => ({ ...prev, objective: e.target.value }))
                         }
-                        className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                        className={DETAIL_FIELD_CLASS}
                       />
                     </div>
                   </div>
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setNewStudyOpen(false)}
-                      className="rounded-lg border border-[#dfd2b5] px-3 py-1.5 text-xs text-[#5a5143] dark:border-[#3e3115] dark:text-[#c8bfa8]"
+                      onClick={() => setShowAddStudyForm(false)}
+                      className="min-h-[34px] rounded-lg border border-[#dfd2b5] px-3 py-1 text-xs font-medium text-[#5a5143] dark:border-[#3e3115] dark:text-[#c8bfa8]"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                      data-testid="confirm-add-theme-study-btn"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#9a6f18] px-3.5 py-1 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Adicionar estudo</span>
+                      <Save className="h-3.5 w-3.5" />
+                      <span>Salvar estudo</span>
                     </button>
                   </div>
                 </form>
               )}
 
-              {/* Studies List */}
               <div className="space-y-2.5">
                 {managedTheme.studies.map((study, idx) => {
-                  const inUse = isStudyUsedInAnyYear(annualPlanning, managedTheme.id, study.id);
                   const isEditingThis = editingStudyId === study.id;
+                  const isUsed = isStudyUsedInAnyYear(annualPlanning, managedTheme.id, study.id);
+                  const deleteConfirmId = `modal-study:${managedTheme.id}:${study.id}`;
 
                   return (
                     <div
                       key={study.id}
-                      className="rounded-xl border border-[#e6dcc6] bg-white p-3.5 dark:border-[#2c2310] dark:bg-[#12100a]"
+                      className="rounded-xl border border-[#e3d7bd] bg-white p-3.5 dark:border-[#2c2310] dark:bg-[#141109]"
                     >
                       {isEditingThis ? (
                         <div className="space-y-2.5">
-                          <input
-                            type="text"
-                            value={studyEditDraft.title}
-                            onChange={(e) =>
-                              setStudyEditDraft((prev) => ({ ...prev, title: e.target.value }))
-                            }
-                            className="w-full rounded-lg border border-[#d6c8aa] bg-[#faf7f0] px-3 py-1.5 text-sm font-medium text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
-                          />
-                          <input
-                            type="text"
-                            value={studyEditDraft.bibleRef}
-                            onChange={(e) =>
-                              setStudyEditDraft((prev) => ({ ...prev, bibleRef: e.target.value }))
-                            }
-                            placeholder="Referência bíblica"
-                            className="w-full rounded-lg border border-[#d6c8aa] bg-white px-3 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
-                          />
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <textarea
-                              rows={2}
-                              value={studyEditDraft.description}
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
+                              Título *
+                            </label>
+                            <input
+                              type="text"
+                              value={editStudyDraft.title}
                               onChange={(e) =>
-                                setStudyEditDraft((prev) => ({
+                                setEditStudyDraft((prev) => ({ ...prev, title: e.target.value }))
+                              }
+                              className={FIELD_INPUT_CLASS}
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
+                              Referência Bíblica
+                            </label>
+                            <input
+                              type="text"
+                              value={editStudyDraft.bibleRef}
+                              onChange={(e) =>
+                                setEditStudyDraft((prev) => ({
                                   ...prev,
-                                  description: e.target.value,
+                                  bibleRef: e.target.value,
                                 }))
                               }
-                              placeholder="Descrição breve"
-                              className="w-full rounded-lg border border-[#d6c8aa] bg-white px-2.5 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                              className={FIELD_INPUT_CLASS}
                             />
-                            <textarea
-                              rows={2}
-                              value={studyEditDraft.objective}
-                              onChange={(e) =>
-                                setStudyEditDraft((prev) => ({
-                                  ...prev,
-                                  objective: e.target.value,
-                                }))
-                              }
-                              placeholder="Objetivo espiritual"
-                              className="w-full rounded-lg border border-[#d6c8aa] bg-white px-2.5 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
-                            />
+                          </div>
+                          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
+                                Descrição breve
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editStudyDraft.description}
+                                onChange={(e) =>
+                                  setEditStudyDraft((prev) => ({
+                                    ...prev,
+                                    description: e.target.value,
+                                  }))
+                                }
+                                className={DETAIL_FIELD_CLASS}
+                              />
+                            </div>
+                            <div>
+                              <label className="mb-1 block text-[11px] font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
+                                Objetivo espiritual
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={editStudyDraft.objective}
+                                onChange={(e) =>
+                                  setEditStudyDraft((prev) => ({
+                                    ...prev,
+                                    objective: e.target.value,
+                                  }))
+                                }
+                                className={DETAIL_FIELD_CLASS}
+                              />
+                            </div>
                           </div>
                           <div className="flex justify-end gap-2">
                             <button
                               type="button"
                               onClick={() => setEditingStudyId(null)}
-                              className="rounded-md border border-[#dfd2b5] px-2.5 py-1 text-xs text-[#5a5143] dark:border-[#3e3115] dark:text-[#c8bfa8]"
+                              className="min-h-[34px] rounded-lg border border-[#dfd2b5] px-3 py-1 text-xs font-medium text-[#5a5143] dark:border-[#3e3115] dark:text-[#c8bfa8]"
                             >
                               Cancelar
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleSaveEditStudy(study.id)}
-                              className="inline-flex items-center gap-1 rounded-md bg-[#9a6f18] px-3 py-1 text-xs font-semibold text-white dark:bg-[#d9b24c] dark:text-black"
+                              onClick={() => handleSaveEditedStudy(study.id)}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#9a6f18] px-3 py-1 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
                             >
-                              <Save className="h-3 w-3" />
-                              Salvar
+                              <Save className="h-3.5 w-3.5" />
+                              <span>Salvar alterações</span>
                             </button>
                           </div>
                         </div>
                       ) : (
-                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <p className="text-sm font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
-                              <span className="mr-1.5 font-mono text-xs text-[#9a6f18] tabular-nums dark:text-[#d9b24c]">
-                                {String(idx + 1).padStart(2, '0')}.
-                              </span>
-                              {study.title}
-                            </p>
-                            {study.bibleRef && (
-                              <p className="text-xs font-medium text-[#7a540e] dark:text-[#d9b24c]">
-                                {study.bibleRef}
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
+                                <span className="mr-1.5 font-mono text-xs text-[#9a6f18] dark:text-[#d9b24c]">
+                                  {idx + 1}.
+                                </span>
+                                {study.title}
                               </p>
-                            )}
-                            {study.description && (
-                              <p className="text-xs text-[#5a5143] dark:text-[#bdb39c]">
-                                {study.description}
-                              </p>
-                            )}
-                            {study.objective && (
-                              <p className="text-[11px] text-[#6b6050] dark:text-[#9c917c]">
-                                <strong className="font-semibold">Objetivo:</strong>{' '}
-                                {study.objective}
-                              </p>
-                            )}
+                              {study.bibleRef && (
+                                <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#7a540e] dark:text-[#d9b24c]">
+                                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{study.bibleRef}</span>
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleReorderThemeStudy(study.id, 'up')}
+                                aria-label={`Mover estudo ${idx + 1} para cima`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-[#6b6050] hover:bg-[#faf7f0] disabled:opacity-30 dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === managedTheme.studies.length - 1}
+                                onClick={() => handleReorderThemeStudy(study.id, 'down')}
+                                aria-label={`Mover estudo ${idx + 1} para baixo`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-[#6b6050] hover:bg-[#faf7f0] disabled:opacity-30 dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleStartEditStudy(study)}
+                                aria-label={`Editar estudo ${idx + 1}`}
+                                data-testid={`manage-study-edit-btn-${idx + 1}`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-[#7a540e] hover:bg-[#faf7f0] dark:text-[#d9b24c] dark:hover:bg-[#1a150a]"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isUsed) {
+                                    setConfirmDeleteStudyKey(
+                                      confirmDeleteStudyKey === deleteConfirmId
+                                        ? null
+                                        : deleteConfirmId
+                                    );
+                                  } else {
+                                    handleDeleteStudyFromThemeById(managedTheme.id, study.id);
+                                  }
+                                }}
+                                title="Excluir sugestão de encontro"
+                                aria-label={`Excluir estudo ${idx + 1}`}
+                                data-testid={`manage-study-delete-btn-${idx + 1}`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-[#7c6d56] hover:bg-red-50 hover:text-red-700 dark:text-[#a89e8a] dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleReorderStudy(study.id, 'up')}
-                              disabled={idx === 0}
-                              aria-label="Mover para cima"
-                              className="rounded-md border border-[#e6dcc6] p-1.5 text-[#5a5143] hover:bg-[#faf7f0] disabled:opacity-35 dark:border-[#2c2310] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a]"
-                            >
-                              <ArrowUp className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleReorderStudy(study.id, 'down')}
-                              disabled={idx === managedTheme.studies.length - 1}
-                              aria-label="Mover para baixo"
-                              className="rounded-md border border-[#e6dcc6] p-1.5 text-[#5a5143] hover:bg-[#faf7f0] disabled:opacity-35 dark:border-[#2c2310] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a]"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleStartEditStudy(study)}
-                              aria-label="Editar estudo"
-                              className="rounded-md border border-[#e6dcc6] p-1.5 text-[#7a540e] hover:bg-[#faf7f0] dark:border-[#2c2310] dark:text-[#d9b24c] dark:hover:bg-[#1a150a]"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteStudy(study.id)}
-                              disabled={inUse || managedTheme.studies.length <= 1}
-                              title={
-                                inUse
-                                  ? 'Em uso em algum mês do planejamento'
-                                  : managedTheme.studies.length <= 1
-                                    ? 'Mantenha ao menos 1 estudo'
-                                    : 'Excluir sugestão de estudo'
-                              }
-                              aria-label="Excluir estudo"
-                              className="rounded-md border border-[#e6dcc6] p-1.5 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-35 dark:border-[#2c2310] dark:text-red-400 dark:hover:bg-red-950/30"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                          {confirmDeleteStudyKey === deleteConfirmId && (
+                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-900 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
+                              <span>
+                                Este subtema está vinculado a um encontro. Excluir da biblioteca?
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteStudyFromThemeById(managedTheme.id, study.id)
+                                  }
+                                  className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700"
+                                >
+                                  Confirmar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteStudyKey(null)}
+                                  className="rounded border border-red-300 px-2 py-0.5 text-[11px] font-medium text-red-800 dark:border-red-800 dark:text-red-200"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {(study.description || study.objective) && (
+                            <div className="mt-2 space-y-1 text-xs leading-relaxed text-[#5a5143] dark:text-[#bdb39c]">
+                              {study.description && <p>{study.description}</p>}
+                              {study.objective && (
+                                <p>
+                                  <strong className="font-semibold text-[#7a540e] dark:text-[#d9b24c]">
+                                    Objetivo:
+                                  </strong>{' '}
+                                  {study.objective}
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2860,21 +3362,222 @@ export function GuideAnnualPlanSection({
                 })}
               </div>
             </div>
+          </div>
+        </div>
+      )}
 
-            <div className="flex items-center justify-end border-t border-[#ece2cc] px-5 py-3 dark:border-[#2c2310]">
-              <button
-                type="button"
-                onClick={() => setManageThemeId(null)}
-                className="rounded-lg bg-[#9a6f18] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
-              >
-                Concluir
-              </button>
+      {/* MODAL 4: Manage All Monthly Themes Library */}
+      {manageAllThemesOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="manage-all-themes-modal-title"
+          onClick={() => {
+            setManageAllThemesOpen(false);
+            setEditingLibraryThemeId(null);
+            setConfirmDeleteThemeKey(null);
+          }}
+        >
+          <div
+            data-testid="manage-all-themes-modal"
+            className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[#dfd2b5] bg-white shadow-2xl dark:border-[#3e3115] dark:bg-[#0d0d0d]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="border-b border-[#ece2cc] px-5 py-4 dark:border-[#2c2310]">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.15em] text-[#9a6f18] dark:text-[#d9b24c]">
+                    Biblioteca de Temas do Mês ({annualPlanning.themes.length})
+                  </p>
+                  <h3
+                    id="manage-all-themes-modal-title"
+                    className="mt-1 font-serif text-lg font-bold text-[#1e1b14] dark:text-[#f5dc8e]"
+                  >
+                    Editar, adicionar ou excluir temas do mês
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManageAllThemesOpen(false);
+                    setEditingLibraryThemeId(null);
+                    setConfirmDeleteThemeKey(null);
+                  }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#6b6050] hover:bg-[#f2ead9] dark:text-[#a89e8a] dark:hover:bg-[#1a150a]"
+                  aria-label="Fechar"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#786b56] dark:text-[#9c917c]" />
+                  <input
+                    type="text"
+                    value={themeLibrarySearch}
+                    onChange={(e) => setThemeLibrarySearch(e.target.value)}
+                    placeholder="Buscar entre os temas do mês..."
+                    data-testid="manage-all-themes-search"
+                    className={`${FIELD_INPUT_CLASS} pl-9`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenNewThemeModal(null)}
+                  data-testid="manage-all-themes-add-btn"
+                  className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Adicionar tema</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto p-5">
+              {annualPlanning.themes
+                .filter((theme) => {
+                  const q = normalizeDuplicateTextKey(themeLibrarySearch);
+                  if (!q) return true;
+                  return (
+                    normalizeDuplicateTextKey(theme.title).includes(q) ||
+                    String(theme.number).includes(q)
+                  );
+                })
+                .map((theme) => {
+                  const isEditingThis = editingLibraryThemeId === theme.id;
+                  const inUse = isThemeUsedInAnyYear(annualPlanning, theme.id);
+                  const confirmKey = `all-modal:${theme.id}`;
+
+                  return (
+                    <div
+                      key={theme.id}
+                      data-testid={`library-theme-row-${theme.number}`}
+                      className="rounded-xl border border-[#e3d7bd] bg-white p-3 dark:border-[#2c2310] dark:bg-[#141109]"
+                    >
+                      {isEditingThis ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            data-testid={`library-theme-edit-input-${theme.number}`}
+                            value={editingLibraryThemeDraft}
+                            onChange={(e) => setEditingLibraryThemeDraft(e.target.value)}
+                            className={`${FIELD_INPUT_CLASS} flex-1`}
+                          />
+                          <button
+                            type="button"
+                            data-testid={`library-theme-save-btn-${theme.number}`}
+                            onClick={() => handleSaveLibraryThemeTitle(theme.id)}
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#9a6f18] px-3 py-1 text-xs font-semibold text-white hover:bg-[#7d5912] dark:bg-[#d9b24c] dark:text-black"
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            <span>Salvar</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingLibraryThemeId(null)}
+                            className="min-h-[36px] rounded-lg border border-[#dfd2b5] px-2.5 py-1 text-xs font-medium text-[#5a5143] dark:border-[#3e3115] dark:text-[#c8bfa8]"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
+                              <span className="mr-1.5 font-mono text-xs text-[#9a6f18] dark:text-[#d9b24c]">
+                                {theme.number}.
+                              </span>
+                              {theme.title}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[#6b6050] dark:text-[#a89e8a]">
+                              {theme.studies.length}{' '}
+                              {theme.studies.length === 1
+                                ? 'sugestão de devocional'
+                                : 'sugestões de devocional'}
+                              {inUse ? ' · Em uso no planejamento' : ''}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setManageAllThemesOpen(false);
+                                handleOpenManageTheme(theme);
+                              }}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-[#dfd2b5] px-2 text-[11px] font-semibold text-[#7a540e] hover:bg-[#faf7f0] dark:border-[#3e3115] dark:text-[#d9b24c] dark:hover:bg-[#1a150a]"
+                            >
+                              <Layers className="h-3 w-3" />
+                              <span>Subtemas</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLibraryThemeId(theme.id);
+                                setEditingLibraryThemeDraft(theme.title);
+                              }}
+                              aria-label={`Editar tema ${theme.number}`}
+                              data-testid={`library-theme-edit-btn-${theme.number}`}
+                              className="flex h-7 w-7 items-center justify-center rounded-md text-[#7a540e] hover:bg-[#faf7f0] dark:text-[#d9b24c] dark:hover:bg-[#1a150a]"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            {annualPlanning.themes.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDeleteThemeKey(
+                                    confirmDeleteThemeKey === confirmKey ? null : confirmKey
+                                  )
+                                }
+                                aria-label={`Excluir tema ${theme.number}`}
+                                data-testid={`library-theme-delete-btn-${theme.number}`}
+                                className="flex h-7 w-7 items-center justify-center rounded-md text-[#7c6d56] hover:bg-red-50 hover:text-red-700 dark:text-[#a89e8a] dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {confirmDeleteThemeKey === confirmKey && (
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1.5 text-[11px] text-red-900 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200">
+                          <span>
+                            {inUse
+                              ? 'Tema em uso em algum mês. Confirmar exclusão e reatribuição?'
+                              : 'Confirmar exclusão deste tema do mês?'}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid={`library-theme-confirm-delete-${theme.number}`}
+                              onClick={() => handleDeleteThemeById(theme.id)}
+                              className="rounded bg-red-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-red-700"
+                            >
+                              Confirmar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteThemeKey(null)}
+                              className="rounded border border-red-300 px-2 py-0.5 text-[11px] font-medium text-red-800 dark:border-red-800 dark:text-red-200"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL: Duplicate Theme / Devotional Confirmation Guard */}
+      {/* MODAL 5: Duplicate Theme / Devotional Confirmation Guard */}
       <DuplicateGuardModal
         isOpen={Boolean(duplicatePrompt)}
         title={duplicatePrompt?.title ?? ''}

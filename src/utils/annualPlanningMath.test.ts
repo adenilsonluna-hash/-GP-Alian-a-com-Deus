@@ -26,6 +26,8 @@ import {
   findDuplicateMonthThemeUsage,
   getAnnualMonthStudies,
   getAvailablePlanningYears,
+  getAvailableSuggestionsForStudyItem,
+  getAvailableThemesForMonth,
   getBirthdayCelebrationMonthsForScope,
   isAnnualMonthSaved,
   normalizeAnnualPlanningState,
@@ -49,8 +51,8 @@ import {
 } from './annualPlanningMath';
 import { CalendarEvent } from '../types/calendar';
 
-test('annual theme library has exactly 50 themes and 500 unique biblical study suggestions', () => {
-  assert.equal(DEFAULT_ANNUAL_THEME_LIBRARY.length, 50);
+test('annual theme library has exactly 60 themes and 1,200 unique biblical study suggestions (20 per theme)', () => {
+  assert.equal(DEFAULT_ANNUAL_THEME_LIBRARY.length, 60);
   assert.equal(DEFAULT_ANNUAL_THEME_LIBRARY[0].number, 1);
   assert.equal(DEFAULT_ANNUAL_THEME_LIBRARY[0].title, 'Deus no centro do casamento.');
   assert.equal(DEFAULT_ANNUAL_THEME_LIBRARY[49].number, 50);
@@ -58,23 +60,18 @@ test('annual theme library has exactly 50 themes and 500 unique biblical study s
     DEFAULT_ANNUAL_THEME_LIBRARY[49].title,
     'Deixando um legado de fé para as próximas gerações.'
   );
+  assert.equal(DEFAULT_ANNUAL_THEME_LIBRARY[59].number, 60);
+  assert.ok(DEFAULT_ANNUAL_THEME_LIBRARY[59].title.trim().length > 5);
 
-  // Verify Theme 1 exact 10 studies requested
-  const expectedTheme1Studies = [
+  // Verify Theme 1 preserves its first 3 core studies and expands to 20 total
+  const expectedTheme1FirstThree = [
     'O casamento como projeto de Deus.',
     'Cristo como fundamento do lar.',
     'O amor segundo 1 Coríntios 13.',
-    'A importância da oração entre o casal.',
-    'Unidade espiritual entre marido e esposa.',
-    'Construindo uma família segundo a Palavra.',
-    'O compromisso da aliança matrimonial.',
-    'Como colocar Deus nas decisões familiares.',
-    'Superando desafios com fé e união.',
-    'O casal como instrumento de Deus na família.',
   ];
   assert.deepEqual(
-    DEFAULT_ANNUAL_THEME_LIBRARY[0].studies.map((s) => s.title),
-    expectedTheme1Studies
+    DEFAULT_ANNUAL_THEME_LIBRARY[0].studies.slice(0, 3).map((s) => s.title),
+    expectedTheme1FirstThree
   );
 
   const uniqueThemeTitles = new Set<string>();
@@ -86,7 +83,7 @@ test('annual theme library has exactly 50 themes and 500 unique biblical study s
     assert.equal(theme.number, i + 1);
     assert.ok(theme.title.trim().length > 5);
     uniqueThemeTitles.add(theme.title.toLowerCase());
-    assert.equal(theme.studies.length, 10, `Theme ${theme.number} must have 10 studies`);
+    assert.equal(theme.studies.length, 20, `Theme ${theme.number} must have 20 studies`);
 
     for (const study of theme.studies) {
       totalStudies += 1;
@@ -102,9 +99,9 @@ test('annual theme library has exactly 50 themes and 500 unique biblical study s
     }
   }
 
-  assert.equal(uniqueThemeTitles.size, 50);
-  assert.equal(totalStudies, 500);
-  assert.equal(uniqueStudyTitles.size, 500);
+  assert.equal(uniqueThemeTitles.size, 60);
+  assert.equal(totalStudies, 1200);
+  assert.equal(uniqueStudyTitles.size, 1200);
   assert.ok(DEFAULT_INSTITUTIONAL_DESCRIPTION.includes('Um grupo de casais unidos pelo propósito'));
 });
 
@@ -112,24 +109,24 @@ test('editing one month or reusing the same theme across months keeps months ind
   let state = createDefaultAnnualPlanningState(2027);
 
   const febBefore = resolveAnnualMonthDisplay(state, 2027, 2);
-  // Assign Theme 15 to January and select study #4
+  // Assign Theme 15 to January and select study #2
   const theme15 = state.themes[14];
   state = selectAnnualMonthTheme(state, 2027, 1, theme15.id);
-  state = selectAnnualMonthStudy(state, 2027, 1, theme15.studies[3].id);
+  state = selectAnnualMonthStudy(state, 2027, 1, theme15.studies[1].id);
   state = updateAnnualMonthAssignment(state, 2027, 1, {
     objective: 'Objetivo personalizado exclusivo de Janeiro.',
   });
 
-  // Also reuse Theme 15 in March with study #7
+  // Also reuse Theme 15 in March with study #3
   state = selectAnnualMonthTheme(state, 2027, 3, theme15.id);
-  state = selectAnnualMonthStudy(state, 2027, 3, theme15.studies[6].id);
+  state = selectAnnualMonthStudy(state, 2027, 3, theme15.studies[2].id);
 
   const jan = resolveAnnualMonthDisplay(state, 2027, 1);
   const febAfter = resolveAnnualMonthDisplay(state, 2027, 2);
   const mar = resolveAnnualMonthDisplay(state, 2027, 3);
 
   assert.equal(jan.themeId, theme15.id);
-  assert.equal(jan.studyTitle, theme15.studies[3].title);
+  assert.equal(jan.studyTitle, theme15.studies[1].title);
   assert.equal(jan.objective, 'Objetivo personalizado exclusivo de Janeiro.');
 
   // February must be completely untouched
@@ -137,7 +134,7 @@ test('editing one month or reusing the same theme across months keeps months ind
 
   // March shares Theme 15 but has its own study and objective
   assert.equal(mar.themeId, theme15.id);
-  assert.equal(mar.studyTitle, theme15.studies[6].title);
+  assert.equal(mar.studyTitle, theme15.studies[2].title);
   assert.notEqual(mar.objective, jan.objective);
 });
 
@@ -159,13 +156,13 @@ test('multi-year planning creates independent years without overwriting previous
   assert.equal(Object.keys(themes2027).length, 12);
 });
 
-test('theme and study library CRUD and reordering protect used entries and work cleanly', () => {
+test('theme and study library CRUD and reordering allow editing, adding, and deleting any theme or subtheme', () => {
   let state = createDefaultAnnualPlanningState(2027);
 
-  // Add custom theme 51
+  // Add custom theme 61
   const addedThemeRes = addAnnualTheme(state, 'Propósito missionário da família.');
   assert.ok(addedThemeRes.createdTheme);
-  assert.equal(addedThemeRes.createdTheme.number, 51);
+  assert.equal(addedThemeRes.createdTheme.number, 61);
   state = addedThemeRes.state;
 
   // Rename custom theme
@@ -196,25 +193,44 @@ test('theme and study library CRUD and reordering protect used entries and work 
   state = reorderAnnualThemeStudies(state, 'theme-01', studyId, 'up');
 
   const theme1 = state.themes.find((t) => t.id === 'theme-01')!;
-  assert.equal(theme1.studies.length, 11);
-  assert.equal(theme1.studies[9].id, studyId);
-  assert.equal(theme1.studies[9].title, 'Altar familiar semanal restaurado.');
+  assert.equal(theme1.studies.length, 21);
+  assert.equal(theme1.studies[19].id, studyId);
+  assert.equal(theme1.studies[19].title, 'Altar familiar semanal restaurado.');
 
-  // Cannot delete a study currently used in January 2027
+  // Default guarded delete blocks in-use study unless allowDeleteInUse is passed
   const blockedStudyDel = deleteStudyFromAnnualTheme(state, 'theme-01', theme1.studies[0].id);
   assert.equal(blockedStudyDel.deleted, false);
+
+  // With allowDeleteInUse: true, ANY study (even default & in-use) can be deleted safely
+  const forcedStudyDel = deleteStudyFromAnnualTheme(state, 'theme-01', theme1.studies[0].id, {
+    allowDeleteInUse: true,
+  });
+  assert.equal(forcedStudyDel.deleted, true);
+  state = forcedStudyDel.state;
+  assert.equal(state.themes.find((t) => t.id === 'theme-01')!.studies.length, 20);
 
   // Can delete unused custom study
   const okStudyDel = deleteStudyFromAnnualTheme(state, 'theme-01', studyId);
   assert.equal(okStudyDel.deleted, true);
   state = okStudyDel.state;
-  assert.equal(state.themes.find((t) => t.id === 'theme-01')!.studies.length, 10);
+  assert.equal(state.themes.find((t) => t.id === 'theme-01')!.studies.length, 19);
 
-  // Can delete unused custom theme, cannot delete default theme
-  const blockedThemeDel = deleteAnnualTheme(state, 'theme-01');
-  assert.equal(blockedThemeDel.deleted, false);
-  const okThemeDel = deleteAnnualTheme(state, addedThemeRes.createdTheme.id);
-  assert.equal(okThemeDel.deleted, true);
+  // Can delete unused custom theme AND default themes (with safe reassignment when in use)
+  const okCustomThemeDel = deleteAnnualTheme(state, addedThemeRes.createdTheme.id);
+  assert.equal(okCustomThemeDel.deleted, true);
+  state = okCustomThemeDel.state;
+
+  const okUnusedDefaultDel = deleteAnnualTheme(state, 'theme-60');
+  assert.equal(okUnusedDefaultDel.deleted, true);
+  state = okUnusedDefaultDel.state;
+  assert.equal(state.themes.some((t) => t.id === 'theme-60'), false);
+
+  const okInUseDefaultDel = deleteAnnualTheme(state, 'theme-01', { allowDeleteInUse: true });
+  assert.equal(okInUseDefaultDel.deleted, true);
+  state = okInUseDefaultDel.state;
+  assert.equal(state.themes.some((t) => t.id === 'theme-01'), false);
+  // January was safely reassigned to an unused remaining theme
+  assert.notEqual(resolveAnnualMonthDisplay(state, 2027, 1).themeId, 'theme-01');
 });
 
 test('calculateMonthlyStudyOccurrences respects real calendar days and weekdays for all 5 frequencies', () => {
@@ -758,6 +774,157 @@ test('duplicate detection catches repeated month themes, devotionals, and calend
     0
   );
 });
+
+test('exclusive dropdown filters hide themes and devotionals already chosen in other months or encontros', () => {
+  let state = createDefaultAnnualPlanningState(2027);
+
+  // By default months 1..12 use theme-01..theme-12.
+  // January should see its own theme-01 + theme-13..theme-60 (49 total), NOT theme-02..theme-12.
+  const janAvailableThemes = getAvailableThemesForMonth(state, 2027, 1);
+  assert.equal(janAvailableThemes.length, 49);
+  assert.ok(janAvailableThemes.some((t) => t.id === 'theme-01'));
+  assert.equal(janAvailableThemes.some((t) => t.id === 'theme-02'), false);
+  assert.equal(janAvailableThemes.some((t) => t.id === 'theme-12'), false);
+  assert.ok(janAvailableThemes.some((t) => t.id === 'theme-13'));
+  assert.ok(janAvailableThemes.some((t) => t.id === 'theme-60'));
+
+  // Before expanding January, its single encontro dropdown shows all 20 linked subthemes of theme-01
+  const janSingleStudies = getAnnualMonthStudies(state, 2027, 1);
+  assert.equal(
+    getAvailableSuggestionsForStudyItem(state, 2027, 1, janSingleStudies[0].id).length,
+    20
+  );
+
+  // Switch January to Semanal with autoFillFromTheme: true -> fills all 5 weekly encontros with 5 distinct subthemes
+  state = setAnnualMonthFrequency(state, 2027, 1, 'semanal', 5, undefined, {
+    autoFillFromTheme: true,
+  });
+  const janStudies = getAnnualMonthStudies(state, 2027, 1);
+  assert.equal(janStudies.length, 5);
+  assert.equal(janStudies[0].suggestionId, 'theme-01-study-01');
+  assert.equal(janStudies[1].suggestionId, 'theme-01-study-02');
+  assert.equal(janStudies[2].suggestionId, 'theme-01-study-03');
+  assert.equal(janStudies[3].suggestionId, 'theme-01-study-04');
+  assert.equal(janStudies[4].suggestionId, 'theme-01-study-05');
+
+  // For Encontro 1 in January, its own suggestion (study-01) + remaining 15 unused (study-06..20) = 16 available,
+  // while study-02..study-05 used in Encontros 2..5 are hidden
+  const availForSlot1 = getAvailableSuggestionsForStudyItem(state, 2027, 1, janStudies[0].id);
+  assert.equal(availForSlot1.length, 16);
+  assert.ok(availForSlot1.some((s) => s.id === 'theme-01-study-01'));
+  assert.equal(availForSlot1.some((s) => s.id === 'theme-01-study-02'), false);
+  assert.equal(availForSlot1.some((s) => s.id === 'theme-01-study-05'), false);
+  assert.ok(availForSlot1.some((s) => s.id === 'theme-01-study-06'));
+  assert.ok(availForSlot1.some((s) => s.id === 'theme-01-study-20'));
+
+  // If a devotional title matching theme-02-study-02 is typed in January slot 4, it must disappear from February's dropdown (leaving 19)
+  const theme2Study2 = state.themes.find((t) => t.id === 'theme-02')!.studies[1];
+  state = updateAnnualMonthStudyItem(state, 2027, 1, janStudies[3].id, {
+    suggestionId: undefined,
+    title: theme2Study2.title,
+  });
+  const febStudies = getAnnualMonthStudies(state, 2027, 2);
+  const febAvail = getAvailableSuggestionsForStudyItem(state, 2027, 2, febStudies[0].id);
+  assert.equal(febAvail.length, 19);
+  assert.equal(febAvail.some((s) => s.id === theme2Study2.id), false);
+  assert.ok(febAvail.some((s) => s.id === 'theme-02-study-01'));
+  assert.ok(febAvail.some((s) => s.id === 'theme-02-study-20'));
+
+  // Shrinking Janeiro to Trimestral, switching to theme-15, and expanding back to Semanal
+  // must clear stale preserved theme-01 studies and auto-fill 5 distinct subthemes from theme-15
+  state = setAnnualMonthFrequency(state, 2027, 1, 'trimestral', 5, undefined, {
+    autoFillFromTheme: true,
+  });
+  state = selectAnnualMonthTheme(state, 2027, 1, 'theme-15', { avoidUsedSuggestions: true });
+  state = setAnnualMonthFrequency(state, 2027, 1, 'semanal', 5, undefined, {
+    autoFillFromTheme: true,
+  });
+  const janTheme15Studies = getAnnualMonthStudies(state, 2027, 1);
+  assert.equal(janTheme15Studies.length, 5);
+  assert.deepEqual(
+    janTheme15Studies.map((s) => s.suggestionId),
+    [
+      'theme-15-study-01',
+      'theme-15-study-02',
+      'theme-15-study-03',
+      'theme-15-study-04',
+      'theme-15-study-05',
+    ]
+  );
+  assert.equal(
+    getAvailableSuggestionsForStudyItem(state, 2027, 1, janTheme15Studies[0].id).length,
+    16
+  );
+});
+
+test('v2 to v3 normalization upgrades catalog to 60x20 while preserving custom entries and v3 respects deleted themes', () => {
+  const v2Raw = {
+    version: 2,
+    themes: [
+      {
+        id: 'theme-01',
+        number: 1,
+        title: 'Deus no centro do casamento editado.',
+        isCustom: false,
+        studies: [
+          {
+            id: 'theme-01-study-01',
+            title: 'O casamento como projeto de Deus editado.',
+            bibleRef: 'Gênesis 2:18-24',
+            description: 'Descrição ajustada pelo líder.',
+            objective: 'Objetivo ajustado pelo líder.',
+          },
+          {
+            id: 'theme-01-study-custom-99',
+            title: 'Meu estudo customizado preservado.',
+            bibleRef: 'Salmos 127:1',
+            description: 'Desc custom',
+            objective: 'Obj custom',
+            isCustom: true,
+          },
+        ],
+      },
+      {
+        id: 'theme-custom-77',
+        number: 61,
+        title: 'Tema extra do líder.',
+        isCustom: true,
+        studies: [
+          {
+            id: 'theme-custom-77-study-01',
+            title: 'Devocional extra.',
+            bibleRef: 'Salmos 1:1',
+            description: 'Desc',
+            objective: 'Obj',
+            isCustom: true,
+          },
+        ],
+      },
+    ],
+    years: {},
+  };
+
+  const migrated = normalizeAnnualPlanningState(v2Raw, 2027);
+  assert.equal(migrated.version, 3);
+  assert.equal(migrated.themes.length, 61);
+  const t1 = migrated.themes.find((t) => t.id === 'theme-01')!;
+  assert.equal(t1.title, 'Deus no centro do casamento editado.');
+  assert.equal(t1.studies.length, 21); // 20 v3 defaults + 1 preserved custom study
+  assert.equal(t1.studies[0].title, 'O casamento como projeto de Deus editado.');
+  assert.ok(t1.studies.some((s) => s.id === 'theme-01-study-20'));
+  assert.ok(t1.studies.some((s) => s.id === 'theme-01-study-custom-99'));
+  assert.equal(migrated.themes.find((t) => t.id === 'theme-60')!.studies.length, 20);
+  assert.ok(migrated.themes.some((t) => t.id === 'theme-custom-77'));
+
+  // Now delete theme-59 in v3 and reload -> must stay deleted (not resurrected)
+  const delRes = deleteAnnualTheme(migrated, 'theme-59');
+  assert.equal(delRes.deleted, true);
+  const reloadedV3 = normalizeAnnualPlanningState(JSON.parse(JSON.stringify(delRes.state)), 2027);
+  assert.equal(reloadedV3.version, 3);
+  assert.equal(reloadedV3.themes.length, 60);
+  assert.equal(reloadedV3.themes.some((t) => t.id === 'theme-59'), false);
+});
+
 
 
 

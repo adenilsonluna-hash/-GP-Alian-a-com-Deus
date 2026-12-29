@@ -214,31 +214,42 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             >
               {monthMeta.theme}
             </p>
-            {monthMeta.studyTitle && (
-              <p
+            {monthMeta.plannedStudies && monthMeta.plannedStudies.length > 1 ? (
+              <div
                 data-testid={`month-card-study-${monthMeta.month}`}
-                title={`${monthMeta.studyTitle}${monthMeta.studyBibleRef ? ` · ${monthMeta.studyBibleRef}` : ''}${
-                  monthMeta.plannedStudiesCount && monthMeta.plannedStudiesCount > 1
-                    ? ` (+${monthMeta.plannedStudiesCount - 1} ${
-                        monthMeta.plannedStudiesCount - 1 === 1 ? 'encontro' : 'encontros'
-                      })`
-                    : ''
-                }`}
-                className="mx-auto mt-1 line-clamp-2 min-h-[2.05rem] break-words px-1 text-center text-[11.5px] leading-snug text-[#5a5143] dark:text-[#c8bfa8]"
+                className="mx-auto mt-1.5 space-y-0.5 px-1 text-center text-[11px] leading-snug text-[#5a5143] dark:text-[#c8bfa8]"
               >
-                <span className="font-semibold text-[#7a540e] dark:text-[#d9b24c]">
-                  {monthMeta.plannedStudiesCount && monthMeta.plannedStudiesCount > 1
-                    ? `Encontros (${monthMeta.plannedStudiesCount}): `
-                    : 'Devocional: '}
-                </span>
-                <span>{monthMeta.studyTitle}</span>
-                {monthMeta.studyBibleRef && (
-                  <span className="text-[#7c715f] dark:text-[#a69d88]">
-                    {' '}
-                    · {monthMeta.studyBibleRef}
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
+                  Devocionais ({monthMeta.plannedStudies.length})
+                </p>
+                {monthMeta.plannedStudies.map((st, sIdx) => (
+                  <p key={st.id} className="truncate" title={st.title}>
+                    <span className="font-mono text-[10px] font-semibold text-[#9a6f18] dark:text-[#d9b24c]">
+                      {String(sIdx + 1).padStart(2, '0')}.
+                    </span>{' '}
+                    <span>{st.title}</span>
+                  </p>
+                ))}
+              </div>
+            ) : (
+              monthMeta.studyTitle && (
+                <p
+                  data-testid={`month-card-study-${monthMeta.month}`}
+                  title={`${monthMeta.studyTitle}${monthMeta.studyBibleRef ? ` · ${monthMeta.studyBibleRef}` : ''}`}
+                  className="mx-auto mt-1 line-clamp-2 min-h-[2.05rem] break-words px-1 text-center text-[11.5px] leading-snug text-[#5a5143] dark:text-[#c8bfa8]"
+                >
+                  <span className="font-semibold text-[#7a540e] dark:text-[#d9b24c]">
+                    Devocional:{' '}
                   </span>
-                )}
-              </p>
+                  <span>{monthMeta.studyTitle}</span>
+                  {monthMeta.studyBibleRef && (
+                    <span className="text-[#7c715f] dark:text-[#a69d88]">
+                      {' '}
+                      · {monthMeta.studyBibleRef}
+                    </span>
+                  )}
+                </p>
+              )
             )}
           </div>
         </div>

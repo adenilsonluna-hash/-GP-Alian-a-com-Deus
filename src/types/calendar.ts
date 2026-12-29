@@ -542,6 +542,13 @@ export interface MonthMeta {
   studyObjective?: string;
   /** Total number of filled studies planned for this month */
   plannedStudiesCount?: number;
+  /** All filled devotional/study titles planned for this month (in order) */
+  plannedStudies?: Array<{
+    id: string;
+    title: string;
+    bibleRef?: string;
+    scheduledDate?: string;
+  }>;
 }
 
 export interface AnnualStudySuggestion {
@@ -646,7 +653,7 @@ export interface AnnualYearPlan {
 }
 
 export interface AnnualPlanningState {
-  version: 1;
+  version: 1 | 2 | 3;
   themes: AnnualThemeLibraryItem[];
   /** Multi-year plans keyed by year string (e.g. '2027', '2028', '2029') */
   years: Record<string, AnnualYearPlan>;

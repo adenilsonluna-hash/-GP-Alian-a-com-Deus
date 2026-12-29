@@ -456,14 +456,14 @@ export function ReadingPlanView({
       </div>
 
       {/* Filters & Batch Controls */}
-      <div className="mt-7 flex flex-col gap-3 rounded-[14px] border border-[#4a3a14]/80 bg-black p-4">
+      <div className="mt-7 flex flex-col gap-3 rounded-[14px] border border-[#d6c39a] bg-white p-4 shadow-xs dark:border-[#4a3a14]/80 dark:bg-black">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1 lg:max-w-md">
             <label htmlFor="reading-search" className="sr-only">
               Buscar por livro bíblico, capítulo ou número do dia
             </label>
             <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#c8bfa8]"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8c6416] dark:text-[#e6c25e]"
               aria-hidden="true"
             />
             <input
@@ -472,14 +472,14 @@ export function ReadingPlanView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar livro, capítulo ou dia (ex: Salmos, Jó, Dia 90)..."
-              className="min-h-[40px] w-full rounded-lg border border-[#4a3a14] bg-black py-2 pl-10 pr-9 text-sm text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+              className="gp-search-input min-h-[40px] w-full rounded-lg border border-[#cbb78c] bg-white py-2 pl-10 pr-9 text-sm font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
             />
             {search && (
               <button
                 type="button"
                 aria-label="Limpar busca de leitura"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-[#c8bfa8] hover:text-[#f5dc8e]"
+                className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#6e614d] transition-colors hover:bg-[#f2ead9] hover:text-[#14110c] dark:text-[#c8bfa8] dark:hover:bg-[#241c0d] dark:hover:text-[#fffdf7]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -490,7 +490,7 @@ export function ReadingPlanView({
             <div
               role="group"
               aria-label="Filtrar status da leitura"
-              className="flex items-center gap-1 rounded-lg border border-[#4a3a14] bg-black p-1"
+              className="flex items-center gap-1 rounded-lg border border-[#d6c39a] bg-[#faf7f0] p-1 dark:border-[#4a3a14] dark:bg-[#0d0b07]"
             >
               {(
                 [
@@ -506,8 +506,8 @@ export function ReadingPlanView({
                   onClick={() => setStatusFilter(opt.id)}
                   className={`min-h-[32px] whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors ${
                     statusFilter === opt.id
-                      ? 'bg-[#d9b24c] text-black'
-                      : 'text-[#c8bfa8] hover:text-[#f5efe0]'
+                      ? 'bg-[#9a6f18] text-white dark:bg-[#d9b24c] dark:text-black'
+                      : 'text-[#5a5143] hover:text-[#14110c] dark:text-[#c8bfa8] dark:hover:text-[#fffdf7]'
                   }`}
                 >
                   {opt.label}
@@ -524,7 +524,7 @@ export function ReadingPlanView({
               onChange={(e) =>
                 setMonthFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))
               }
-              className="min-h-[40px] rounded-lg border border-[#4a3a14] bg-black px-3 py-2 text-xs font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none"
+              className="min-h-[40px] rounded-lg border border-[#cbb78c] bg-white px-3 py-2 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
             >
               <option value="all">Todos os 12 meses</option>
               {MONTHS_2027.map((m) => (
@@ -543,9 +543,9 @@ export function ReadingPlanView({
                     !allFilteredCompleted
                   )
                 }
-                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] px-3 py-2 text-xs font-medium text-[#f5dc8e] transition-colors hover:border-[#d9b24c]"
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#cbb78c] bg-white px-3 py-2 text-xs font-semibold text-[#7a540e] transition-colors hover:border-[#9a6f18] hover:bg-[#faf7f0] dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#f5dc8e] dark:hover:border-[#e6c25e]"
               >
-                <CheckCheck className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+                <CheckCheck className="h-3.5 w-3.5 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
                 <span>
                   {allFilteredCompleted ? 'Desmarcar exibidos' : 'Marcar exibidos'}
                 </span>
@@ -554,8 +554,8 @@ export function ReadingPlanView({
           </div>
         </div>
 
-        <p className="text-xs text-[#c8bfa8] tabular-nums">
-          Exibindo <strong className="text-[#f5dc8e]">{filteredDays.length}</strong> de 365 dias
+        <p className="text-xs text-[#5a5143] tabular-nums dark:text-[#c8bfa8]">
+          Exibindo <strong className="text-[#8a5d0c] dark:text-[#f5dc8e]">{filteredDays.length}</strong> de 365 dias
           do roteiro cronológico. Marque a caixinha à esquerda de cada leitura ao concluir.
         </p>
       </div>
@@ -641,7 +641,7 @@ export function ReadingPlanView({
                         if (e.key === 'Escape') setEditingNoteDay(null);
                       }}
                       placeholder="Escreva uma breve reflexão ou oração..."
-                      className="min-h-[34px] flex-1 rounded-md border border-[#4a3a14] bg-black px-2.5 py-1 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                      className="min-h-[34px] flex-1 rounded-md border border-[#cbb78c] bg-white px-2.5 py-1 text-xs font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                     />
                     <button
                       type="button"

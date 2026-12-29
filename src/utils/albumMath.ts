@@ -45,6 +45,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Casa Worship',
     kind: 'gospel-catalog',
     mood: 'Adoração congregacional acolhedora',
+    tempoBpm: 72,
+    musicalKey: 'Sol Maior (G)',
   },
   {
     id: 'gospel-02-bondade-de-deus',
@@ -52,6 +54,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Isaías Saad',
     kind: 'gospel-catalog',
     mood: 'Gratidão e fidelidade',
+    tempoBpm: 63,
+    musicalKey: 'Lá Maior (A)',
   },
   {
     id: 'gospel-03-todavia-me-alegrarei',
@@ -59,6 +63,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Samuel Messias',
     kind: 'gospel-catalog',
     mood: 'Esperança e perseverança',
+    tempoBpm: 74,
+    musicalKey: 'Ré Maior (D)',
   },
   {
     id: 'gospel-04-ninguem-explica-deus',
@@ -66,6 +72,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Preto no Branco',
     kind: 'gospel-catalog',
     mood: 'Fé e testemunho',
+    tempoBpm: 68,
+    musicalKey: 'Dó Maior (C)',
   },
   {
     id: 'gospel-05-e-tudo-sobre-voce',
@@ -73,6 +81,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Morada',
     kind: 'gospel-catalog',
     mood: 'Devoção e entrega',
+    tempoBpm: 66,
+    musicalKey: 'Fá Maior (F)',
   },
   {
     id: 'gospel-06-lugar-secreto',
@@ -80,6 +90,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Gabriela Rocha',
     kind: 'gospel-catalog',
     mood: 'Intimidade e oração',
+    tempoBpm: 62,
+    musicalKey: 'Mi Bemol (Eb)',
   },
   {
     id: 'gospel-07-yeshua',
@@ -87,6 +99,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Heloisa Rosa',
     kind: 'gospel-catalog',
     mood: 'Adoração serena',
+    tempoBpm: 64,
+    musicalKey: 'Mi Menor (Em)',
   },
   {
     id: 'gospel-08-acalma-o-meu-coracao',
@@ -94,6 +108,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Anderson Freire',
     kind: 'gospel-catalog',
     mood: 'Paz e cuidado pastoral',
+    tempoBpm: 60,
+    musicalKey: 'Si Bemol (Bb)',
   },
   {
     id: 'gospel-09-deus-de-promessas',
@@ -101,6 +117,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Davi Sacer',
     kind: 'gospel-catalog',
     mood: 'Aliança e promessa',
+    tempoBpm: 70,
+    musicalKey: 'Dó Maior (C)',
   },
   {
     id: 'gospel-10-ousado-amor',
@@ -108,6 +126,8 @@ export const GOSPEL_SONG_SUGGESTIONS: GospelSongSuggestion[] = [
     artist: 'Isaias Saad',
     kind: 'gospel-catalog',
     mood: 'Celebração e graça',
+    tempoBpm: 76,
+    musicalKey: 'Sol Maior (G)',
   },
 ];
 
@@ -276,6 +296,7 @@ export interface TimelineMeetingGroup {
   context: ResolvedMeetingContext;
   photos: GroupAlbumPhoto[];
   published: boolean;
+  coverPhotoId?: string;
 }
 
 export interface AlbumTimelineFilter {
@@ -284,6 +305,19 @@ export interface AlbumTimelineFilter {
   year?: number;
   month?: number;
   quarter?: 1 | 2 | 3 | 4;
+  searchQuery?: string;
+}
+
+export function getMeetingCoverPhoto(
+  photos: GroupAlbumPhoto[],
+  coverPhotoId?: string
+): GroupAlbumPhoto | null {
+  if (photos.length === 0) return null;
+  if (coverPhotoId) {
+    const found = photos.find((p) => p.id === coverPhotoId);
+    if (found) return found;
+  }
+  return photos[0];
 }
 
 export function sortPhotosChronologically(photos: GroupAlbumPhoto[]): GroupAlbumPhoto[] {
@@ -358,11 +392,34 @@ export function buildMeetingTimelineGroups(
       (a, b) => a.order - b.order || a.addedAt.localeCompare(b.addedAt)
     );
 
+    if (filter.searchQuery?.trim()) {
+      const q = filter.searchQuery
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      const haystack = [
+        context.title,
+        context.label,
+        context.monthThemeTitle,
+        context.description,
+        context.bibleRef,
+        formatIsoDateBr(context.date),
+        ...orderedPhotos.map((p) => p.caption),
+      ]
+        .join(' ')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (!haystack.includes(q)) continue;
+    }
+
     groups.push({
       eventId,
       context,
       photos: orderedPhotos,
       published: Boolean(meetingSettings[eventId]?.published),
+      coverPhotoId: meetingSettings[eventId]?.coverPhotoId,
     });
   }
 

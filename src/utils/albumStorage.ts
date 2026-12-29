@@ -37,11 +37,17 @@ export function sanitizeGroupAlbumState(raw: unknown): GroupAlbumState {
       )
     : [];
 
+  const songAudioAttachments =
+    obj.songAudioAttachments && typeof obj.songAudioAttachments === 'object'
+      ? obj.songAudioAttachments
+      : {};
+
   return {
     photos,
     meetingSettings,
     driveConfig,
     retrospectives,
+    songAudioAttachments,
   };
 }
 

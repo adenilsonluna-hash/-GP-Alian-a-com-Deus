@@ -12,6 +12,7 @@ import {
   Square,
   Upload,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   GroupAlbumPhoto,
@@ -19,6 +20,7 @@ import {
   RetrospectiveConfig,
   RetrospectivePeriodKind,
   RetrospectiveTransitionStyle,
+  SongAudioAttachment,
 } from '../../types/album';
 import { CalendarEvent } from '../../types/calendar';
 import {
@@ -48,6 +50,9 @@ export interface RetrospectiveStudioProps {
   meetingSettings: Record<string, MeetingAlbumSettings>;
   isAdmin: boolean;
   photoSrcMap: Record<string, string>;
+  songAudioAttachments: Record<string, SongAudioAttachment>;
+  onAttachSongAudio: (songId: string, file: File) => Promise<void>;
+  onRemoveSongAudio: (songId: string) => Promise<void>;
   onBackToOverview: () => void;
   onPresentCinema: (params: {
     config: RetrospectiveConfig;
@@ -76,6 +81,9 @@ export function RetrospectiveStudio({
   meetingSettings,
   isAdmin,
   photoSrcMap,
+  songAudioAttachments,
+  onAttachSongAudio,
+  onRemoveSongAudio,
   onBackToOverview,
   onPresentCinema,
   onSaveRetrospectiveConfig,
@@ -105,6 +113,8 @@ export function RetrospectiveStudio({
   const [previewingAudioId, setPreviewingAudioId] = useState<string | null>(null);
   const previewAudioRef = useRef<WorshipAudioController | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const perSongAudioInputRef = useRef<HTMLInputElement | null>(null);
+  const attachingSongIdRef = useRef<string | null>(null);
 
   const [isExporting, setIsExporting] = useState(false);
   const [exportPct, setExportPct] = useState(0);
@@ -200,19 +210,24 @@ export function RetrospectiveStudio({
 
   const selectedMusicLabel = useMemo(() => {
     if (config.noMusicMode) return 'Sem música (álbum navegável)';
+    const gospel = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === config.musicTrackId);
+    const attachedForSong = gospel ? songAudioAttachments[gospel.id] : undefined;
+    if (gospel && attachedForSong) {
+      return `${gospel.title} — ${gospel.artist} (áudio anexado)`;
+    }
     if (config.customAudioName) {
-      const gospel = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === config.musicTrackId);
       return gospel
-        ? `${gospel.title} — ${gospel.artist} (arquivo autorizado)`
+        ? `${gospel.title} — ${gospel.artist} (${config.customAudioName})`
         : config.customAudioName;
     }
-    const inst = FREE_WORSHIP_INSTRUMENTALS.find((t) => t.id === config.fallbackInstrumentalId);
-    const gospel = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === config.musicTrackId);
     if (gospel) {
-      return `${gospel.title} (sugestão) · Trilha instrumental livre: ${inst?.title ?? 'Graça Suave'}`;
+      return `${gospel.title} — ${gospel.artist} (arranjo instrumental devocional)`;
     }
+    const inst = FREE_WORSHIP_INSTRUMENTALS.find(
+      (t) => t.id === config.musicTrackId || t.id === config.fallbackInstrumentalId
+    );
     return inst?.title ?? 'Graça Suave (Instrumental Livre)';
-  }, [config]);
+  }, [config, songAudioAttachments]);
 
   const updatePeriod = (patch: Partial<RetrospectiveConfig>) => {
     setExportedVideo(null);
@@ -274,6 +289,42 @@ export function RetrospectiveStudio({
     onNotify?.(`Música autorizada carregada: ${file.name}`);
   };
 
+  const handleAttachPerSongAudio = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const songId = attachingSongIdRef.current;
+    e.target.value = '';
+    attachingSongIdRef.current = null;
+    if (!file || !songId) return;
+    if (!file.type.startsWith('audio/')) {
+      onNotify?.('Selecione um arquivo de áudio válido (MP3, WAV, M4A ou OGG).');
+      return;
+    }
+    await onAttachSongAudio(songId, file);
+    setExportedVideo(null);
+    setConfig((prev) => ({
+      ...prev,
+      musicTrackId: songId,
+      noMusicMode: false,
+    }));
+  };
+
+  const resolveActiveAudioBlob = async (): Promise<Blob | null> => {
+    const perSong = config.musicTrackId ? songAudioAttachments[config.musicTrackId] : undefined;
+    if (perSong) {
+      const songBlob = await loadCustomAudioBlob(perSong.audioId);
+      if (songBlob) return songBlob;
+    }
+    if (customAudioBlob) return customAudioBlob;
+    if (config.customAudioId) {
+      const loaded = await loadCustomAudioBlob(config.customAudioId);
+      if (loaded) {
+        setCustomAudioBlob(loaded);
+        return loaded;
+      }
+    }
+    return null;
+  };
+
   const handleToggleAudioPreview = async (trackId: string, useCustom: boolean) => {
     if (previewingAudioId === trackId) {
       previewAudioRef.current?.stop();
@@ -282,15 +333,20 @@ export function RetrospectiveStudio({
       return;
     }
     previewAudioRef.current?.stop();
-    let blob = customAudioBlob;
-    if (useCustom && !blob && config.customAudioId) {
-      blob = await loadCustomAudioBlob(config.customAudioId);
-      if (blob) setCustomAudioBlob(blob);
+    let blob: Blob | null = null;
+    if (useCustom) {
+      blob = customAudioBlob;
+      if (!blob && config.customAudioId) {
+        blob = await loadCustomAudioBlob(config.customAudioId);
+        if (blob) setCustomAudioBlob(blob);
+      }
+    } else if (songAudioAttachments[trackId]) {
+      blob = await loadCustomAudioBlob(songAudioAttachments[trackId].audioId);
     }
     const controller = createWorshipAudioController({
-      customAudioBlob: useCustom ? blob : null,
-      instrumentalId: useCustom ? undefined : trackId,
-      initialVolume: 0.55,
+      customAudioBlob: blob,
+      instrumentalId: blob ? undefined : trackId,
+      initialVolume: 0.58,
     });
     previewAudioRef.current = controller;
     setPreviewingAudioId(trackId);
@@ -304,21 +360,19 @@ export function RetrospectiveStudio({
       onNotify?.('Selecione ao menos um encontro com fotografias para apresentar a retrospectiva.');
       return;
     }
-    let blob = customAudioBlob;
-    if (!blob && config.customAudioId) {
-      blob = await loadCustomAudioBlob(config.customAudioId);
-    }
+    const noMusic = overrideNoMusic ?? config.noMusicMode;
+    const blob = noMusic ? null : await resolveActiveAudioBlob();
     const finalConfig: RetrospectiveConfig = {
       ...config,
       selectedEventIds: effectiveSelectedEventIds,
-      noMusicMode: overrideNoMusic ?? config.noMusicMode,
+      noMusicMode: noMusic,
     };
     onSaveRetrospectiveConfig(finalConfig);
     onPresentCinema({
       config: finalConfig,
       slides,
-      customAudioBlob: finalConfig.noMusicMode ? null : blob,
-      musicLabel: selectedMusicLabel,
+      customAudioBlob: blob,
+      musicLabel: noMusic ? 'Sem música (álbum navegável)' : selectedMusicLabel,
     });
   };
 
@@ -338,10 +392,7 @@ export function RetrospectiveStudio({
     exportAbortRef.current = abortCtrl;
 
     try {
-      let blob = customAudioBlob;
-      if (!blob && config.customAudioId) {
-        blob = await loadCustomAudioBlob(config.customAudioId);
-      }
+      const blob = config.noMusicMode ? null : await resolveActiveAudioBlob();
       const finalConfig: RetrospectiveConfig = {
         ...config,
         selectedEventIds: effectiveSelectedEventIds,
@@ -349,7 +400,7 @@ export function RetrospectiveStudio({
       const result = await exportRetrospectiveVideo({
         config: finalConfig,
         slides,
-        customAudioBlob: finalConfig.noMusicMode ? null : blob,
+        customAudioBlob: blob,
         signal: abortCtrl.signal,
         onProgress: (pct, stage) => {
           setExportPct(pct);
@@ -642,37 +693,137 @@ export function RetrospectiveStudio({
 
         {!config.noMusicMode && (
           <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
-            {/* 10 Gospel Suggestions */}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
-                Sugestões gospel evangélicas (10 louvores)
-              </p>
-              <div className="grid gap-1.5 sm:grid-cols-2" data-testid="gospel-song-list">
+            {/* 10 Gospel Suggestions — each with bespoke playable devotional instrumental + optional MP3 attach */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#5a5143] dark:text-[#c8bfa8]">
+                  Sugestões gospel evangélicas (10 louvores prontos para ouvir)
+                </p>
+                <span className="text-[11px] text-[#7a6f5b] dark:text-[#988e79]">
+                  Toque a prévia ou anexe seu MP3 autorizado
+                </span>
+              </div>
+
+              <input
+                ref={perSongAudioInputRef}
+                type="file"
+                accept="audio/*"
+                onChange={(e) => void handleAttachPerSongAudio(e)}
+                className="sr-only"
+              />
+
+              <div className="grid gap-2 sm:grid-cols-2" data-testid="gospel-song-list">
                 {GOSPEL_SONG_SUGGESTIONS.map((song, idx) => {
                   const selected = config.musicTrackId === song.id;
+                  const playing = previewingAudioId === song.id;
+                  const attached = songAudioAttachments[song.id];
+
                   return (
-                    <button
+                    <div
                       key={song.id}
-                      type="button"
-                      onClick={() => setConfig((prev) => ({ ...prev, musicTrackId: song.id }))}
-                      className={`flex items-start justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                      data-testid={`gospel-song-card-${idx}`}
+                      className={`flex flex-col justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors ${
                         selected
                           ? 'border-[#9a6f18] bg-[#faf4e4] dark:border-[#d9b24c] dark:bg-[#1f1809]'
                           : 'border-[#ece3cf] bg-[#faf7f0]/60 hover:border-[#c8ab66] dark:border-[#241d0f] dark:bg-[#120f09] dark:hover:border-[#6e551a]'
                       }`}
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                          {idx + 1}. {song.title}
-                        </p>
-                        <p className="truncate text-[11px] text-[#6f6452] dark:text-[#a69d88]">
-                          {song.artist}
-                        </p>
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setExportedVideo(null);
+                            setConfig((prev) => ({
+                              ...prev,
+                              musicTrackId: song.id,
+                              noMusicMode: false,
+                            }));
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p className="truncate text-xs font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                            {idx + 1}. {song.title}
+                          </p>
+                          <p className="truncate text-[11px] text-[#6f6452] dark:text-[#a69d88]">
+                            {song.artist}
+                            {song.musicalKey ? ` · ${song.musicalKey}` : ''}
+                          </p>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            data-testid={`gospel-play-${idx}`}
+                            onClick={() => {
+                              setConfig((prev) => ({
+                                ...prev,
+                                musicTrackId: song.id,
+                                noMusicMode: false,
+                              }));
+                              void handleToggleAudioPreview(song.id, false);
+                            }}
+                            aria-label={
+                              playing
+                                ? `Parar prévia de ${song.title}`
+                                : `Ouvir prévia de ${song.title}`
+                            }
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                              playing
+                                ? 'border-[#9a6f18] bg-[#9a6f18] text-white dark:border-[#d9b24c] dark:bg-[#d9b24c] dark:text-black'
+                                : 'border-[#dfd2b6] bg-white text-[#8f6714] hover:border-[#9a6f18] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#f5dc8e]'
+                            }`}
+                          >
+                            {playing ? (
+                              <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                            ) : (
+                              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+
+                          {selected && (
+                            <span className="inline-flex h-6 w-6 items-center justify-center text-[#9a6f18] dark:text-[#d9b24c]">
+                              <Check className="h-4 w-4" aria-hidden="true" />
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      {selected && (
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
-                      )}
-                    </button>
+
+                      <div className="flex items-center justify-between gap-2 border-t border-[#e8dec6]/70 pt-1.5 text-[11px] dark:border-[#2c2310]">
+                        <span className="truncate text-[#7a6f5b] dark:text-[#988e79]">
+                          {attached ? `MP3: ${attached.fileName}` : song.mood}
+                        </span>
+
+                        {attached ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (previewingAudioId === song.id) {
+                                previewAudioRef.current?.stop();
+                                setPreviewingAudioId(null);
+                              }
+                              void onRemoveSongAudio(song.id);
+                            }}
+                            aria-label={`Remover áudio anexado de ${song.title}`}
+                            className="inline-flex shrink-0 items-center gap-0.5 font-medium text-rose-600 hover:underline dark:text-rose-400"
+                          >
+                            <X className="h-3 w-3" aria-hidden="true" />
+                            <span>Remover</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              attachingSongIdRef.current = song.id;
+                              perSongAudioInputRef.current?.click();
+                            }}
+                            className="inline-flex shrink-0 items-center gap-1 font-medium text-[#8f6714] hover:underline dark:text-[#f5dc8e]"
+                          >
+                            <Upload className="h-3 w-3" aria-hidden="true" />
+                            <span>Anexar MP3</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   );
                 })}
               </div>
@@ -748,7 +899,8 @@ export function RetrospectiveStudio({
                   Trilhas instrumentais gospel livres (prontas para tocar)
                 </p>
                 {FREE_WORSHIP_INSTRUMENTALS.map((track) => {
-                  const selected = config.fallbackInstrumentalId === track.id;
+                  const selected =
+                    config.musicTrackId === track.id || config.fallbackInstrumentalId === track.id;
                   const playing = previewingAudioId === track.id;
                   return (
                     <div
@@ -761,12 +913,15 @@ export function RetrospectiveStudio({
                     >
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setExportedVideo(null);
                           setConfig((prev) => ({
                             ...prev,
+                            musicTrackId: track.id,
                             fallbackInstrumentalId: track.id,
-                          }))
-                        }
+                            noMusicMode: false,
+                          }));
+                        }}
                         className="min-w-0 flex-1 text-left"
                       >
                         <p className="truncate text-xs font-semibold text-[#1e1b14] dark:text-[#f5efe0]">

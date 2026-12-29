@@ -439,7 +439,7 @@ export function HymnalView({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar por número (ex: 323), título ou trecho da letra..."
                   aria-label="Pesquisar nos 581 hinos do Cantor Cristão"
-                  className="min-h-[44px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] pl-10 pr-10 text-sm text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#8f856e] dark:focus:border-[#d9b24c]"
+                  className="gp-search-input min-h-[44px] w-full rounded-xl border border-[#cbb78c] bg-white pl-10 pr-10 text-sm font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
                 {searchQuery && (
                   <button
@@ -638,7 +638,7 @@ export function HymnalView({
                     value={readerJumpValue}
                     onChange={(e) => setReaderJumpValue(e.target.value)}
                     placeholder="Nº 1–581"
-                    className="h-10 w-24 rounded-lg border border-[#dfd2b5] bg-[#faf7f0] px-2.5 text-xs text-[#1c1812] tabular-nums placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#8f856e] dark:focus:border-[#d9b24c]"
+                    className="h-10 w-24 rounded-lg border border-[#cbb78c] bg-white px-2.5 text-xs font-medium text-[#14110c] tabular-nums placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                   />
                   <button
                     type="submit"
@@ -1168,7 +1168,7 @@ export function HymnalView({
                 value={noteDraft}
                 onChange={(e) => setNoteDraft(e.target.value)}
                 placeholder="Ex.: Tom em Sol Maior (G) · Excelente para abertura da reunião de casais..."
-                className="w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] p-3 text-sm text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#8f856e] dark:focus:border-[#d9b24c]"
+                className="w-full rounded-xl border border-[#cbb78c] bg-white p-3 text-sm text-[#14110c] placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
               />
               <div className="flex items-center justify-between text-xs text-[#6f6452] tabular-nums dark:text-[#8f856e]">
                 <span>Deixe em branco para remover a anotação</span>

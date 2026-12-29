@@ -12,12 +12,14 @@ import {
   DEFAULT_CLOSING_VERSE,
   DEFAULT_DRIVE_ROOT_FOLDER,
   FREE_WORSHIP_INSTRUMENTALS,
+  getMeetingCoverPhoto,
   GOSPEL_SONG_SUGGESTIONS,
   hasDuplicatePhotoInMeeting,
   reorderMeetingPhotos,
   resolveMeetingContext,
   selectMeetingIdsForRetrospectivePeriod,
 } from './albumMath';
+import { hasWorshipArrangement } from './worshipAudioEngine';
 
 const SAMPLE_EVENTS: CalendarEvent[] = [
   {
@@ -142,12 +144,20 @@ const SAMPLE_PHOTOS: GroupAlbumPhoto[] = [
   },
 ];
 
-test('GOSPEL_SONG_SUGGESTIONS includes all 10 requested songs and copyright-free worship instrumentals exist', () => {
+test('GOSPEL_SONG_SUGGESTIONS includes all 10 requested songs with bespoke worship arrangements and free instrumentals', () => {
   assert.equal(GOSPEL_SONG_SUGGESTIONS.length, 10);
   assert.equal(GOSPEL_SONG_SUGGESTIONS[0].title, 'A Casa É Sua');
   assert.equal(GOSPEL_SONG_SUGGESTIONS[9].title, 'Ousado Amor');
+  for (const song of GOSPEL_SONG_SUGGESTIONS) {
+    assert.ok(hasWorshipArrangement(song.id), `Missing worship arrangement for ${song.id}`);
+    assert.ok(Boolean(song.musicalKey), `Missing musicalKey for ${song.id}`);
+    assert.ok((song.tempoBpm ?? 0) > 0, `Missing tempoBpm for ${song.id}`);
+  }
   assert.ok(FREE_WORSHIP_INSTRUMENTALS.length >= 3);
   assert.ok(FREE_WORSHIP_INSTRUMENTALS.every((t) => t.kind === 'instrumental-free'));
+  for (const inst of FREE_WORSHIP_INSTRUMENTALS) {
+    assert.ok(hasWorshipArrangement(inst.id), `Missing worship arrangement for ${inst.id}`);
+  }
 });
 
 test('resolveMeetingContext pulls real event title, month theme, and description without duplicating events', () => {
@@ -249,4 +259,50 @@ test('computeAlbumSummary, duplicate detection, photo reordering, and share help
   });
   assert.ok(msg.includes(DEFAULT_CLOSING_QUOTE));
   assert.ok(msg.includes(DEFAULT_CLOSING_VERSE));
+});
+
+test('getMeetingCoverPhoto honors explicit cover photo selection and accent-insensitive timeline search filters accurately', () => {
+  const janPhotos = SAMPLE_PHOTOS.filter((p) => p.eventId === 'evt-jan-1');
+  assert.equal(getMeetingCoverPhoto(janPhotos)?.id, 'p1');
+  assert.equal(getMeetingCoverPhoto(janPhotos, 'p2')?.id, 'p2');
+  assert.equal(getMeetingCoverPhoto(janPhotos, 'non-existent')?.id, 'p1');
+
+  const settings = {
+    'evt-jan-1': { eventId: 'evt-jan-1', published: true, coverPhotoId: 'p2' },
+    'evt-apr-1': { eventId: 'evt-apr-1', published: true },
+  };
+
+  // Search by accent-insensitive photo caption ("oracao" -> "Oração inicial dos casais")
+  const byCaption = buildMeetingTimelineGroups(
+    SAMPLE_PHOTOS,
+    SAMPLE_EVENTS,
+    settings,
+    { mode: 'all', searchQuery: 'oracao' },
+    SAMPLE_THEMES
+  );
+  assert.equal(byCaption.length, 1);
+  assert.equal(byCaption[0].eventId, 'evt-jan-1');
+  assert.equal(byCaption[0].coverPhotoId, 'p2');
+
+  // Search by monthly theme ("casamento")
+  const byTheme = buildMeetingTimelineGroups(
+    SAMPLE_PHOTOS,
+    SAMPLE_EVENTS,
+    settings,
+    { mode: 'all', searchQuery: 'casamento' },
+    SAMPLE_THEMES
+  );
+  assert.equal(byTheme.length, 1);
+  assert.equal(byTheme[0].eventId, 'evt-jan-1');
+
+  // Search by event title ("caldos")
+  const byTitle = buildMeetingTimelineGroups(
+    SAMPLE_PHOTOS,
+    SAMPLE_EVENTS,
+    settings,
+    { mode: 'all', searchQuery: 'caldos' },
+    SAMPLE_THEMES
+  );
+  assert.equal(byTitle.length, 1);
+  assert.equal(byTitle[0].eventId, 'evt-apr-1');
 });

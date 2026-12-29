@@ -61,10 +61,18 @@ export interface GospelSongSuggestion {
   id: string;
   title: string;
   artist: string;
-  /** 'gospel-catalog' requires user-authorized audio file; 'instrumental-free' uses built-in copyright-free Web Audio pad */
+  /** 'gospel-catalog' plays bespoke devotional instrumental or user-attached authorized MP3/WAV; 'instrumental-free' is pure instrumental */
   kind: 'gospel-catalog' | 'instrumental-free';
   mood: string;
   tempoBpm?: number;
+  musicalKey?: string;
+}
+
+export interface SongAudioAttachment {
+  songId: string;
+  audioId: string;
+  fileName: string;
+  attachedAt: string;
 }
 
 export interface RetrospectiveConfig {
@@ -101,6 +109,7 @@ export interface GroupAlbumState {
   meetingSettings: Record<string, MeetingAlbumSettings>;
   driveConfig: GroupDriveConfig;
   retrospectives: RetrospectiveConfig[];
+  songAudioAttachments?: Record<string, SongAudioAttachment>;
 }
 
 export interface ResolvedMeetingContext {

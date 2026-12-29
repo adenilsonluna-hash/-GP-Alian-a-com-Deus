@@ -11,9 +11,11 @@ import {
   Eye,
   EyeOff,
   ImagePlus,
+  Images,
   Loader2,
   Maximize2,
   RefreshCw,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { GroupAlbumPhoto, MeetingAlbumSettings } from '../../types/album';
@@ -49,6 +51,8 @@ export interface AlbumUploadPanelProps {
   onRetryPhotoSync: (photo: GroupAlbumPhoto) => Promise<void>;
   onDownloadPhoto: (photo: GroupAlbumPhoto) => Promise<void>;
   onTogglePublishMeeting: (eventId: string) => void;
+  onSetCoverPhoto: (eventId: string, photoId: string) => void;
+  onOpenGalleryForMeeting: (eventId: string) => void;
   onOpenLightbox: (photos: GroupAlbumPhoto[], startIndex: number) => void;
   onBackToOverview: () => void;
   photoSrcMap: Record<string, string>;
@@ -73,6 +77,8 @@ export function AlbumUploadPanel({
   onRetryPhotoSync,
   onDownloadPhoto,
   onTogglePublishMeeting,
+  onSetCoverPhoto,
+  onOpenGalleryForMeeting,
   onOpenLightbox,
   onBackToOverview,
   photoSrcMap,
@@ -113,6 +119,9 @@ export function AlbumUploadPanel({
   const isPublished = selectedEvent
     ? Boolean(meetingSettings[selectedEvent.id]?.published)
     : false;
+  const activeCoverPhotoId = selectedEvent
+    ? meetingSettings[selectedEvent.id]?.coverPhotoId || meetingPhotos[0]?.id
+    : undefined;
 
   const driveFolderPreview = useMemo(() => {
     if (!selectedEvent) return '';
@@ -191,28 +200,40 @@ export function AlbumUploadPanel({
         </div>
 
         {selectedEvent && (
-          <button
-            type="button"
-            onClick={() => onTogglePublishMeeting(selectedEvent.id)}
-            data-testid="album-publish-toggle"
-            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
-              isPublished
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300'
-                : 'border-[#dfd2b6] bg-[#faf7f0] text-[#5a5143] hover:border-[#c8ab66] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#c8bfa8]'
-            }`}
-          >
-            {isPublished ? (
-              <>
-                <Eye className="h-4 w-4" aria-hidden="true" />
-                <span>Publicado para participantes</span>
-              </>
-            ) : (
-              <>
-                <EyeOff className="h-4 w-4" aria-hidden="true" />
-                <span>Privado (somente liderança)</span>
-              </>
+          <div className="flex flex-wrap items-center gap-2">
+            {meetingPhotos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenGalleryForMeeting(selectedEvent.id)}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#dfd2b6] bg-white px-3 py-2 text-xs font-medium text-[#4b4235] hover:border-[#c8ab66] hover:bg-[#faf7f0] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#e5dcc6]"
+              >
+                <Images className="h-4 w-4" aria-hidden="true" />
+                <span>Abrir galeria</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => onTogglePublishMeeting(selectedEvent.id)}
+              data-testid="album-publish-toggle"
+              className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                isPublished
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'border-[#dfd2b6] bg-[#faf7f0] text-[#5a5143] hover:border-[#c8ab66] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#c8bfa8]'
+              }`}
+            >
+              {isPublished ? (
+                <>
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                  <span>Publicado para participantes</span>
+                </>
+              ) : (
+                <>
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  <span>Privado (somente liderança)</span>
+                </>
+              )}
+            </button>
+          </div>
         )}
       </div>
 
@@ -442,6 +463,13 @@ export function AlbumUploadPanel({
                       </div>
                     )}
 
+                    {activeCoverPhotoId === photo.id && (
+                      <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-1 text-[11px] font-semibold text-[#f5dc8e] backdrop-blur-xs">
+                        <Star className="h-3 w-3 fill-[#f5dc8e]" aria-hidden="true" />
+                        <span>Capa</span>
+                      </span>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => onOpenLightbox(meetingPhotos, index)}
@@ -542,6 +570,33 @@ export function AlbumUploadPanel({
                       </div>
 
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onSetCoverPhoto(photo.eventId, photo.id)}
+                          data-testid={`album-set-cover-${index}`}
+                          title={
+                            activeCoverPhotoId === photo.id
+                              ? 'Foto de capa do encontro'
+                              : 'Definir como foto de capa'
+                          }
+                          aria-label={
+                            activeCoverPhotoId === photo.id
+                              ? `${photo.fileName} é a capa do encontro`
+                              : `Definir ${photo.fileName} como capa`
+                          }
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                            activeCoverPhotoId === photo.id
+                              ? 'border-[#c8ab66] bg-[#faf4e4] text-[#9a6f18] dark:border-[#8f6f22] dark:bg-[#231b0b] dark:text-[#f5dc8e]'
+                              : 'border-[#e3d7be] text-[#5a5143] hover:bg-[#faf7f0] dark:border-[#2c2310] dark:text-[#c8bfa8] dark:hover:bg-[#1a150a]'
+                          }`}
+                        >
+                          <Star
+                            className={`h-3.5 w-3.5 ${
+                              activeCoverPhotoId === photo.id ? 'fill-current' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                        </button>
                         {photo.syncStatus !== 'synced' && driveConnected && (
                           <button
                             type="button"

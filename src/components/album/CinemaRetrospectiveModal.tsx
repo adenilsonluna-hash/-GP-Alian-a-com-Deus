@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Maximize2,
@@ -11,7 +12,9 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { RetrospectiveConfig } from '../../types/album';
+import { RetrospectiveConfig, SongAudioAttachment } from '../../types/album';
+import { loadCustomAudioBlob } from '../../utils/albumBlobStore';
+import { FREE_WORSHIP_INSTRUMENTALS, GOSPEL_SONG_SUGGESTIONS } from '../../utils/albumMath';
 import { RetrospectiveSlideAsset } from '../../utils/retrospectiveVideoExporter';
 import { createWorshipAudioController, WorshipAudioController } from '../../utils/worshipAudioEngine';
 
@@ -20,6 +23,7 @@ export interface CinemaRetrospectiveModalProps {
   config: RetrospectiveConfig;
   slides: RetrospectiveSlideAsset[];
   customAudioBlob?: Blob | null;
+  songAudioAttachments?: Record<string, SongAudioAttachment>;
   musicLabel: string;
   onClose: () => void;
 }
@@ -34,6 +38,7 @@ export function CinemaRetrospectiveModal({
   config,
   slides,
   customAudioBlob,
+  songAudioAttachments = {},
   musicLabel,
   onClose,
 }: CinemaRetrospectiveModalProps) {
@@ -47,6 +52,9 @@ export function CinemaRetrospectiveModal({
     return list;
   }, [slides]);
 
+  const initialTrackId = config.musicTrackId || config.fallbackInstrumentalId;
+  const [activeTrackId, setActiveTrackId] = useState<string>(initialTrackId);
+  const [musicPickerOpen, setMusicPickerOpen] = useState(false);
   const [stageIndex, setStageIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(!config.noMusicMode);
   const [volume, setVolume] = useState(0.68);
@@ -56,10 +64,46 @@ export function CinemaRetrospectiveModal({
 
   const currentStage = stages[stageIndex] ?? stages[0];
 
+  const liveMusicLabel = useMemo(() => {
+    if (config.noMusicMode) return 'Modo álbum navegável';
+    const gospel = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === activeTrackId);
+    if (gospel) {
+      const hasAttachment = Boolean(songAudioAttachments[gospel.id]);
+      return hasAttachment
+        ? `${gospel.title} — ${gospel.artist}`
+        : `${gospel.title} — ${gospel.artist} (instrumental)`;
+    }
+    const inst = FREE_WORSHIP_INSTRUMENTALS.find((t) => t.id === activeTrackId);
+    if (inst) return inst.title;
+    return musicLabel || 'Trilha devocional';
+  }, [activeTrackId, config.noMusicMode, musicLabel, songAudioAttachments]);
+
   const stopAudio = useCallback(() => {
     audioRef.current?.stop();
     audioRef.current = null;
   }, []);
+
+  const startTrackAudio = useCallback(
+    async (trackId: string, useInitialCustomBlob: boolean) => {
+      stopAudio();
+      if (config.noMusicMode) return;
+      let resolvedBlob: Blob | null = null;
+      const attached = songAudioAttachments[trackId];
+      if (attached) {
+        resolvedBlob = await loadCustomAudioBlob(attached.audioId);
+      } else if (useInitialCustomBlob && customAudioBlob) {
+        resolvedBlob = customAudioBlob;
+      }
+      const controller = createWorshipAudioController({
+        customAudioBlob: resolvedBlob,
+        instrumentalId: resolvedBlob ? undefined : trackId,
+        initialVolume: muted ? 0 : volume,
+      });
+      audioRef.current = controller;
+      await controller.start();
+    },
+    [config.noMusicMode, customAudioBlob, muted, songAudioAttachments, stopAudio, volume]
+  );
 
   useEffect(() => {
     if (!open) {
@@ -69,15 +113,11 @@ export function CinemaRetrospectiveModal({
     setStageIndex(0);
     setIsPlaying(!config.noMusicMode);
     setControlsVisible(true);
+    setMusicPickerOpen(false);
+    setActiveTrackId(initialTrackId);
 
     if (!config.noMusicMode) {
-      const controller = createWorshipAudioController({
-        customAudioBlob,
-        instrumentalId: config.fallbackInstrumentalId,
-        initialVolume: muted ? 0 : volume,
-      });
-      audioRef.current = controller;
-      void controller.start();
+      void startTrackAudio(initialTrackId, true);
     }
 
     return () => {
@@ -87,7 +127,13 @@ export function CinemaRetrospectiveModal({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, config.id, config.noMusicMode, config.fallbackInstrumentalId, customAudioBlob]);
+  }, [open, config.id, config.noMusicMode, initialTrackId, customAudioBlob]);
+
+  const handleSelectLiveTrack = (trackId: string) => {
+    setActiveTrackId(trackId);
+    setMusicPickerOpen(false);
+    void startTrackAudio(trackId, trackId === initialTrackId);
+  };
 
   useEffect(() => {
     audioRef.current?.setVolume(muted ? 0 : volume);
@@ -196,8 +242,7 @@ export function CinemaRetrospectiveModal({
           </p>
           <p className="truncate text-xs text-[#cfc6b0]">
             {config.periodLabel} · {slides.length}{' '}
-            {slides.length === 1 ? 'fotografia' : 'fotografias'}
-            {!config.noMusicMode && musicLabel ? ` · ${musicLabel}` : ' · Modo álbum navegável'}
+            {slides.length === 1 ? 'fotografia' : 'fotografias'} · {liveMusicLabel}
           </p>
         </div>
 
@@ -249,7 +294,13 @@ export function CinemaRetrospectiveModal({
         {currentStage.kind === 'photo' && activePhotoSlide && (
           <div
             key={activePhotoSlide.id}
-            className="relative flex h-full w-full items-center justify-center overflow-hidden animate-in fade-in duration-700"
+            className={`relative flex h-full w-full items-center justify-center overflow-hidden animate-in duration-700 ${
+              config.transitionStyle === 'zoom'
+                ? 'fade-in zoom-in-95'
+                : config.transitionStyle === 'slide'
+                  ? 'fade-in slide-in-from-right-6'
+                  : 'fade-in'
+            }`}
           >
             {/* Ambient blurred backdrop for vertical/portrait photos */}
             <img
@@ -360,10 +411,92 @@ export function CinemaRetrospectiveModal({
             </span>
           </div>
 
-          {/* Volume controls */}
+          {/* Live Music Switcher & Volume Controls */}
           {!config.noMusicMode && (
-            <div className="flex items-center gap-2.5">
-              <Music className="hidden h-4 w-4 text-[#d9b24c] sm:block" aria-hidden="true" />
+            <div className="relative flex items-center gap-2.5">
+              {musicPickerOpen && (
+                <div
+                  data-testid="cinema-music-popover"
+                  className="absolute bottom-13 right-0 z-30 w-72 max-w-[88vw] rounded-2xl border border-white/15 bg-[#0e0c07]/95 p-3 shadow-2xl backdrop-blur-md"
+                >
+                  <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-2">
+                    <span className="text-xs font-semibold text-[#f5dc8e]">
+                      Louvores sugeridos (10)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMusicPickerOpen(false)}
+                      aria-label="Fechar lista de músicas"
+                      className="text-[#cfc6b0] hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="max-h-64 space-y-1 overflow-y-auto pr-1">
+                    {GOSPEL_SONG_SUGGESTIONS.map((song, idx) => {
+                      const active = activeTrackId === song.id;
+                      return (
+                        <button
+                          key={song.id}
+                          type="button"
+                          onClick={() => handleSelectLiveTrack(song.id)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                            active
+                              ? 'bg-[#d9b24c]/20 text-[#f5dc8e]'
+                              : 'text-[#e7dfd0] hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-medium">
+                              {idx + 1}. {song.title}
+                            </span>
+                            <span className="block truncate text-[10px] text-[#b8ae99]">
+                              {song.artist}
+                            </span>
+                          </span>
+                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" />}
+                        </button>
+                      );
+                    })}
+
+                    <div className="mt-2 border-t border-white/10 pt-2">
+                      <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#b8ae99]">
+                        Instrumentais livres
+                      </p>
+                      {FREE_WORSHIP_INSTRUMENTALS.map((inst) => {
+                        const active = activeTrackId === inst.id;
+                        return (
+                          <button
+                            key={inst.id}
+                            type="button"
+                            onClick={() => handleSelectLiveTrack(inst.id)}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                              active
+                                ? 'bg-[#d9b24c]/20 text-[#f5dc8e]'
+                                : 'text-[#e7dfd0] hover:bg-white/10'
+                            }`}
+                          >
+                            <span className="truncate">{inst.title}</span>
+                            {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                data-testid="cinema-music-picker-btn"
+                onClick={() => setMusicPickerOpen((prev) => !prev)}
+                aria-label="Trocar música gospel da apresentação"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 text-xs font-medium text-[#f5dc8e] hover:border-[#d9b24c]"
+              >
+                <Music className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden max-w-[140px] truncate md:inline">Trocar louvor</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setMuted((prev) => !prev)}

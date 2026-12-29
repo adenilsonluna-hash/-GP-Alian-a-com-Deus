@@ -1,5 +1,8 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
-import { getSupabaseClient, getSupabaseWorkspaceId } from './supabaseClient';
+import {
+  getSupabaseWorkspaceId,
+  resolveSupabaseClientAsync,
+} from './supabaseClient';
 
 export const CLOUD_DOC_KEYS = [
   'events',
@@ -408,7 +411,7 @@ export class CloudWorkspaceStore {
       if (explicitTransport !== undefined) {
         this.transport = explicitTransport;
       } else if (!this.transport) {
-        const client = getSupabaseClient();
+        const client = await resolveSupabaseClientAsync();
         if (client) {
           this.workspaceId = getSupabaseWorkspaceId();
           this.transport = createSupabaseTransport(client);

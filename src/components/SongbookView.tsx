@@ -789,7 +789,7 @@ export function SongbookView({
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar por título, tom (ex: G, Dm), Salmo ou trecho da letra..."
                   aria-label="Pesquisar no Acervo Cifrado do Caderno de Corinhos"
-                  className="min-h-[44px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] pl-10 pr-10 text-sm text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#8f856e] dark:focus:border-[#d9b24c] dark:focus:bg-[#0d0b08]"
+                  className="gp-search-input min-h-[44px] w-full rounded-xl border border-[#cbb78c] bg-white pl-10 pr-10 text-sm font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
                 {searchQuery && (
                   <button
@@ -1813,7 +1813,7 @@ export function SongbookView({
                   data-testid="songbook-custom-key-select"
                   value={customKeyDraft}
                   onChange={(e) => setCustomKeyDraft(e.target.value)}
-                  className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] px-3 text-sm font-medium text-[#1c1812] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                  className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-white px-3 text-sm font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 >
                   {MUSICAL_KEYS.map((k) => (
                     <option key={k} value={k}>
@@ -1838,7 +1838,7 @@ export function SongbookView({
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
                   placeholder="Ex: Capo na 2ª casa em G · Começar suave no violão e repetir o coro no final..."
-                  className="w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] p-3 text-sm text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#8f856e] dark:focus:border-[#d9b24c]"
+                  className="w-full rounded-xl border border-[#cbb78c] bg-white p-3 text-sm text-[#14110c] placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
               </div>
 
@@ -1921,7 +1921,7 @@ export function SongbookView({
                 value={lyricsDraft}
                 onChange={(e) => setLyricsDraft(e.target.value)}
                 placeholder={'Cole aqui a letra ou cifra usada pela sua igreja...\n\n[coro]\nEscreva o refrão aqui'}
-                className="w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] p-3.5 font-sans text-sm leading-relaxed text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#8f856e] dark:focus:border-[#d9b24c]"
+                className="w-full rounded-xl border border-[#cbb78c] bg-white p-3.5 font-sans text-sm leading-relaxed text-[#14110c] placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
               />
 
               <div className="flex items-center justify-end gap-2">
@@ -1997,7 +1997,7 @@ export function SongbookView({
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Ex: Quão Grande É o Meu Deus"
-                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] px-3 text-sm text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-white px-3 text-sm text-[#14110c] placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                   />
                 </div>
                 <div>
@@ -2015,7 +2015,7 @@ export function SongbookView({
                     value={newArtist}
                     onChange={(e) => setNewArtist(e.target.value)}
                     placeholder="Ex: Corinho da Igreja ou cantor"
-                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] px-3 text-sm text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-white px-3 text-sm text-[#14110c] placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                   />
                 </div>
               </div>
@@ -2032,7 +2032,7 @@ export function SongbookView({
                     id="new-song-key"
                     value={newKey}
                     onChange={(e) => setNewKey(e.target.value)}
-                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] px-3 text-sm text-[#1c1812] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0]"
+                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-white px-3 text-sm text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                   >
                     {MUSICAL_KEYS.map((k) => (
                       <option key={k} value={k}>
@@ -2053,7 +2053,7 @@ export function SongbookView({
                     id="new-song-moment"
                     value={newMoment}
                     onChange={(e) => setNewMoment(e.target.value as SongbookMoment)}
-                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] px-3 text-sm text-[#1c1812] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0]"
+                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-white px-3 text-sm text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                   >
                     {MOMENT_OPTIONS.filter((m) => m.id !== 'all').map((m) => (
                       <option key={m.id} value={m.id}>
@@ -2077,7 +2077,7 @@ export function SongbookView({
                     value={newBibleRef}
                     onChange={(e) => setNewBibleRef(e.target.value)}
                     placeholder="Ex: Salmos 100:1"
-                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] px-3 text-sm text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0]"
+                    className="min-h-[42px] w-full rounded-xl border border-[#cbb78c] bg-white px-3 text-sm text-[#14110c] placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                   />
                 </div>
               </div>
@@ -2098,7 +2098,7 @@ export function SongbookView({
                   value={newLyrics}
                   onChange={(e) => setNewLyrics(e.target.value)}
                   placeholder={'[G]Primeira estrofe com [D/F#]cifra opcional...\n\n[coro]\n[C]Refrão do corinho...'}
-                  className="w-full rounded-xl border border-[#cbb78c] bg-[#faf7f0] p-3 text-sm leading-relaxed text-[#1c1812] placeholder:text-[#7c715e] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2d10] dark:bg-black dark:text-[#f5efe0]"
+                  className="w-full rounded-xl border border-[#cbb78c] bg-white p-3 text-sm leading-relaxed text-[#14110c] placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
               </div>
 

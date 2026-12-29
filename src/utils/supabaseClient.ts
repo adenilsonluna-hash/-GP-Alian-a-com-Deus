@@ -108,7 +108,13 @@ export function validateSupabaseConfig(
   };
 }
 
-function readEnvValue(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY' | 'VITE_SUPABASE_WORKSPACE_ID'): string {
+function readEnvValue(
+  key:
+    | 'VITE_SUPABASE_URL'
+    | 'VITE_SUPABASE_ANON_KEY'
+    | 'VITE_SUPABASE_PUBLISHABLE_KEY'
+    | 'VITE_SUPABASE_WORKSPACE_ID'
+): string {
   const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
   if (metaEnv && typeof metaEnv[key] === 'string') {
     return metaEnv[key] ?? '';
@@ -118,12 +124,13 @@ function readEnvValue(key: 'VITE_SUPABASE_URL' | 'VITE_SUPABASE_ANON_KEY' | 'VIT
 
 let cachedClient: SupabaseClient | null | undefined;
 let cachedValidation: SupabaseConfigValidation | null = null;
+let runtimeResolvePromise: Promise<SupabaseClient | null> | null = null;
 
 export function getSupabaseConfigStatus(): SupabaseConfigValidation {
   if (!cachedValidation) {
     cachedValidation = validateSupabaseConfig(
       readEnvValue('VITE_SUPABASE_URL'),
-      readEnvValue('VITE_SUPABASE_ANON_KEY'),
+      readEnvValue('VITE_SUPABASE_PUBLISHABLE_KEY') || readEnvValue('VITE_SUPABASE_ANON_KEY'),
       readEnvValue('VITE_SUPABASE_WORKSPACE_ID') || DEFAULT_SUPABASE_WORKSPACE_ID
     );
   }
@@ -138,16 +145,8 @@ export function getSupabaseWorkspaceId(): string {
   return getSupabaseConfigStatus().workspaceId;
 }
 
-export function getSupabaseClient(): SupabaseClient | null {
-  if (cachedClient !== undefined) {
-    return cachedClient;
-  }
-  const status = getSupabaseConfigStatus();
-  if (!status.valid) {
-    cachedClient = null;
-    return null;
-  }
-  cachedClient = createClient(status.url, status.anonKey, {
+function buildSupabaseClient(url: string, anonKey: string): SupabaseClient {
+  return createClient(url, anonKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -158,5 +157,55 @@ export function getSupabaseClient(): SupabaseClient | null {
       },
     },
   });
+}
+
+export function getSupabaseClient(): SupabaseClient | null {
+  if (cachedClient !== undefined) {
+    return cachedClient;
+  }
+  const status = getSupabaseConfigStatus();
+  if (!status.valid) {
+    cachedClient = null;
+    return null;
+  }
+  cachedClient = buildSupabaseClient(status.url, status.anonKey);
   return cachedClient;
+}
+
+/**
+ * Resolves the Supabase client from build-time VITE_* variables first, and falls back
+ * to the server's public config route (/api/config/supabase) when SUPABASE_URL and
+ * SUPABASE_PUBLISHABLE_KEY are configured as runtime server/Vercel environment variables.
+ */
+export async function resolveSupabaseClientAsync(): Promise<SupabaseClient | null> {
+  const syncClient = getSupabaseClient();
+  if (syncClient) return syncClient;
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return null;
+  if (runtimeResolvePromise) return runtimeResolvePromise;
+
+  runtimeResolvePromise = (async () => {
+    try {
+      const res = await fetch('/api/config/supabase', {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        configured?: boolean;
+        url?: string;
+        anonKey?: string;
+        workspaceId?: string;
+      };
+      if (!data?.configured) return null;
+      const validated = validateSupabaseConfig(data.url, data.anonKey, data.workspaceId);
+      if (!validated.valid) return null;
+      cachedValidation = validated;
+      cachedClient = buildSupabaseClient(validated.url, validated.anonKey);
+      return cachedClient;
+    } catch {
+      return null;
+    }
+  })();
+
+  return runtimeResolvePromise;
 }

@@ -310,13 +310,13 @@ export function FrequencyHistoryPanel({
       {/* Unified Filter Bar */}
       <section
         aria-label="Filtros de período, tipo de encontro e situação"
-        className="space-y-3 rounded-[14px] border border-[#4a3a14] bg-black p-4 sm:p-5"
+        className="space-y-3 rounded-[14px] border border-[#d6c39a] bg-white p-4 shadow-xs sm:p-5 dark:border-[#4a3a14] dark:bg-black"
       >
         <div className="grid gap-3 sm:grid-cols-12">
           <div className="sm:col-span-4">
             <label
               htmlFor="history-period-select"
-              className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]"
+              className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8a5d0c] dark:text-[#d9b24c]"
             >
               <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Período</span>
@@ -325,7 +325,7 @@ export function FrequencyHistoryPanel({
               id="history-period-select"
               value={period}
               onChange={(e) => setPeriod(e.target.value as PeriodSelection)}
-              className="h-10 w-full rounded-lg border border-[#4a3a14] bg-black px-3 text-xs font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none sm:text-sm"
+              className="h-10 w-full rounded-lg border border-[#cbb78c] bg-white px-3 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none sm:text-sm dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
             >
               <option value="all">Ano completo ({calendarYear})</option>
               <option value="q1">1º Trimestre (Jan–Mar)</option>
@@ -345,7 +345,7 @@ export function FrequencyHistoryPanel({
           <div className="sm:col-span-3">
             <label
               htmlFor="history-category-select"
-              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]"
+              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8a5d0c] dark:text-[#d9b24c]"
             >
               Tipo de encontro
             </label>
@@ -353,7 +353,7 @@ export function FrequencyHistoryPanel({
               id="history-category-select"
               value={category}
               onChange={(e) => setCategory(e.target.value as EventCategory | 'all')}
-              className="h-10 w-full rounded-lg border border-[#4a3a14] bg-black px-3 text-xs font-medium text-[#f5efe0] focus:border-[#d9b24c] focus:outline-none sm:text-sm"
+              className="h-10 w-full rounded-lg border border-[#cbb78c] bg-white px-3 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none sm:text-sm dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
             >
               {Object.entries(CATEGORY_LABELS).map(([k, lbl]) => (
                 <option key={k} value={k}>
@@ -366,13 +366,13 @@ export function FrequencyHistoryPanel({
           <div className="sm:col-span-5">
             <label
               htmlFor="history-member-search"
-              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#d9b24c]"
+              className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#8a5d0c] dark:text-[#d9b24c]"
             >
               Buscar casal ou membro
             </label>
             <div className="relative">
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#a69d88]"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8c6416] dark:text-[#e6c25e]"
                 aria-hidden="true"
               />
               <input
@@ -381,8 +381,18 @@ export function FrequencyHistoryPanel({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Nome do casal, cônjuge ou código..."
-                className="h-10 w-full rounded-lg border border-[#4a3a14] bg-black pl-8 pr-3 text-xs text-[#f5efe0] placeholder:text-[#7c7361] focus:border-[#d9b24c] focus:outline-none sm:text-sm"
+                className="gp-search-input h-10 w-full rounded-lg border border-[#cbb78c] bg-white pl-8 pr-9 text-xs font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none sm:text-sm dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
               />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Limpar busca de casal ou membro"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#6e614d] transition-colors hover:bg-[#f2ead9] hover:text-[#14110c] dark:text-[#c8bfa8] dark:hover:bg-[#241c0d] dark:hover:text-[#fffdf7]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -391,7 +401,7 @@ export function FrequencyHistoryPanel({
         <div
           role="group"
           aria-label="Filtrar por situação e assiduidade"
-          className="flex flex-wrap items-center gap-1.5 border-t border-[#261e0c] pt-3"
+          className="flex flex-wrap items-center gap-1.5 border-t border-[#e8dec7] pt-3 dark:border-[#261e0c]"
         >
           {filterChips.map((chip) => {
             const active = statusFilter === chip.id;
@@ -403,12 +413,12 @@ export function FrequencyHistoryPanel({
                 onClick={() => setStatusFilter(chip.id)}
                 className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold tabular-nums transition-colors ${
                   active
-                    ? 'border-[#d9b24c] bg-[#d9b24c] text-black'
-                    : 'border-[#3a2d10] bg-[#080808] text-[#cfc6b0] hover:border-[#8f6f22] hover:text-[#f5dc8e]'
+                    ? 'border-[#9a6f18] bg-[#9a6f18] text-white dark:border-[#d9b24c] dark:bg-[#d9b24c] dark:text-black'
+                    : 'border-[#d6c39a] bg-[#faf7f0] text-[#4a4134] hover:border-[#9a6f18] hover:text-[#14110c] dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#cfc6b0] dark:hover:border-[#8f6f22] dark:hover:text-[#f5dc8e]'
                 }`}
               >
                 <span>{chip.label}</span>
-                <span className={active ? 'opacity-80' : 'text-[#a69d88]'}>({chip.count})</span>
+                <span className={active ? 'opacity-80' : 'text-[#786b56] dark:text-[#a69d88]'}>({chip.count})</span>
               </button>
             );
           })}

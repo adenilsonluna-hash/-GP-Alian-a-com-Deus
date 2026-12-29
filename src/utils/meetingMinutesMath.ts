@@ -140,6 +140,37 @@ const MONTH_LONG_LOWER_PT = [
   'dezembro',
 ];
 
+export const OFFICIAL_MINUTES_CITY = 'Cruzeiro do Sul - Acre';
+
+export interface MinutesDocumentSection {
+  number: number;
+  title: string;
+  items: string[];
+}
+
+export interface MinutesDocumentData {
+  groupName: string;
+  meetingNumber: string;
+  meetingTitle: string;
+  dateBr: string;
+  dateLongWithWeekday: string;
+  dateLongFormal: string;
+  meetingTime: string;
+  monthlyThemeTitle: string;
+  hostHouseName: string;
+  hostAddress: string;
+  guideName: string;
+  openingParagraph: string;
+  attendanceSummary: MinutesAttendanceSummary;
+  sections: MinutesDocumentSection[];
+  closingDeclaration: string;
+  signatureCityDate: string;
+  signatureRoleLabel: string;
+  signatureGuideName: string;
+  signatureSignerLine: string;
+  signatureGroupBottom: string;
+}
+
 export function formatIsoDateLongPt(isoDate: string): string {
   const parsed = parseIsoDate(isoDate);
   if (!parsed) return isoDate;
@@ -148,6 +179,14 @@ export function formatIsoDateLongPt(isoDate: string): string {
   const monthName = MONTH_LONG_LOWER_PT[parsed.month - 1] ?? '';
   const dd = String(parsed.day).padStart(2, '0');
   return `${dd} de ${monthName} de ${parsed.year}${wd ? ` (${wd})` : ''}`;
+}
+
+export function formatIsoDateFormalPt(isoDate: string): string {
+  const parsed = parseIsoDate(isoDate);
+  if (!parsed) return isoDate;
+  const monthName = MONTH_LONG_LOWER_PT[parsed.month - 1] ?? '';
+  const dd = String(parsed.day).padStart(2, '0');
+  return `${dd} de ${monthName} de ${parsed.year}`;
 }
 
 export function formatIsoDateBr(isoDate: string): string {
@@ -607,79 +646,81 @@ export function createDefaultMinutesDraft(context: MeetingMinutesContext): Meeti
   };
 }
 
-/** Generates the complete formatted Meeting Minutes (Ata da Reunião) from live attendance + checklist + planning. */
-export function generateMeetingMinutesText(
+/** Builds structured institutional document data shared across preview UI, formal text, WhatsApp, and A4 PDF. */
+export function buildMinutesDocumentData(
   draft: MeetingMinutesDraft,
-  context: MeetingMinutesContext,
-  format: 'formal' | 'whatsapp' = 'formal'
-): string {
+  context: MeetingMinutesContext
+): MinutesDocumentData {
   const { groupName, couples, attendance, event } = context;
   const record = attendance[event.id];
-  const summary = buildMinutesAttendanceSummary(couples, record);
+  const attendanceSummary = buildMinutesAttendanceSummary(couples, record);
   const allVisitors = extractMinutesVisitors(couples, record);
   const { monthlyThemeTitle, activities } = extractPlannedAndDevelopedActivities(context);
   const chk = draft.checklist;
 
-  const b = (text: string) => (format === 'whatsapp' ? `*${text}*` : text);
-  const hr =
-    format === 'whatsapp'
-      ? '────────────────────'
-      : '──────────────────────────────────';
+  const isoDate = draft.meetingDateIso || event.date;
+  const dateBr = formatIsoDateBr(isoDate);
+  const dateLongWithWeekday = formatIsoDateLongPt(isoDate);
+  const dateLongFormal = formatIsoDateFormalPt(isoDate);
+  const meetingTime = draft.meetingTime?.trim() || '';
+  const meetingNumber = draft.meetingNumber?.trim() || '01';
+  const meetingTitle = draft.meetingTitle?.trim() || event.title;
+  const hostHouseName = draft.hostHouseName?.trim() || '';
+  const hostAddress = draft.hostAddress?.trim() || '';
+  const guideName = draft.guideName?.trim() || '';
 
-  const lines: string[] = [];
-
-  // Header
-  lines.push(b(`ATA DE REUNIÃO Nº ${draft.meetingNumber || '01'}`));
-  lines.push(b(groupName.toUpperCase()));
-  lines.push(hr);
-  lines.push('');
-
-  // Identification
-  const dateLong = formatIsoDateLongPt(draft.meetingDateIso || event.date);
-  const timeText = draft.meetingTime?.trim() ? `às ${draft.meetingTime.trim()}` : '';
-  const houseLocationPart = draft.hostHouseName?.trim()
-    ? `, realizada na ${draft.hostHouseName.trim()}${
-        draft.hostAddress?.trim() ? ` (${draft.hostAddress.trim()})` : ''
-      }`
-    : draft.hostAddress?.trim()
-      ? `, realizada em ${draft.hostAddress.trim()}`
+  const timeClause = meetingTime ? `às ${meetingTime}` : '';
+  const houseLocationPart = hostHouseName
+    ? `, na ${hostHouseName}${hostAddress ? ` (${hostAddress})` : ''}`
+    : hostAddress
+      ? `, em ${hostAddress}`
       : '';
 
-  lines.push(
-    `Aos ${dateLong}, ${timeText ? `${timeText}` : ''}${houseLocationPart}, reuniu-se o grupo ${groupName} para o encontro "${draft.meetingTitle || event.title}".`
+  const openingParagraph =
+    `Aos ${dateLongWithWeekday}${timeClause ? `, ${timeClause}` : ''}${houseLocationPart}, na cidade de ${OFFICIAL_MINUTES_CITY}, reuniu-se o grupo ${groupName} para a realização do encontro "${meetingTitle}".`
       .replace(/,\s+,/g, ',')
-      .replace(/\s{2,}/g, ' ')
-  );
+      .replace(/\s{2,}/g, ' ');
 
-  if (monthlyThemeTitle) {
-    lines.push(`${b('Tema do mês:')} ${monthlyThemeTitle}`);
-  }
-  lines.push('');
+  const sections: MinutesDocumentSection[] = [];
+  let nextSectionNum = 1;
 
-  // 1. Attendance list
-  lines.push(b('1. LISTA DE PRESENÇA'));
-  if (summary.presentCouples.length === 0 && summary.partialCouples.length === 0) {
-    lines.push('• Chamada ainda sem presenças registradas neste encontro.');
+  // 1. Attendance
+  const attendanceItems: string[] = [];
+  if (
+    attendanceSummary.presentCouples.length === 0 &&
+    attendanceSummary.partialCouples.length === 0
+  ) {
+    attendanceItems.push('Chamada ainda sem presenças registradas neste encontro.');
   } else {
-    lines.push(
-      `• Participação registrada: ${summary.attendingCount} de ${summary.activeTotal} casais ativos (${summary.participationPct}%).`
+    attendanceItems.push(
+      `Participação registrada: ${attendanceSummary.attendingCount} de ${attendanceSummary.activeTotal} casais ativos (${attendanceSummary.participationPct}%).`
     );
-    if (summary.presentCouples.length > 0) {
-      lines.push(`• Casais presentes (${summary.presentCouples.length}): ${summary.presentCouples.join('; ')}.`);
+    if (attendanceSummary.presentCouples.length > 0) {
+      attendanceItems.push(
+        `Casais presentes (${attendanceSummary.presentCouples.length}): ${attendanceSummary.presentCouples.join('; ')}.`
+      );
     }
-    if (summary.partialCouples.length > 0) {
-      const partialList = summary.partialCouples
+    if (attendanceSummary.partialCouples.length > 0) {
+      const partialList = attendanceSummary.partialCouples
         .map((p) => `${p.name} — ${p.detail}`)
         .join('; ');
-      lines.push(`• Presenças parciais / justificadas (${summary.partialCouples.length}): ${partialList}.`);
+      attendanceItems.push(
+        `Presenças parciais / justificadas (${attendanceSummary.partialCouples.length}): ${partialList}.`
+      );
     }
-    if (summary.absentCouples.length > 0) {
-      lines.push(`• Ausentes registrados (${summary.absentCouples.length}): ${summary.absentCouples.join('; ')}.`);
+    if (attendanceSummary.absentCouples.length > 0) {
+      attendanceItems.push(
+        `Ausentes registrados (${attendanceSummary.absentCouples.length}): ${attendanceSummary.absentCouples.join('; ')}.`
+      );
     }
   }
-  lines.push('');
+  sections.push({
+    number: nextSectionNum++,
+    title: 'LISTA DE PRESENÇA',
+    items: attendanceItems,
+  });
 
-  // 2. Visitors
+  // 2. Visitors (when present)
   const chosenVisitors = chk.hadVisitors
     ? allVisitors.filter((v) => chk.selectedVisitorIds.includes(v.id))
     : [];
@@ -691,35 +732,33 @@ export function generateMeetingMinutesText(
     : [];
 
   if (chk.hadVisitors && (chosenVisitors.length > 0 || extraVisitorNames.length > 0)) {
-    lines.push(b('2. VISITANTES E CONVIDADOS'));
     const visitorEntries: string[] = [
       ...chosenVisitors.map((v) => `${v.name} (${v.origin})`),
       ...extraVisitorNames,
     ];
-    lines.push(
-      `• Tivemos a alegria de receber ${visitorEntries.length} ${
-        visitorEntries.length === 1 ? 'visitante' : 'visitantes'
-      }: ${visitorEntries.join('; ')}.`
-    );
-    lines.push('');
+    sections.push({
+      number: nextSectionNum++,
+      title: 'VISITANTES E CONVIDADOS',
+      items: [
+        `Tivemos a alegria de receber ${visitorEntries.length} ${
+          visitorEntries.length === 1 ? 'visitante' : 'visitantes'
+        }: ${visitorEntries.join('; ')}.`,
+      ],
+    });
   }
 
   // 3. Activities developed & planned
-  const sectionNumActivities =
-    chk.hadVisitors && (chosenVisitors.length > 0 || extraVisitorNames.length > 0) ? 3 : 2;
-  lines.push(b(`${sectionNumActivities}. DESENVOLVIMENTO DA REUNIÃO E ATIVIDADES`));
-
-  const mergedActivities =
-    draft.plannedActivities.length > 0 ? draft.plannedActivities : activities;
+  const activityItems: string[] = [];
+  const mergedActivities = draft.plannedActivities.length > 0 ? draft.plannedActivities : activities;
   if (mergedActivities.length > 0) {
-    lines.push(`• Programação prevista: ${mergedActivities.join(' · ')}.`);
+    activityItems.push(`Programação prevista: ${mergedActivities.join(' · ')}.`);
   }
 
   if (chk.hadOpeningPrayer) {
-    lines.push(
+    activityItems.push(
       chk.openingPrayerBy.trim()
-        ? `• Oração inicial conduzida por ${chk.openingPrayerBy.trim()}.`
-        : '• Abertura realizada com momento de acolhimento e oração inicial.'
+        ? `Oração inicial conduzida por ${chk.openingPrayerBy.trim()}.`
+        : 'Abertura realizada com momento de acolhimento e oração inicial.'
     );
   }
 
@@ -730,7 +769,7 @@ export function generateMeetingMinutesText(
     const songsPart = chk.worshipSongs.trim()
       ? ` — louvores entoados: ${chk.worshipSongs.trim()}`
       : '';
-    lines.push(`• Momento de louvor e adoração${leaderPart}${songsPart}.`);
+    activityItems.push(`Momento de louvor e adoração${leaderPart}${songsPart}.`);
   }
 
   if (chk.hadMessage) {
@@ -739,79 +778,159 @@ export function generateMeetingMinutesText(
       : 'compartilhada com o grupo';
     const topicPart = chk.messageTopic.trim() ? ` sobre "${chk.messageTopic.trim()}"` : '';
     const refPart = chk.messageBibleRef.trim() ? ` (${chk.messageBibleRef.trim()})` : '';
-    lines.push(`• Mensagem / Estudo bíblico ${speakerPart}${topicPart}${refPart}.`);
+    activityItems.push(`Mensagem / Estudo bíblico ${speakerPart}${topicPart}${refPart}.`);
   }
 
   if (chk.hadGames) {
-    lines.push(
+    activityItems.push(
       chk.gamesDescription.trim()
-        ? `• Brincadeiras e dinâmicas realizadas: ${chk.gamesDescription.trim()}.`
-        : '• Realização de brincadeiras e dinâmica de integração com os casais.'
+        ? `Brincadeiras e dinâmicas realizadas: ${chk.gamesDescription.trim()}.`
+        : 'Realização de brincadeiras e dinâmica de integração com os casais.'
     );
   }
 
   if (chk.hadTestimonies) {
-    lines.push(
+    activityItems.push(
       chk.testimoniesText.trim()
-        ? `• Testemunhos e partilhas: ${chk.testimoniesText.trim()}.`
-        : '• Momento de testemunhos e partilha de gratidão entre as famílias.'
+        ? `Testemunhos e partilhas: ${chk.testimoniesText.trim()}.`
+        : 'Momento de testemunhos e partilha de gratidão entre as famílias.'
     );
   }
 
   if (chk.hadBirthdays) {
-    lines.push(
+    activityItems.push(
       chk.birthdaysNote.trim()
-        ? `• Comemoração de aniversariantes: ${chk.birthdaysNote.trim()}.`
-        : '• Comemoração especial pelos aniversariantes do período.'
+        ? `Comemoração de aniversariantes: ${chk.birthdaysNote.trim()}.`
+        : 'Comemoração especial pelos aniversariantes do período.'
     );
   }
 
   if (chk.hadPrayerRequests) {
-    lines.push(
+    activityItems.push(
       chk.prayerRequestsText.trim()
-        ? `• Pedidos de oração e intercessão: ${chk.prayerRequestsText.trim()}.`
-        : '• Momento de intercessão pelos pedidos de oração das famílias do grupo.'
+        ? `Pedidos de oração e intercessão: ${chk.prayerRequestsText.trim()}.`
+        : 'Momento de intercessão pelos pedidos de oração das famílias do grupo.'
     );
   }
 
   if (chk.hadFellowship) {
-    lines.push(
+    activityItems.push(
       chk.fellowshipDescription.trim()
-        ? `• Confraternização e comunhão: ${chk.fellowshipDescription.trim()}.`
-        : '• Encerramento com momento de comunhão e lanche partilhado.'
+        ? `Confraternização e comunhão: ${chk.fellowshipDescription.trim()}.`
+        : 'Encerramento com momento de comunhão e lanche partilhado.'
     );
   }
 
   if (chk.hadNotices && chk.noticesText.trim()) {
-    lines.push(`• Avisos e encaminhamentos: ${chk.noticesText.trim()}`);
+    activityItems.push(`Avisos e encaminhamentos: ${chk.noticesText.trim()}`);
   }
 
   if (chk.hadClosingPrayer) {
-    lines.push(
+    activityItems.push(
       chk.closingPrayerBy.trim()
-        ? `• Oração final e bênção conduzida por ${chk.closingPrayerBy.trim()}.`
-        : '• Encerramento com oração final agradecendo a Deus pela comunhão.'
+        ? `Oração final e bênção conduzida por ${chk.closingPrayerBy.trim()}.`
+        : 'Encerramento com oração final agradecendo a Deus pela comunhão.'
     );
   }
 
+  sections.push({
+    number: nextSectionNum++,
+    title: 'DESENVOLVIMENTO DA REUNIÃO E ATIVIDADES',
+    items: activityItems,
+  });
+
   if (draft.extraNotes.trim()) {
-    lines.push('');
-    lines.push(b(`${sectionNumActivities + 1}. OBSERVAÇÕES E REGISTROS ADICIONAIS`));
-    lines.push(draft.extraNotes.trim());
+    sections.push({
+      number: nextSectionNum++,
+      title: 'OBSERVAÇÕES E ENCAMINHAMENTOS',
+      items: [draft.extraNotes.trim()],
+    });
   }
 
-  // Official Footer: Guide Name, House, and Address
-  lines.push('');
+  const closingDeclaration =
+    'Nada mais havendo a tratar, encerrou-se a reunião em oração, lavrando-se a presente ata que, após lida e aprovada, vai assinada pelo líder do grupo.';
+
+  const signatureGuideName = guideName || 'Guia Responsável';
+  const signatureRoleLabel = 'Líder';
+
+  return {
+    groupName,
+    meetingNumber,
+    meetingTitle,
+    dateBr,
+    dateLongWithWeekday,
+    dateLongFormal,
+    meetingTime,
+    monthlyThemeTitle,
+    hostHouseName,
+    hostAddress,
+    guideName,
+    openingParagraph,
+    attendanceSummary,
+    sections,
+    closingDeclaration,
+    signatureCityDate: `${OFFICIAL_MINUTES_CITY}, ${dateLongFormal}.`,
+    signatureRoleLabel,
+    signatureGuideName,
+    signatureSignerLine: `${signatureGuideName} (${signatureRoleLabel})`,
+    signatureGroupBottom: groupName,
+  };
+}
+
+/** Generates the complete formatted Meeting Minutes (Ata da Reunião) from live attendance + checklist + planning. */
+export function generateMeetingMinutesText(
+  draft: MeetingMinutesDraft,
+  context: MeetingMinutesContext,
+  format: 'formal' | 'whatsapp' = 'formal'
+): string {
+  const doc = buildMinutesDocumentData(draft, context);
+
+  const b = (text: string) => (format === 'whatsapp' ? `*${text}*` : text);
+  const hr =
+    format === 'whatsapp'
+      ? '────────────────────'
+      : '────────────────────────────────────────';
+
+  const lines: string[] = [];
+
+  // Institutional Masthead
+  lines.push(b(doc.groupName.toUpperCase()));
+  lines.push(b(`ATA DE REUNIÃO Nº ${doc.meetingNumber}`));
   lines.push(hr);
-  lines.push(b('DADOS DO GUIA E LOCAL DA REUNIÃO'));
-  lines.push(`${b('Guia responsável:')} ${draft.guideName.trim() || 'Não informado'}`);
-  lines.push(`${b('Casa / Anfitrião:')} ${draft.hostHouseName.trim() || 'Não informado'}`);
-  lines.push(`${b('Endereço:')} ${draft.hostAddress.trim() || 'Não informado'}`);
-  lines.push(
-    `${b('Data do registro:')} ${formatIsoDateBr(draft.meetingDateIso || event.date)}${
-      draft.meetingTime?.trim() ? ` · ${draft.meetingTime.trim()}` : ''
-    }`
-  );
+  lines.push('');
+
+  // Identification summary
+  lines.push(doc.openingParagraph);
+  if (doc.monthlyThemeTitle) {
+    lines.push(`${b('Tema do mês:')} ${doc.monthlyThemeTitle}`);
+  }
+  if (doc.hostHouseName) {
+    lines.push(`${b('Casa / Anfitrião:')} ${doc.hostHouseName}`);
+  }
+  if (doc.hostAddress) {
+    lines.push(`${b('Endereço:')} ${doc.hostAddress}`);
+  }
+  lines.push('');
+
+  // Numbered Sections
+  for (const section of doc.sections) {
+    lines.push(b(`${section.number}. ${section.title}`));
+    for (const item of section.items) {
+      lines.push(`• ${item}`);
+    }
+    lines.push('');
+  }
+
+  // Closing Declaration
+  lines.push(doc.closingDeclaration);
+  lines.push('');
+
+  // Official Footer: ONLY Cruzeiro do Sul - Acre + Date + Single Guide Signature
+  lines.push(doc.signatureCityDate);
+  lines.push('');
+  lines.push('________________________________________');
+  lines.push(b(doc.signatureSignerLine));
+  lines.push(doc.signatureGroupBottom);
 
   return lines.join('\n');
 }

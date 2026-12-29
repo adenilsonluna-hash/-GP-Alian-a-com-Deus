@@ -4,6 +4,7 @@ import path from 'node:path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { prepareShuffledAlternatives } from '../utils/roletaShuffle.ts';
 import { PublishAuthStore } from '../utils/publishAuthServer.ts';
+import { validateSupabaseConfig } from '../utils/supabaseClient.ts';
 
 const ALLOWED_TONES = new Set(['acolhedor', 'inspirador', 'descontraido', 'objetivo']);
 const ALLOWED_CATEGORIES = new Set(['study', 'fellowship', 'birthday']);
@@ -1003,6 +1004,36 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     } catch {
       res.status(502).json({ error: 'Não foi possível realizar a pesquisa integral na Bíblia ARA.' });
     }
+  });
+
+  /**
+   * Exposes ONLY validated public Supabase client config (URL + publishable/anon key)
+   * when configured via server/Vercel environment variables (SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY).
+   * SUPABASE_SECRET_KEY is strictly server-side and is explicitly rejected by validateSupabaseConfig.
+   */
+  app.get('/api/config/supabase', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
+    const publicKey =
+      process.env.SUPABASE_PUBLISHABLE_KEY ||
+      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      '';
+    const workspaceId =
+      process.env.SUPABASE_WORKSPACE_ID || process.env.VITE_SUPABASE_WORKSPACE_ID || undefined;
+
+    const validated = validateSupabaseConfig(url, publicKey, workspaceId);
+    if (!validated.valid) {
+      res.json({ configured: false });
+      return;
+    }
+
+    res.json({
+      configured: true,
+      url: validated.url,
+      anonKey: validated.anonKey,
+      workspaceId: validated.workspaceId,
+    });
   });
 
   return app;

@@ -359,7 +359,7 @@ export function FilterToolbar({
                   value={filter.search}
                   onChange={(e) => onChangeFilter({ ...filter, search: e.target.value })}
                   placeholder="Buscar tema, reunião ou local..."
-                  className="min-h-[38px] w-full rounded-xl border border-[#d6c39a] bg-white py-1.5 pl-9 pr-8 text-xs text-[#1c1812] placeholder:text-[#7c715f] focus:border-[#8a6212] focus:outline-none sm:text-sm dark:border-[#2f2510] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#a69d88] dark:focus:border-[#d9b24c]"
+                  className="gp-search-input min-h-[38px] w-full rounded-xl border border-[#cbb78c] bg-white py-1.5 pl-9 pr-8 text-xs font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none sm:text-sm dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
                 {filter.search && (
                   <button

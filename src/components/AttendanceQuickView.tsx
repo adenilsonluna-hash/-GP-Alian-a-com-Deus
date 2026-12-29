@@ -1221,7 +1221,7 @@ export function AttendanceQuickView({
                 Buscar código, casal ou convidado
               </label>
               <Search
-                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7c715e] dark:text-[#a69d88]"
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8c6416] dark:text-[#e6c25e]"
                 aria-hidden="true"
               />
               <input
@@ -1230,8 +1230,18 @@ export function AttendanceQuickView({
                 value={coupleQuery}
                 onChange={(e) => setCoupleQuery(e.target.value)}
                 placeholder="Buscar código, casal ou convidado..."
-                className="h-9 w-full rounded-lg border border-[#dfd2b5] bg-white py-1 pl-8 pr-3 text-xs text-[#1c1812] placeholder:text-[#8a7f6c] focus:border-[#9a6f18] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                className="gp-search-input h-9 w-full rounded-lg border border-[#cbb78c] bg-white py-1 pl-8 pr-8 text-xs font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
               />
+              {coupleQuery && (
+                <button
+                  type="button"
+                  aria-label="Limpar busca de frequência"
+                  onClick={() => setCoupleQuery('')}
+                  className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-[#6e614d] transition-colors hover:bg-[#f2ead9] hover:text-[#14110c] dark:text-[#c8bfa8] dark:hover:bg-[#241c0d] dark:hover:text-[#fffdf7]"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">

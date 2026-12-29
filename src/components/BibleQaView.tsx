@@ -23,6 +23,7 @@ import {
   Star,
   StickyNote,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   BibleQaBibleTarget,
@@ -1327,7 +1328,7 @@ export function BibleQaView({
             {/* Search Input */}
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8c6416] dark:text-[#d9b24c]"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8c6416] dark:text-[#e6c25e]"
                 aria-hidden="true"
               />
               <input
@@ -1336,8 +1337,18 @@ export function BibleQaView({
                 value={filter.query}
                 onChange={(e) => setFilter((prev) => ({ ...prev, query: e.target.value }))}
                 placeholder="Ex.: Moisés, 701, Salvação, Apocalipse 21, Davi, batismo..."
-                className="h-11 w-full rounded-xl border border-[#d6c49d] bg-white pr-4 pl-10 text-sm text-[#1c1812] placeholder:text-[#8c7f68] focus:border-[#9a6f18] focus:outline-none dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#f5efe0] dark:placeholder:text-[#847a66] dark:focus:border-[#d9b24c]"
+                className="gp-search-input h-11 w-full rounded-xl border border-[#cbb78c] bg-white pr-10 pl-10 text-sm font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
               />
+              {filter.query && (
+                <button
+                  type="button"
+                  onClick={() => setFilter((prev) => ({ ...prev, query: '' }))}
+                  aria-label="Limpar busca de perguntas bíblicas"
+                  className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#6e614d] transition-colors hover:bg-[#f2ead9] hover:text-[#14110c] dark:text-[#c8bfa8] dark:hover:bg-[#241c0d] dark:hover:text-[#fffdf7]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             {/* Filter Selects */}
@@ -1359,7 +1370,7 @@ export function BibleQaView({
                       sectionId: e.target.value as BibleQaSectionId | 'all',
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-[#d6c49d] bg-white px-2.5 text-xs text-[#1c1812] focus:border-[#9a6f18] focus:outline-none dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                  className="mt-1 h-10 w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 >
                   <option value="all">Todas as partes ({items.length})</option>
                   {sections.map((sec) => (
@@ -1382,7 +1393,7 @@ export function BibleQaView({
                   data-testid="bible-qa-filter-book"
                   value={filter.book}
                   onChange={(e) => setFilter((prev) => ({ ...prev, book: e.target.value }))}
-                  className="mt-1 h-10 w-full rounded-lg border border-[#d6c49d] bg-white px-2.5 text-xs text-[#1c1812] focus:border-[#9a6f18] focus:outline-none dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                  className="mt-1 h-10 w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 >
                   <option value="">Todos os livros ({facets.books.length})</option>
                   {facets.books.map((opt) => (
@@ -1405,7 +1416,7 @@ export function BibleQaView({
                   data-testid="bible-qa-filter-character"
                   value={filter.character}
                   onChange={(e) => setFilter((prev) => ({ ...prev, character: e.target.value }))}
-                  className="mt-1 h-10 w-full rounded-lg border border-[#d6c49d] bg-white px-2.5 text-xs text-[#1c1812] focus:border-[#9a6f18] focus:outline-none dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                  className="mt-1 h-10 w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 >
                   <option value="">Todos ({facets.characters.length})</option>
                   {facets.characters.map((opt) => (
@@ -1428,7 +1439,7 @@ export function BibleQaView({
                   data-testid="bible-qa-filter-theme"
                   value={filter.theme}
                   onChange={(e) => setFilter((prev) => ({ ...prev, theme: e.target.value }))}
-                  className="mt-1 h-10 w-full rounded-lg border border-[#d6c49d] bg-white px-2.5 text-xs text-[#1c1812] focus:border-[#9a6f18] focus:outline-none dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                  className="mt-1 h-10 w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 >
                   <option value="">Todos ({facets.themes.length})</option>
                   {facets.themes.map((opt) => (
@@ -1456,7 +1467,7 @@ export function BibleQaView({
                       personalScope: e.target.value as BibleQaPersonalScope,
                     }))
                   }
-                  className="mt-1 h-10 w-full rounded-lg border border-[#d6c49d] bg-white px-2.5 text-xs text-[#1c1812] focus:border-[#9a6f18] focus:outline-none dark:border-[#3a2d10] dark:bg-[#080808] dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                  className="mt-1 h-10 w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 >
                   <option value="all">Todas as questões</option>
                   <option value="favorites">Somente Favoritas</option>

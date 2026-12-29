@@ -576,3 +576,54 @@ export function parseLicensedAraJson(
 
   return { ok: true, corpus, stats };
 }
+
+/**
+ * Filters the 66 canonical Bible books cleanly:
+ * - Accent-insensitive matching on name, abbreviation, aliases, and literary group.
+ * - When a search query is typed, automatically searches across both AT and NT
+ *   so users never hit an empty list just because the other testament tab was active.
+ */
+export function filterBibleBooks(
+  rawQuery: string,
+  testament: 'all' | BibleTestament = 'all'
+): BibleBookMeta[] {
+  const clean = normalizeBibleSearchText(rawQuery);
+  const compact = clean.replace(/\s+/g, '');
+
+  if (!clean) {
+    if (testament === 'all') return BIBLE_BOOKS;
+    return BIBLE_BOOKS.filter((book) => book.testament === testament);
+  }
+
+  return BIBLE_BOOKS.filter((book) => {
+    const normName = normalizeBibleSearchText(book.name);
+    const normAbbrev = normalizeBibleSearchText(book.abbrev);
+    const normGroup = normalizeBibleSearchText(book.group);
+    return (
+      normName.includes(clean) ||
+      normName.replace(/\s+/g, '').includes(compact) ||
+      normAbbrev.includes(compact) ||
+      normGroup.includes(clean) ||
+      book.aliases.some(
+        (alias) => alias.includes(clean) || alias.replace(/\s+/g, '').includes(compact)
+      )
+    );
+  });
+}
+
+export function clampVerseNumber(verse: number, totalVerses: number): number {
+  if (!Number.isFinite(verse) || totalVerses <= 0) return 1;
+  return Math.min(totalVerses, Math.max(1, Math.round(verse)));
+}
+
+export function formatFullBibleSelectionLabel(
+  bookName: string,
+  chapter: number,
+  verse?: number | null
+): string {
+  if (verse && verse > 0) {
+    return `${bookName} ${chapter}:${verse}`;
+  }
+  return `${bookName} ${chapter}`;
+}
+

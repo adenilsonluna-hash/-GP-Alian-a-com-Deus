@@ -1223,7 +1223,7 @@ export function GuideAnnualPlanSection({
                   type="text"
                   value={monthThemeTitleDraft}
                   onChange={(e) => setMonthThemeTitleDraft(e.target.value)}
-                  className="min-h-[36px] w-full rounded-md border border-[#d6c8aa] bg-[#faf7f0] px-2.5 py-1.5 text-xs text-[#1e1b14] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3e3115] dark:bg-[#0d0d0d] dark:text-[#f5dc8e]"
+                  className="min-h-[36px] w-full rounded-md border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -1533,7 +1533,7 @@ export function GuideAnnualPlanSection({
                             e.target.value as AnnualItemActivityType
                           )
                         }
-                        className="min-h-[38px] w-full rounded-lg border border-[#d6c8aa] bg-[#faf7f0] px-2.5 py-1.5 text-xs font-semibold text-[#5a4212] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e]"
+                        className="min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                       >
                         {ANNUAL_ACTIVITY_TYPE_OPTIONS.map((opt) => (
                           <option
@@ -1561,7 +1561,7 @@ export function GuideAnnualPlanSection({
                         }
                         aria-label={`Data prevista do item ${orderLabel} de ${name}`}
                         data-testid={`annual-study-date-${code}-${studyItem.order}`}
-                        className="min-h-[38px] w-full rounded-lg border border-[#e2d6bc] bg-[#faf7f0] px-2.5 py-1.5 text-xs text-[#4a4134] tabular-nums focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3a2f15] dark:bg-black dark:text-[#d8cfb9]"
+                        className="min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14110c] tabular-nums focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                       />
                     </div>
                   </div>
@@ -1621,7 +1621,7 @@ export function GuideAnnualPlanSection({
                           onChange={(e) =>
                             handlePickStudySuggestion(month, studyItem.id, e.target.value)
                           }
-                          className="min-h-[38px] w-full rounded-lg border border-[#e2d6bc] bg-[#faf7f0] px-2.5 py-1.5 text-xs text-[#4a4134] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3e3115] dark:bg-[#141109] dark:text-[#d8cfb9] dark:focus:border-[#d9b24c]"
+                          className="min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white px-2.5 py-1.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                         >
                           <option value="">Escolher sugestão...</option>
                           {(selectedTheme?.studies ?? []).map((suggestion, sIdx) => (
@@ -2352,7 +2352,7 @@ export function GuideAnnualPlanSection({
                   data-testid="new-year-input"
                   value={newYearValue}
                   onChange={(e) => setNewYearValue(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#d6c8aa] bg-[#faf7f0] px-3 py-2 text-sm font-semibold text-[#1e1b14] tabular-nums focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                  className="w-full rounded-lg border border-[#cbb78c] bg-white px-3 py-2 text-sm font-semibold text-[#14110c] tabular-nums focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
               </div>
 
@@ -2460,7 +2460,7 @@ export function GuideAnnualPlanSection({
                   value={newThemeTitle}
                   onChange={(e) => setNewThemeTitle(e.target.value)}
                   placeholder="Ex.: Fidelidade e aliança no lar cristão."
-                  className="w-full rounded-lg border border-[#d6c8aa] bg-[#faf7f0] px-3 py-2 text-sm text-[#1e1b14] focus:border-[#9a6f18] focus:bg-white focus:outline-none dark:border-[#3e3115] dark:bg-black dark:text-[#f5dc8e]"
+                  className="w-full rounded-lg border border-[#cbb78c] bg-white px-3 py-2 text-sm font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
                 />
               </div>
 

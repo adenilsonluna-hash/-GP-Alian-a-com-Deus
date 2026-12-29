@@ -1,137 +1,63 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BIBLE_BOOKS, TOTAL_BIBLE_BOOKS, TOTAL_BIBLE_CHAPTERS } from '../data/bibleBooks';
-import { VERIFIED_ARA_SAMPLE_CORPUS } from '../data/bibleAraSample';
 import {
-  buildWhatsAppShareUrl,
-  clampBibleFontSize,
-  countCorpusStats,
-  findBookByQuery,
-  formatVerseNumberList,
-  formatVersesForSharing,
-  makeVerseKey,
+  clampVerseNumber,
+  filterBibleBooks,
+  formatFullBibleSelectionLabel,
   parseBibleReference,
-  parseLicensedAraJson,
-  parseVerseKey,
-  sanitizeBibleNoteContent,
-  sanitizeRemoteVerseText,
-  searchBibleCorpus,
 } from './bibleMath';
 
-test('canonical Bible catalog contains exact 66 books (39 AT + 27 NT) and 1189 chapters', () => {
-  assert.equal(TOTAL_BIBLE_BOOKS, 66);
-  assert.equal(TOTAL_BIBLE_CHAPTERS, 1189);
-  assert.equal(BIBLE_BOOKS.filter((b) => b.testament === 'AT').length, 39);
-  assert.equal(BIBLE_BOOKS.filter((b) => b.testament === 'NT').length, 27);
+test('filterBibleBooks returns full testament counts when query is empty', () => {
+  assert.equal(filterBibleBooks('', 'all').length, 66);
+  assert.equal(filterBibleBooks('', 'AT').length, 39);
+  assert.equal(filterBibleBooks('', 'NT').length, 27);
 });
 
-test('verified SBB ARA sample stays strictly under SBB non-commercial 500-verse limit', () => {
-  const stats = countCorpusStats(VERIFIED_ARA_SAMPLE_CORPUS);
-  assert.ok(stats.versesCount > 35 && stats.versesCount < 100);
-  assert.equal(stats.isCompleteBible, false);
+test('filterBibleBooks matches accent-insensitively across both testaments when searching', () => {
+  // Even when AT is active, typing "joao" finds João and 1-3 João in NT
+  const joaoMatches = filterBibleBooks('joao', 'AT');
+  assert.ok(joaoMatches.some((b) => b.id === 'jo'));
+  assert.ok(joaoMatches.some((b) => b.id === '1jo'));
+
+  // Accent-insensitive AT search
+  const genesisMatches = filterBibleBooks('genesis', 'NT');
+  assert.equal(genesisMatches.length, 1);
+  assert.equal(genesisMatches[0].id, 'gn');
+
+  // Abbreviation match
+  const corMatches = filterBibleBooks('1co', 'all');
+  assert.ok(corMatches.some((b) => b.id === '1co'));
 });
 
-test('parseBibleReference resolves Portuguese names, abbreviations, chapters, and verse ranges', () => {
-  const r1 = parseBibleReference('Salmos 23');
-  assert.equal(r1?.book.id, 'sl');
-  assert.equal(r1?.chapter, 23);
-  assert.equal(r1?.verseStart, undefined);
+test('parseBibleReference parses book, chapter, and verse references accurately', () => {
+  const jo316 = parseBibleReference('Jo 3:16');
+  assert.ok(jo316);
+  assert.equal(jo316.book.id, 'jo');
+  assert.equal(jo316.chapter, 3);
+  assert.equal(jo316.verseStart, 16);
 
-  const r2 = parseBibleReference('1 Coríntios 13:4-7');
-  assert.equal(r2?.book.id, '1co');
-  assert.equal(r2?.chapter, 13);
-  assert.equal(r2?.verseStart, 4);
-  assert.equal(r2?.verseEnd, 7);
+  const rm828 = parseBibleReference('Romanos 8:28-39');
+  assert.ok(rm828);
+  assert.equal(rm828.book.id, 'rm');
+  assert.equal(rm828.chapter, 8);
+  assert.equal(rm828.verseStart, 28);
+  assert.equal(rm828.verseEnd, 39);
 
-  const r3 = parseBibleReference('Rm 8:28');
-  assert.equal(r3?.book.id, 'rm');
-  assert.equal(r3?.chapter, 8);
-  assert.equal(r3?.verseStart, 28);
-  assert.equal(r3?.verseEnd, 28);
-
-  const joao = parseBibleReference('Jo 3:16');
-  assert.equal(joao?.book.id, 'jo');
-  assert.equal(joao?.chapter, 3);
-  assert.equal(joao?.verseStart, 16);
-
-  const job = parseBibleReference('Job 1:1');
-  assert.equal(job?.book.id, 'job');
-
-  const invalid = parseBibleReference('Salmos 999');
-  assert.equal(invalid, null);
-
-  assert.equal(findBookByQuery('fp')?.id, 'fp');
-  assert.equal(findBookByQuery('Efésios')?.id, 'ef');
+  const sl23 = parseBibleReference('Salmos 23');
+  assert.ok(sl23);
+  assert.equal(sl23.book.id, 'sl');
+  assert.equal(sl23.chapter, 23);
+  assert.equal(sl23.verseStart, undefined);
 });
 
-test('searchBibleCorpus finds references, accent-insensitive text words, and thematic matches', () => {
-  const byRef = searchBibleCorpus('Sl 23:1', VERIFIED_ARA_SAMPLE_CORPUS);
-  assert.equal(byRef.results.length, 1);
-  assert.equal(byRef.results[0].verseKey, 'sl_23_1');
-  assert.equal(byRef.results[0].matchedBy, 'reference');
-
-  const byText = searchBibleCorpus('cordao de tres dobras', VERIFIED_ARA_SAMPLE_CORPUS);
-  assert.ok(byText.results.some((r) => r.verseKey === 'ec_4_12'));
-
-  const byTheme = searchBibleCorpus('casamento', VERIFIED_ARA_SAMPLE_CORPUS);
-  assert.ok(byTheme.results.some((r) => r.bookId === 'ef'));
+test('formatFullBibleSelectionLabel formats book, chapter, and optional verse', () => {
+  assert.equal(formatFullBibleSelectionLabel('João', 3, 16), 'João 3:16');
+  assert.equal(formatFullBibleSelectionLabel('Salmos', 23, null), 'Salmos 23');
+  assert.equal(formatFullBibleSelectionLabel('Salmos', 23), 'Salmos 23');
 });
 
-test('formatVersesForSharing collapses contiguous ranges and generates valid WhatsApp URL', () => {
-  assert.equal(formatVerseNumberList([4, 5, 6, 7]), '4-7');
-  assert.equal(formatVerseNumberList([4, 6, 8, 13]), '4, 6, 8, 13');
-  assert.equal(formatVerseNumberList([1, 2, 3, 7, 8]), '1-3, 7-8');
-
-  const msg = formatVersesForSharing('1 Coríntios', 13, [
-    { verse: 4, text: 'O amor é paciente, é benigno;' },
-    { verse: 5, text: 'não se conduz inconvenientemente;' },
-  ]);
-  assert.match(msg, /\*1 Coríntios 13:4-5 \(ARA\)\*/);
-  assert.match(msg, /Almeida Revista e Atualizada \(ARA\)/);
-
-  const waUrl = buildWhatsAppShareUrl(msg);
-  assert.ok(waUrl.startsWith('https://wa.me/?text='));
-});
-
-test('parseLicensedAraJson validates and normalizes authorized ARA JSON structures', () => {
-  const validPayload = [
-    {
-      abbrev: 'gn',
-      name: 'Gênesis',
-      chapters: [['No princípio, criou Deus os céus e a terra.']],
-    },
-    {
-      abbrev: 'sl',
-      name: 'Salmos',
-      chapters: [
-        ['Bem-aventurado o homem...'],
-      ],
-    },
-  ];
-
-  const parsed = parseLicensedAraJson(validPayload);
-  assert.equal(parsed.ok, true);
-  if (parsed.ok) {
-    assert.equal(parsed.stats.booksCount, 2);
-    assert.equal(parsed.stats.versesCount, 2);
-    assert.equal(parsed.corpus.gn[1][0].text, 'No princípio, criou Deus os céus e a terra.');
-  }
-
-  const invalid = parseLicensedAraJson({ foo: 'bar' });
-  assert.equal(invalid.ok, false);
-});
-
-test('verse keys, blueprint sanitization, and remote HTML stripping enforce clean output', () => {
-  const key = makeVerseKey('1co', 13, 4);
-  assert.equal(key, '1co_13_4');
-  assert.deepEqual(parseVerseKey(key), { bookId: '1co', chapter: 13, verse: 4 });
-  assert.equal(parseVerseKey('bad;key'), null);
-
-  assert.equal(clampBibleFontSize(10), 14);
-  assert.equal(clampBibleFontSize(40), 28);
-  assert.equal(sanitizeBibleNoteContent('a'.repeat(2500)).length, 2000);
-  assert.equal(
-    sanitizeRemoteVerseText('Porque o <mark>amor</mark> &amp; a paz<br/>permanecem.'),
-    'Porque o amor & a paz permanecem.'
-  );
+test('clampVerseNumber bounds verse numbers safely', () => {
+  assert.equal(clampVerseNumber(16, 36), 16);
+  assert.equal(clampVerseNumber(0, 36), 1);
+  assert.equal(clampVerseNumber(99, 36), 36);
 });

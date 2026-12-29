@@ -93,6 +93,56 @@
     outline: 2px solid var(--color-gold);
     outline-offset: 2px;
   }
+
+  /* Guarantee crisp, high-contrast typed text, caret, native dropdown options, and autofill in both Light & Dark themes */
+  input,
+  textarea,
+  select {
+    caret-color: #9a6f18;
+  }
+
+  html.dark input,
+  html.dark textarea,
+  html.dark select {
+    caret-color: #f5dc8e;
+  }
+
+  select option,
+  select optgroup {
+    background-color: #ffffff;
+    color: #14110c;
+  }
+
+  html.dark select option,
+  html.dark select optgroup {
+    background-color: #120f09;
+    color: #fffdf7;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: #14110c;
+    -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+    transition: background-color 9999s ease-out 0s;
+  }
+
+  html.dark input:-webkit-autofill,
+  html.dark input:-webkit-autofill:hover,
+  html.dark input:-webkit-autofill:focus,
+  html.dark textarea:-webkit-autofill,
+  html.dark select:-webkit-autofill {
+    -webkit-text-fill-color: #fffdf7;
+    -webkit-box-shadow: 0 0 0 1000px #120f09 inset;
+    transition: background-color 9999s ease-out 0s;
+  }
+
+  .gp-search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
 }
 
 .app-bg-gradient {

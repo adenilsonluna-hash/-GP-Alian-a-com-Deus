@@ -199,7 +199,7 @@ export function BibleCoverHero({
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#cbb78c] bg-white/90 px-4 py-2.5 text-sm font-medium text-[#1c1812] backdrop-blur-xs transition-colors hover:border-[#9a6f18] hover:bg-white dark:border-[#4a3a14] dark:bg-black/80 dark:text-[#f5efe0] dark:hover:border-[#d9b24c] dark:hover:text-[#f5dc8e]"
               >
                 <Library className="h-4 w-4 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
-                <span>Escolher livro</span>
+                <span>Livro, Capítulo e Versículo</span>
               </button>
 
               <button

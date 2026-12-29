@@ -14,7 +14,9 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Play,
   RefreshCw,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -37,6 +39,10 @@ import {
   createDefaultRetrospectiveConfig,
   DEFAULT_DRIVE_ROOT_FOLDER,
   formatIsoDateBr,
+  FREE_WORSHIP_INSTRUMENTALS,
+  getMeetingCoverPhoto,
+  getRetrospectivePhotos,
+  GOSPEL_SONG_SUGGESTIONS,
   hasDuplicatePhotoInMeeting,
   reorderMeetingPhotos,
   TimelineMeetingGroup,
@@ -45,8 +51,11 @@ import {
   computeBlobContentHash,
   createCompressedPreviewDataUrl,
   deleteAlbumPhotoBlob,
+  deleteCustomAudioBlob,
   loadAlbumPhotoBlob,
+  loadCustomAudioBlob,
   saveAlbumPhotoBlob,
+  saveCustomAudioBlob,
 } from '../../utils/albumBlobStore';
 import { loadGroupAlbumState, saveGroupAlbumState } from '../../utils/albumStorage';
 import { subscribeCloudChanges } from '../../utils/cloudStore';
@@ -248,6 +257,31 @@ export function GroupAlbumView({
       objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     };
   }, []);
+
+  // Keyboard navigation for high-resolution Lightbox (Left/Right/Escape)
+  useEffect(() => {
+    if (!lightboxState) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxState(null);
+      } else if (e.key === 'ArrowLeft' && lightboxState.photos.length > 1) {
+        setLightboxState((prev) =>
+          prev
+            ? {
+                ...prev,
+                index: (prev.index - 1 + prev.photos.length) % prev.photos.length,
+              }
+            : null
+        );
+      } else if (e.key === 'ArrowRight' && lightboxState.photos.length > 1) {
+        setLightboxState((prev) =>
+          prev ? { ...prev, index: (prev.index + 1) % prev.photos.length } : null
+        );
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [lightboxState]);
 
   const visiblePhotos = useMemo(
     () =>
@@ -635,6 +669,7 @@ export function GroupAlbumView({
         meetingSettings: {
           ...prev.meetingSettings,
           [eventId]: {
+            ...current,
             eventId,
             published: nextPublished,
             publishedAt: nextPublished ? new Date().toISOString() : undefined,
@@ -642,6 +677,65 @@ export function GroupAlbumView({
         },
       };
     });
+  };
+
+  const handleSetCoverPhoto = (eventId: string, photoId: string) => {
+    if (!isAdmin) {
+      onRequestAdminLogin();
+      return;
+    }
+    setAlbumState((prev) => {
+      const current = prev.meetingSettings[eventId];
+      return {
+        ...prev,
+        meetingSettings: {
+          ...prev.meetingSettings,
+          [eventId]: {
+            eventId,
+            published: current?.published ?? false,
+            publishedAt: current?.publishedAt,
+            coverPhotoId: photoId,
+          },
+        },
+      };
+    });
+    onNotify?.('Foto de capa do encontro atualizada!');
+  };
+
+  const handleAttachSongAudio = async (songId: string, file: File) => {
+    const audioId = `song_audio_${songId}_${Date.now()}`;
+    await saveCustomAudioBlob(audioId, file);
+    const prevAttachment = albumState.songAudioAttachments?.[songId];
+    if (prevAttachment) {
+      await deleteCustomAudioBlob(prevAttachment.audioId).catch(() => undefined);
+    }
+    setAlbumState((prev) => ({
+      ...prev,
+      songAudioAttachments: {
+        ...(prev.songAudioAttachments ?? {}),
+        [songId]: {
+          songId,
+          audioId,
+          fileName: file.name,
+          attachedAt: new Date().toISOString(),
+        },
+      },
+    }));
+    const songTitle = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === songId)?.title ?? 'Louvor';
+    onNotify?.(`Áudio autorizado anexado a "${songTitle}": ${file.name}`);
+  };
+
+  const handleRemoveSongAudio = async (songId: string) => {
+    const prevAttachment = albumState.songAudioAttachments?.[songId];
+    if (prevAttachment) {
+      await deleteCustomAudioBlob(prevAttachment.audioId).catch(() => undefined);
+    }
+    setAlbumState((prev) => {
+      const next = { ...(prev.songAudioAttachments ?? {}) };
+      delete next[songId];
+      return { ...prev, songAudioAttachments: next };
+    });
+    onNotify?.('Áudio anexado removido. O arranjo instrumental devocional segue disponível.');
   };
 
   const handleCopyAlbumLink = async (eventId: string, published: boolean) => {
@@ -683,7 +777,12 @@ export function GroupAlbumView({
     link.click();
   };
 
-  const handleLaunchMeetingSlideshow = (group: TimelineMeetingGroup) => {
+  const handleLaunchMeetingSlideshow = async (
+    group: TimelineMeetingGroup,
+    trackId?: string
+  ) => {
+    const chosenTrackId = trackId || GOSPEL_SONG_SUGGESTIONS[0].id;
+    const isSilent = chosenTrackId === 'none';
     const config = createDefaultRetrospectiveConfig(
       group.context.year,
       [group.eventId],
@@ -691,6 +790,26 @@ export function GroupAlbumView({
     );
     config.title = group.context.title;
     config.periodLabel = formatIsoDateBr(group.context.date);
+    config.noMusicMode = isSilent;
+    if (!isSilent) {
+      config.musicTrackId = chosenTrackId;
+    }
+
+    let attachedBlob: Blob | null = null;
+    if (!isSilent && albumState.songAudioAttachments?.[chosenTrackId]) {
+      attachedBlob = await loadCustomAudioBlob(
+        albumState.songAudioAttachments[chosenTrackId].audioId
+      );
+    }
+
+    const gospel = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === chosenTrackId);
+    const inst = FREE_WORSHIP_INSTRUMENTALS.find((t) => t.id === chosenTrackId);
+    const musicLabel = isSilent
+      ? 'Modo álbum navegável'
+      : gospel
+        ? `${gospel.title} — ${gospel.artist}${attachedBlob ? '' : ' (instrumental)'}`
+        : inst?.title || 'Graça Suave (Trilha Instrumental Livre)';
+
     const slides: RetrospectiveSlideAsset[] = group.photos.map((p) => ({
       id: p.id,
       imageUrl: photoSrcMap[p.id] || p.previewDataUrl || '',
@@ -701,8 +820,50 @@ export function GroupAlbumView({
     setCinemaState({
       config,
       slides,
-      customAudioBlob: null,
-      musicLabel: 'Graça Suave (Trilha Instrumental Livre)',
+      customAudioBlob: attachedBlob,
+      musicLabel,
+    });
+  };
+
+  const handleLaunchSavedRetrospective = async (savedConfig: RetrospectiveConfig) => {
+    const selectedPhotos = getRetrospectivePhotos(visiblePhotos, savedConfig.selectedEventIds);
+    if (selectedPhotos.length === 0) {
+      onNotify?.('Os encontros desta retrospectiva não possuem fotografias disponíveis.');
+      return;
+    }
+    const eventMap = new Map(events.map((e) => [e.id, e]));
+    const slides: RetrospectiveSlideAsset[] = selectedPhotos.map((p) => {
+      const evt = eventMap.get(p.eventId);
+      return {
+        id: p.id,
+        imageUrl: photoSrcMap[p.id] || p.previewDataUrl || '',
+        meetingTitle: evt?.title || evt?.label || 'Encontro do Grupo',
+        meetingDateLabel: formatIsoDateBr(p.eventDate),
+        caption: p.caption,
+      };
+    });
+    let blob: Blob | null = null;
+    if (!savedConfig.noMusicMode) {
+      const perSong = savedConfig.musicTrackId
+        ? albumState.songAudioAttachments?.[savedConfig.musicTrackId]
+        : undefined;
+      if (perSong) {
+        blob = await loadCustomAudioBlob(perSong.audioId);
+      } else if (savedConfig.customAudioId) {
+        blob = await loadCustomAudioBlob(savedConfig.customAudioId);
+      }
+    }
+    const gospel = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === savedConfig.musicTrackId);
+    const musicLabel = savedConfig.noMusicMode
+      ? 'Modo álbum navegável'
+      : gospel
+        ? `${gospel.title} — ${gospel.artist}`
+        : 'Trilha Instrumental Devocional';
+    setCinemaState({
+      config: savedConfig,
+      slides,
+      customAudioBlob: blob,
+      musicLabel,
     });
   };
 
@@ -879,7 +1040,7 @@ export function GroupAlbumView({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 lg:flex-nowrap shrink-0">
                 {!driveConnected ? (
                   <>
                     {isAdmin && (
@@ -889,7 +1050,7 @@ export function GroupAlbumView({
                         value={folderNameDraft}
                         onChange={(e) => setFolderNameDraft(e.target.value)}
                         placeholder={DEFAULT_DRIVE_ROOT_FOLDER}
-                        className="min-h-[40px] w-52 rounded-lg border border-[#dfd2b6] bg-[#faf7f0] px-3 text-xs font-medium text-[#1e1b14] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#f5efe0]"
+                        className="min-h-[42px] w-48 rounded-lg border border-[#dfd2b6] bg-[#faf7f0] px-3 text-xs font-medium text-[#1e1b14] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#f5efe0]"
                       />
                     )}
                     <button
@@ -1062,53 +1223,142 @@ export function GroupAlbumView({
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {recentMeetingGroups.map((group) => {
-                  const cover = group.photos[0];
+                  const cover = getMeetingCoverPhoto(group.photos, group.coverPhotoId);
                   const coverSrc = cover ? photoSrcMap[cover.id] || cover.previewDataUrl || '' : '';
                   return (
-                    <button
+                    <article
                       key={group.eventId}
-                      type="button"
-                      onClick={() => {
-                        setOpenedGalleryEventId(group.eventId);
-                        setSection('albums');
-                      }}
-                      className="group overflow-hidden rounded-2xl border border-[#e3d7be] bg-white text-left shadow-xs transition-colors hover:border-[#c8ab66] dark:border-[#3e3115] dark:bg-[#0b0a07] dark:shadow-none dark:hover:border-[#8f6f22]"
+                      className="group overflow-hidden rounded-2xl border border-[#e3d7be] bg-white shadow-xs transition-colors hover:border-[#c8ab66] dark:border-[#3e3115] dark:bg-[#0b0a07] dark:shadow-none dark:hover:border-[#8f6f22]"
                     >
-                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#14110a]">
-                        {coverSrc ? (
-                          <img
-                            src={coverSrc}
-                            alt={group.context.title}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs text-[#a69d88]">
-                            {group.context.title}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenedGalleryEventId(group.eventId);
+                          setSection('albums');
+                        }}
+                        className="block w-full text-left"
+                      >
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#14110a]">
+                          {coverSrc ? (
+                            <img
+                              src={coverSrc}
+                              alt={group.context.title}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-xs text-[#a69d88]">
+                              {group.context.title}
+                            </div>
+                          )}
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-4 pb-3 pt-10">
+                            <p className="text-xs font-medium tabular-nums text-[#f5dc8e]">
+                              {formatIsoDateBr(group.context.date)} · {group.photos.length}{' '}
+                              {group.photos.length === 1 ? 'foto' : 'fotos'}
+                            </p>
                           </div>
-                        )}
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-4 pb-3 pt-10">
-                          <p className="text-xs font-medium tabular-nums text-[#f5dc8e]">
-                            {formatIsoDateBr(group.context.date)} · {group.photos.length}{' '}
-                            {group.photos.length === 1 ? 'foto' : 'fotos'}
-                          </p>
                         </div>
+                      </button>
+
+                      <div className="flex items-center justify-between gap-2 p-4">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenedGalleryEventId(group.eventId);
+                            setSection('albums');
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <h4 className="truncate font-serif text-base font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                            {group.context.title}
+                          </h4>
+                          <p className="mt-0.5 truncate text-xs text-[#6f6452] dark:text-[#a69d88]">
+                            {group.context.monthThemeTitle || group.context.label}
+                            {isAdmin ? ` · ${group.published ? 'Publicado' : 'Privado'}` : ''}
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleLaunchMeetingSlideshow(group)}
+                          title="Apresentar encontro em tela cheia"
+                          aria-label={`Apresentar ${group.context.title} em tela cheia`}
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#dfd2b6] bg-[#faf7f0] text-[#8f6714] hover:border-[#9a6f18] hover:bg-[#f5ebd1] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+                        >
+                          <Play className="h-4 w-4" aria-hidden="true" />
+                        </button>
                       </div>
-                      <div className="p-4">
-                        <h4 className="truncate font-serif text-base font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                          {group.context.title}
-                        </h4>
-                        <p className="mt-0.5 truncate text-xs text-[#6f6452] dark:text-[#a69d88]">
-                          {group.context.monthThemeTitle || group.context.label}
-                          {isAdmin ? ` · ${group.published ? 'Publicado' : 'Privado'}` : ''}
-                        </p>
-                      </div>
-                    </button>
+                    </article>
                   );
                 })}
               </div>
             )}
           </section>
+
+          {/* Saved Retrospectives Shelf */}
+          {albumState.retrospectives.length > 0 && (
+            <section className="space-y-3" data-testid="saved-retrospectives-shelf">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-serif text-lg font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
+                  Retrospectivas salvas
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSection('retrospective')}
+                  className="text-xs font-semibold text-[#8f6714] hover:underline dark:text-[#f5dc8e]"
+                >
+                  Criar nova retrospectiva
+                </button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {albumState.retrospectives.slice(0, 6).map((retro) => {
+                  const song = GOSPEL_SONG_SUGGESTIONS.find((s) => s.id === retro.musicTrackId);
+                  return (
+                    <div
+                      key={retro.id}
+                      className="flex items-center justify-between gap-2.5 overflow-hidden rounded-2xl border border-[#e3d7be] bg-white px-3.5 py-3 shadow-xs dark:border-[#3e3115] dark:bg-[#0b0a07] dark:shadow-none"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-serif text-sm font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                          {retro.title}
+                        </p>
+                        <p className="mt-0.5 truncate text-xs text-[#6f6452] dark:text-[#a69d88]">
+                          {retro.periodLabel}
+                          {song ? ` · ${song.title}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleLaunchSavedRetrospective(retro)}
+                          aria-label={`Apresentar ${retro.title}`}
+                          className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#9a6f18] px-3 text-xs font-semibold text-white hover:bg-[#825c12] dark:bg-[#d9b24c] dark:text-black"
+                        >
+                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Tocar</span>
+                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAlbumState((prev) => ({
+                                ...prev,
+                                retrospectives: prev.retrospectives.filter((r) => r.id !== retro.id),
+                              }))
+                            }
+                            aria-label={`Remover retrospectiva ${retro.title}`}
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#e3d7be] text-[#6f6452] hover:border-rose-300 hover:text-rose-600 dark:border-[#2c2310] dark:text-[#a69d88]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </>
       )}
 
@@ -1150,6 +1400,11 @@ export function GroupAlbumView({
           }}
           onDownloadPhoto={handleDownloadPhoto}
           onTogglePublishMeeting={handleTogglePublishMeeting}
+          onSetCoverPhoto={handleSetCoverPhoto}
+          onOpenGalleryForMeeting={(eventId) => {
+            setOpenedGalleryEventId(eventId);
+            setSection('albums');
+          }}
           onOpenLightbox={(list, idx) => setLightboxState({ photos: list, index: idx })}
           onBackToOverview={() => setSection('overview')}
           photoSrcMap={photoSrcMap}
@@ -1186,7 +1441,9 @@ export function GroupAlbumView({
           onDownloadPhoto={handleDownloadPhoto}
           onCopyAlbumLink={(eventId, published) => void handleCopyAlbumLink(eventId, published)}
           onShareMeetingWhatsApp={handleShareMeetingWhatsApp}
-          onLaunchMeetingSlideshow={handleLaunchMeetingSlideshow}
+          onLaunchMeetingSlideshow={(group, trackId) =>
+            void handleLaunchMeetingSlideshow(group, trackId)
+          }
           onTogglePublishMeeting={handleTogglePublishMeeting}
         />
       )}
@@ -1201,6 +1458,9 @@ export function GroupAlbumView({
           meetingSettings={albumState.meetingSettings}
           isAdmin={isAdmin}
           photoSrcMap={photoSrcMap}
+          songAudioAttachments={albumState.songAudioAttachments ?? {}}
+          onAttachSongAudio={handleAttachSongAudio}
+          onRemoveSongAudio={handleRemoveSongAudio}
           onBackToOverview={() => setSection('overview')}
           onPresentCinema={(params) => setCinemaState(params)}
           onSaveRetrospectiveConfig={(nextConfig) =>
@@ -1345,10 +1605,17 @@ export function GroupAlbumView({
             )}
           </div>
 
-          <p className="text-center font-serif text-sm text-[#f5efe0]">
-            {lightboxState.photos[lightboxState.index].caption ||
-              lightboxState.photos[lightboxState.index].fileName}
-          </p>
+          <div className="text-center">
+            <p className="font-serif text-sm text-[#f5efe0]">
+              {lightboxState.photos[lightboxState.index].caption ||
+                lightboxState.photos[lightboxState.index].fileName}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[#b8ae99]">
+              {events.find((e) => e.id === lightboxState.photos[lightboxState.index].eventId)
+                ?.title ?? 'Encontro do Grupo'}{' '}
+              · Use as setas ← → do teclado para navegar
+            </p>
+          </div>
         </div>
       )}
 
@@ -1359,6 +1626,7 @@ export function GroupAlbumView({
           config={cinemaState.config}
           slides={cinemaState.slides}
           customAudioBlob={cinemaState.customAudioBlob}
+          songAudioAttachments={albumState.songAudioAttachments ?? {}}
           musicLabel={cinemaState.musicLabel}
           onClose={() => setCinemaState(null)}
         />

@@ -267,7 +267,7 @@ export async function exportRetrospectiveVideo(params: {
   if (!params.config.noMusicMode) {
     audioController = createWorshipAudioController({
       customAudioBlob: params.customAudioBlob,
-      instrumentalId: params.config.fallbackInstrumentalId,
+      instrumentalId: params.config.musicTrackId || params.config.fallbackInstrumentalId,
       initialVolume: 0.72,
       captureForExport: true,
     });

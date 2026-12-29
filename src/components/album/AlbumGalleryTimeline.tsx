@@ -9,7 +9,10 @@ import {
   Film,
   Link2,
   Maximize2,
+  Music,
+  Search,
   Share2,
+  X,
 } from 'lucide-react';
 import { AlbumFilterMode, GroupAlbumPhoto, MeetingAlbumSettings } from '../../types/album';
 import {
@@ -21,7 +24,10 @@ import {
 import {
   buildMeetingTimelineGroups,
   formatIsoDateBr,
+  FREE_WORSHIP_INSTRUMENTALS,
+  getMeetingCoverPhoto,
   getMonthNamePt,
+  GOSPEL_SONG_SUGGESTIONS,
   PT_MONTH_NAMES,
   TimelineMeetingGroup,
 } from '../../utils/albumMath';
@@ -44,7 +50,7 @@ export interface AlbumGalleryTimelineProps {
   onDownloadPhoto: (photo: GroupAlbumPhoto) => Promise<void>;
   onCopyAlbumLink: (eventId: string, published: boolean) => void;
   onShareMeetingWhatsApp: (group: TimelineMeetingGroup) => void;
-  onLaunchMeetingSlideshow: (group: TimelineMeetingGroup) => void;
+  onLaunchMeetingSlideshow: (group: TimelineMeetingGroup, trackId?: string) => void;
   onTogglePublishMeeting: (eventId: string) => void;
 }
 
@@ -78,11 +84,15 @@ export function AlbumGalleryTimeline({
   onTogglePublishMeeting,
 }: AlbumGalleryTimelineProps) {
   const [filterMode, setFilterMode] = useState<AlbumFilterMode>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [selectedYear, setSelectedYear] = useState<number>(calendarYear);
   const [selectedMonth, setSelectedMonth] = useState<number>(1);
   const [selectedQuarter, setSelectedQuarter] = useState<1 | 2 | 3 | 4>(1);
   const [openedEventId, setOpenedEventId] = useState<string | null>(initialOpenEventId ?? null);
+  const [galleryMusicTrackId, setGalleryMusicTrackId] = useState<string>(
+    GOSPEL_SONG_SUGGESTIONS[0].id
+  );
 
   const availableYears = useMemo(() => {
     const years = new Set<number>([calendarYear]);
@@ -123,6 +133,7 @@ export function AlbumGalleryTimeline({
               : undefined,
           month: filterMode === 'month' ? selectedMonth : undefined,
           quarter: filterMode === 'quarter' ? selectedQuarter : undefined,
+          searchQuery: searchQuery.trim() || undefined,
         },
         monthlyThemes,
         studies,
@@ -138,6 +149,7 @@ export function AlbumGalleryTimeline({
       selectedYear,
       selectedMonth,
       selectedQuarter,
+      searchQuery,
       monthlyThemes,
       studies,
       annualPlanning,
@@ -185,9 +197,39 @@ export function AlbumGalleryTimeline({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex items-center">
+              <Music
+                className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#8f6714] dark:text-[#f5dc8e]"
+                aria-hidden="true"
+              />
+              <select
+                aria-label="Música gospel para apresentação"
+                data-testid="gallery-music-select"
+                value={galleryMusicTrackId}
+                onChange={(e) => setGalleryMusicTrackId(e.target.value)}
+                className="min-h-[40px] max-w-[230px] rounded-lg border border-[#dfd2b6] bg-[#faf7f0] pl-8 pr-3 py-1.5 text-xs font-medium text-[#1e1b14] focus:border-[#9a6f18] focus:outline-none dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#f5efe0]"
+              >
+                <optgroup label="10 Louvores Sugeridos">
+                  {GOSPEL_SONG_SUGGESTIONS.map((s, idx) => (
+                    <option key={s.id} value={s.id}>
+                      {idx + 1}. {s.title} — {s.artist}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Instrumentais Livres">
+                  {FREE_WORSHIP_INSTRUMENTALS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </optgroup>
+                <option value="none">Sem música (álbum navegável)</option>
+              </select>
+            </div>
+
             <button
               type="button"
-              onClick={() => onLaunchMeetingSlideshow(openedGroup)}
+              onClick={() => onLaunchMeetingSlideshow(openedGroup, galleryMusicTrackId)}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#9a6f18] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#825c12] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
             >
               <Film className="h-4 w-4" aria-hidden="true" />
@@ -328,27 +370,55 @@ export function AlbumGalleryTimeline({
         </div>
       </div>
 
-      {/* Simple period filters */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-[#e3d7be] bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between dark:border-[#3e3115] dark:bg-[#0b0a07] dark:shadow-none">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar álbuns por período">
-          {FILTER_OPTIONS.map((opt) => {
-            const active = filterMode === opt.id;
-            return (
+      {/* Simple period filters + search */}
+      <div className="space-y-3 rounded-2xl border border-[#e3d7be] bg-white p-4 shadow-xs dark:border-[#3e3115] dark:bg-[#0b0a07] dark:shadow-none">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar álbuns por período">
+            {FILTER_OPTIONS.map((opt) => {
+              const active = filterMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFilterMode(opt.id)}
+                  data-testid={`album-filter-${opt.id}`}
+                  className={`min-h-[38px] whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-[#9a6f18] font-semibold text-white dark:bg-[#d9b24c] dark:text-black'
+                      : 'bg-[#faf7f0] text-[#5a5143] hover:bg-[#f2ead9] dark:bg-[#14110a] dark:text-[#c8bfa8] dark:hover:bg-[#1f190c]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative w-full lg:w-64">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8c7e65]"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              data-testid="album-timeline-search"
+              placeholder="Buscar encontro, tema ou legenda..."
+              aria-label="Buscar na linha do tempo do álbum"
+              className="gp-search-input min-h-[38px] w-full rounded-lg border border-[#cbb78c] bg-white pl-8 pr-8 py-1.5 text-xs font-medium text-[#14110c] placeholder:font-normal placeholder:text-[#786b56] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:placeholder:text-[#9c917c] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
+            />
+            {searchQuery && (
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => setFilterMode(opt.id)}
-                data-testid={`album-filter-${opt.id}`}
-                className={`min-h-[38px] whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-[#9a6f18] font-semibold text-white dark:bg-[#d9b24c] dark:text-black'
-                    : 'bg-[#faf7f0] text-[#5a5143] hover:bg-[#f2ead9] dark:bg-[#14110a] dark:text-[#c8bfa8] dark:hover:bg-[#1f190c]'
-                }`}
+                onClick={() => setSearchQuery('')}
+                aria-label="Limpar busca"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[#6e614d] hover:text-[#14110c] dark:text-[#c8bfa8] dark:hover:text-[#fffdf7]"
               >
-                {opt.label}
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-            );
-          })}
+            )}
+          </div>
         </div>
 
         {/* Contextual selector only when needed */}
@@ -357,7 +427,7 @@ export function AlbumGalleryTimeline({
             aria-label="Escolher encontro"
             value={selectedEventId}
             onChange={(e) => setSelectedEventId(e.target.value)}
-            className="min-h-[38px] rounded-lg border border-[#dfd2b6] bg-[#faf7f0] px-3 py-1.5 text-xs text-[#1e1b14] dark:border-[#3e3115] dark:bg-[#14110a] dark:text-[#f5efe0]"
+            className="min-h-[38px] rounded-lg border border-[#cbb78c] bg-white px-3 py-1.5 text-xs font-medium text-[#14110c] focus:border-[#9a6f18] focus:ring-2 focus:ring-[#9a6f18]/20 focus:outline-none dark:border-[#5a4619] dark:bg-[#120f09] dark:text-[#fffdf7] dark:focus:border-[#e6c25e] dark:focus:bg-[#17130c] dark:focus:ring-[#d9b24c]/25"
           >
             <option value="">Todos os encontros com fotos</option>
             {allGroupsForDropdown.map((g) => (
@@ -457,8 +527,12 @@ export function AlbumGalleryTimeline({
       ) : (
         <div className="space-y-5">
           {timelineGroups.map((group) => {
-            const previewPhotos = group.photos.slice(0, 4);
-            const remaining = Math.max(0, group.photos.length - previewPhotos.length);
+            const cover = getMeetingCoverPhoto(group.photos, group.coverPhotoId);
+            const orderedForPreview = cover
+              ? [cover, ...group.photos.filter((p) => p.id !== cover.id)]
+              : group.photos;
+            const previewPhotos = orderedForPreview.slice(0, 4);
+            const remaining = Math.max(0, orderedForPreview.length - previewPhotos.length);
 
             return (
               <article

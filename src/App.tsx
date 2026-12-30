@@ -85,11 +85,12 @@ import { updateEventAttendanceMeta } from './utils/analyticsMath';
 import {
   ANNUAL_MONTH_NAMES,
   buildCalendarSyncFromAnnualPlan,
+  buildEmptyMonthThemesMap,
+  clearAnnualPlanningYear,
   distributeAnnualStudiesToCalendarDraft,
   ensureAnnualYearPlan,
   extractMonthThemesMapForYear,
-  normalizeAnnualItemActivityType,
-  resolveAnnualMonthDisplay,
+  hasAnnualPlanPendingCalendarChanges,
   saveAllAnnualYearMonths,
 } from './utils/annualPlanningMath';
 import {
@@ -105,14 +106,12 @@ import {
 import {
   buildDefaultFooterNoticeForYear,
   clampCalendarYear,
-  remapEventsToYear,
   updateSettingsForYear,
 } from './utils/calendarYearMath';
 import {
   getWeekdayFullLabel,
   normalizeStudyCadence,
   normalizeStudyWeekday,
-  syncEventsWithStudySchedule,
 } from './utils/studyScheduleMath';
 import {
   addMeetingGuest,
@@ -615,39 +614,10 @@ export default function App() {
     document.title = `${settings.groupName} · ${settings.calendarTitle}`;
   }, [settings.groupName, settings.calendarTitle]);
 
-  const monthsWithThemes = useMemo(() => {
-    const baseMonths = applySettingsToMonths(MONTHS_2027, settings);
-    return baseMonths.map((monthMeta) => {
-      const resolved = resolveAnnualMonthDisplay(
-        annualPlanning,
-        activeYear,
-        monthMeta.month,
-        monthMeta.theme
-      );
-      const filledStudies = resolved.studies
-        .filter(
-          (s) =>
-            normalizeAnnualItemActivityType(s.activityType) === 'study' &&
-            s.title.trim().length > 0
-        )
-        .map((s) => ({
-          id: s.id,
-          title: s.title.trim(),
-          bibleRef: s.bibleRef.trim() || undefined,
-          scheduledDate: s.scheduledDate,
-        }));
-      return {
-        ...monthMeta,
-        theme: resolved.themeTitle,
-        studyTitle: resolved.studyTitle || undefined,
-        studyBibleRef: resolved.bibleRef || undefined,
-        studyDescription: resolved.description || undefined,
-        studyObjective: resolved.objective || undefined,
-        plannedStudiesCount: resolved.filledStudiesCount,
-        plannedStudies: filledStudies.length > 0 ? filledStudies : undefined,
-      };
-    });
-  }, [settings, annualPlanning, activeYear]);
+  const monthsWithThemes = useMemo(
+    () => applySettingsToMonths(MONTHS_2027, settings),
+    [settings]
+  );
 
   const todayIso = useMemo(() => {
     const now = new Date();
@@ -970,15 +940,6 @@ export default function App() {
 
   const handleUpdateAnnualPlanning = (next: AnnualPlanningState) => {
     setAnnualPlanning(next);
-    const nextThemesMap = extractMonthThemesMapForYear(next, activeYear);
-    setSettings((prev) => ({
-      ...prev,
-      monthThemes: nextThemesMap,
-    }));
-    setMonthlyThemePlans((prev) => {
-      const result = applyBatchMonthThemes(activeYear, nextThemesMap, settings.monthThemes, prev);
-      return result.monthlyThemePlans;
-    });
   };
 
   const handleDistributeAnnualStudiesToCalendar = (targetYear: number, targetMonth?: number) => {
@@ -998,14 +959,14 @@ export default function App() {
       : `ano ${targetYear}`;
     if (result.addedCount === 0 && result.updatedCount === 0) {
       showNotice(
-        `Os estudos preenchidos de ${scopeLabel} já estão atualizados no rascunho do calendário (sem duplicações).`
+        `Os encontros de ${scopeLabel} já estão atualizados no rascunho do planejamento (sem duplicidades).`
       );
       return;
     }
     const parts: string[] = [];
     if (result.addedCount > 0) {
       parts.push(
-        `${result.addedCount} ${result.addedCount === 1 ? 'novo estudo adicionado' : 'novos estudos adicionados'}`
+        `${result.addedCount} ${result.addedCount === 1 ? 'novo encontro adicionado' : 'novos encontros adicionados'}`
       );
     }
     if (result.updatedCount > 0) {
@@ -1014,36 +975,57 @@ export default function App() {
       );
     }
     showNotice(
-      `Estudos de ${scopeLabel} enviados ao rascunho do calendário (${parts.join(' · ')}). Revise e publique quando desejar.`
+      `Encontros de ${scopeLabel} atualizados no planejamento (${parts.join(' · ')}). Clique em "Enviar ao Calendário" para publicar.`
     );
   };
 
   const handleSavePlanningChanges = (targetYear: number) => {
     const safeYear = clampCalendarYear(targetYear);
-    const savedPlan = saveAllAnnualYearMonths(annualPlanning, safeYear);
-    const result = distributeAnnualStudiesToCalendarDraft({
+    const savedPlan = saveAllAnnualYearMonths(ensureAnnualYearPlan(annualPlanning, safeYear), safeYear);
+    const syncedDraft = buildCalendarSyncFromAnnualPlan({
       annualPlanning: savedPlan,
       year: safeYear,
-      draftEvents: calendarDraftEvents,
+      currentEvents: calendarDraftEvents,
       defaultStudyTime: settings.defaultStudyTime,
       defaultLocation: settings.defaultLocation,
       studyWeekday: settings.studyWeekday,
       calendarCategories,
-      pruneRemovedAnnualEvents: true,
       attendance,
     });
     setAnnualPlanning(savedPlan);
     saveAnnualPlanning(savedPlan);
-    setCalendarDraftEvents(result.nextDraftEvents);
-    savePlannerDraftEvents(result.nextDraftEvents);
+    setCalendarDraftEvents(syncedDraft.nextEvents);
+    savePlannerDraftEvents(syncedDraft.nextEvents);
     showNotice(
-      `Planejamento de ${safeYear} salvo e protegido. Use "Editar mês" para alterar qualquer mês.`
+      `Planejamento de ${safeYear} salvo! Agora clique em "Enviar ao Calendário" para atualizar o calendário e os formulários.`
     );
   };
 
   const handleSendPlanningToCalendar = (targetYear: number) => {
     const safeYear = clampCalendarYear(targetYear);
     const savedPlan = saveAllAnnualYearMonths(ensureAnnualYearPlan(annualPlanning, safeYear), safeYear);
+
+    const diffCheck = hasAnnualPlanPendingCalendarChanges({
+      annualPlanning: savedPlan,
+      year: safeYear,
+      publishedEvents: events,
+      publishedMonthThemes: settings.monthThemes,
+      defaultStudyTime: settings.defaultStudyTime,
+      defaultLocation: settings.defaultLocation,
+      studyWeekday: settings.studyWeekday,
+      calendarCategories,
+      attendance,
+    });
+
+    if (safeYear === activeYear && !diffCheck.hasChanges) {
+      setAnnualPlanning(savedPlan);
+      saveAnnualPlanning(savedPlan);
+      showNotice(
+        `Nenhuma alteração pendente: o calendário de ${safeYear} já está sincronizado com o planejamento (sem duplicidades).`
+      );
+      return;
+    }
+
     const synced = buildCalendarSyncFromAnnualPlan({
       annualPlanning: savedPlan,
       year: safeYear,
@@ -1061,12 +1043,18 @@ export default function App() {
         ...updateSettingsForYear(prev, safeYear),
         monthThemes: yearThemesMap,
       }));
+      setFocusedDate((prev) => clampIsoDateToYear(prev, safeYear));
     } else {
       setSettings((prev) => ({
         ...prev,
         monthThemes: yearThemesMap,
       }));
     }
+
+    setMonthlyThemePlans((prev) => {
+      const result = applyBatchMonthThemes(safeYear, yearThemesMap, settings.monthThemes, prev);
+      return result.monthlyThemePlans;
+    });
 
     setAnnualPlanning(savedPlan);
     setEvents(synced.nextEvents);
@@ -1095,18 +1083,49 @@ export default function App() {
 
     showNotice(
       `Calendário de ${safeYear} atualizado com ${synced.totalInYear} ${
-        synced.totalInYear === 1 ? 'atividade' : 'atividades'
-      } do planejamento.`
+        synced.totalInYear === 1 ? 'encontro' : 'encontros'
+      } e temas mensais do planejamento (sem duplicidades).`
     );
   };
 
-  const handleClearAllCalendarEvents = () => {
+  const handleClearAllCalendarEvents = (options?: { alsoClearPlanning?: boolean }) => {
+    const emptyThemes = buildEmptyMonthThemesMap();
     setEvents([]);
     saveEvents([]);
     setCalendarDraftEvents([]);
     savePlannerDraftEvents([]);
+    setSettings((prev) => ({
+      ...prev,
+      monthThemes: emptyThemes,
+    }));
+    setMonthlyThemePlans((prev) => {
+      const nextPlans: Record<string, MonthlyThemePlan> = { ...prev };
+      const yearPrefix = `${activeYear}-`;
+      for (const key of Object.keys(nextPlans)) {
+        if (key.startsWith(yearPrefix)) {
+          nextPlans[key] = {
+            ...nextPlans[key],
+            title: '',
+            updatedAt: new Date().toISOString(),
+          };
+        }
+      }
+      return nextPlans;
+    });
+    setSelectedEventId(null);
+
+    if (options?.alsoClearPlanning) {
+      const clearedPlan = clearAnnualPlanningYear(annualPlanning, activeYear);
+      setAnnualPlanning(clearedPlan);
+      saveAnnualPlanning(clearedPlan);
+      showNotice(
+        `Todos os dados do calendário e do planejamento anual de ${activeYear} foram apagados.`
+      );
+      return;
+    }
+
     showNotice(
-      'Calendário zerado. Envie o planejamento novamente quando quiser preencher as datas.'
+      `Todos os dados do calendário de ${activeYear} foram apagados. O planejamento anual permanece salvo para reenviar quando desejar.`
     );
   };
 
@@ -1114,29 +1133,23 @@ export default function App() {
     const targetYear = clampCalendarYear(nextYear);
     if (targetYear === activeYear) return;
     const nextAnnualPlanning = ensureAnnualYearPlan(annualPlanning, targetYear);
-    const yearThemesMap = extractMonthThemesMapForYear(nextAnnualPlanning, targetYear);
+    const hasPublishedEventsInTarget = events.some((e) => e.date.startsWith(`${targetYear}-`));
+    const targetThemesMap = hasPublishedEventsInTarget
+      ? extractMonthThemesMapForYear(nextAnnualPlanning, targetYear)
+      : buildEmptyMonthThemesMap();
     const nextSettings: AppSettings = {
       ...updateSettingsForYear(settings, targetYear),
-      monthThemes: yearThemesMap,
+      monthThemes: targetThemesMap,
     };
-    const remapped = remapEventsToYear(events, activeYear, targetYear);
-    const synced = syncEventsWithStudySchedule(remapped, {
-      year: targetYear,
-      studyCadence: nextSettings.studyCadence,
-      studyWeekday: nextSettings.studyWeekday,
-      defaultStudyTime: nextSettings.defaultStudyTime,
-      defaultLocation: nextSettings.defaultLocation,
-    });
     setAnnualPlanning(nextAnnualPlanning);
     setSettings(nextSettings);
-    setEvents(synced);
-    setCalendarDraftEvents(synced);
     setFocusedDate((prev) => clampIsoDateToYear(prev, targetYear));
-    setMonthlyThemePlans((prev) =>
-      seedMonthlyThemePlans(targetYear, nextSettings.monthThemes, prev)
-    );
     setSelectedEventId(null);
-    showNotice(`Calendário atualizado automaticamente para ${targetYear}.`);
+    showNotice(
+      hasPublishedEventsInTarget
+        ? `Calendário alternado para ${targetYear}.`
+        : `Ano ativo alterado para ${targetYear}. Salve e envie o Planejamento Anual de ${targetYear} para preencher o calendário.`
+    );
   };
 
   const handleSaveCalendarCategories = (
@@ -1186,14 +1199,6 @@ export default function App() {
       return;
     }
 
-    const syncedEvents = syncEventsWithStudySchedule(events, {
-      year: activeYear,
-      studyCadence: safeCadence,
-      studyWeekday: safeWeekday,
-      defaultStudyTime: settings.defaultStudyTime,
-      defaultLocation: settings.defaultLocation,
-    });
-
     const isDefaultNotice =
       !settings.footerNotice.trim() ||
       /Sexta-feira Santa/i.test(settings.footerNotice) ||
@@ -1209,12 +1214,9 @@ export default function App() {
         : settings.footerNotice,
     };
 
-    const nextStudyCount = syncedEvents.filter((e) => e.category === 'study').length;
     setSettings(nextSettings);
-    setEvents(syncedEvents);
-    setCalendarDraftEvents(syncedEvents);
     showNotice(
-      `Estudos atualizados para ${safeCadence === 'weekly' ? 'semanal' : 'quinzenal'} (${getWeekdayFullLabel(safeWeekday)}): ${nextStudyCount} encontros em ${activeYear}.`
+      `Padrão do planejamento ajustado para ${safeCadence === 'weekly' ? 'semanal' : 'quinzenal'} (${getWeekdayFullLabel(safeWeekday)}). O calendário só muda ao salvar e enviar o planejamento.`
     );
   };
 

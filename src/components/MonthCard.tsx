@@ -156,10 +156,10 @@ export const MonthCard: React.FC<MonthCardProps> = ({
     >
       {/* Card Body */}
       <div className="flex flex-1 flex-col p-4 pb-3.5 sm:p-5 sm:pb-4">
-        {/* Standardized Month Header (Centered) */}
+        {/* Standardized Month Header (Centered: Month Name + Monthly Theme Only) */}
         <div
           data-month-header="true"
-          className="relative mb-3 min-h-[108px] text-center sm:min-h-[114px]"
+          className="relative mb-3 min-h-[72px] text-center sm:min-h-[76px]"
         >
           <div className="no-print absolute right-0 top-0 flex shrink-0 items-center gap-1">
             {onFocusMonth && (
@@ -210,47 +210,16 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             </div>
             <p
               data-testid={`month-card-theme-${monthMeta.month}`}
-              className="font-serif-display mx-auto mt-1 break-words px-2 text-center text-[0.98rem] italic leading-snug text-[#8c6416] sm:text-[1rem] dark:text-[#f5dc8e]"
+              className="font-serif-display mx-auto mt-1.5 min-h-[2.4rem] break-words px-3 text-center text-[0.98rem] italic leading-snug text-[#8c6416] sm:text-[1.02rem] dark:text-[#f5dc8e]"
             >
-              {monthMeta.theme}
+              {monthMeta.theme.trim() ? (
+                monthMeta.theme
+              ) : (
+                <span className="font-sans text-[11px] not-italic text-[#9c8f78] dark:text-[#7a705b]">
+                  Tema mensal pendente
+                </span>
+              )}
             </p>
-            {monthMeta.plannedStudies && monthMeta.plannedStudies.length > 1 ? (
-              <div
-                data-testid={`month-card-study-${monthMeta.month}`}
-                className="mx-auto mt-1.5 space-y-0.5 px-1 text-center text-[11px] leading-snug text-[#5a5143] dark:text-[#c8bfa8]"
-              >
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#7a540e] dark:text-[#d9b24c]">
-                  Devocionais ({monthMeta.plannedStudies.length})
-                </p>
-                {monthMeta.plannedStudies.map((st, sIdx) => (
-                  <p key={st.id} className="truncate" title={st.title}>
-                    <span className="font-mono text-[10px] font-semibold text-[#9a6f18] dark:text-[#d9b24c]">
-                      {String(sIdx + 1).padStart(2, '0')}.
-                    </span>{' '}
-                    <span>{st.title}</span>
-                  </p>
-                ))}
-              </div>
-            ) : (
-              monthMeta.studyTitle && (
-                <p
-                  data-testid={`month-card-study-${monthMeta.month}`}
-                  title={`${monthMeta.studyTitle}${monthMeta.studyBibleRef ? ` · ${monthMeta.studyBibleRef}` : ''}`}
-                  className="mx-auto mt-1 line-clamp-2 min-h-[2.05rem] break-words px-1 text-center text-[11.5px] leading-snug text-[#5a5143] dark:text-[#c8bfa8]"
-                >
-                  <span className="font-semibold text-[#7a540e] dark:text-[#d9b24c]">
-                    Devocional:{' '}
-                  </span>
-                  <span>{monthMeta.studyTitle}</span>
-                  {monthMeta.studyBibleRef && (
-                    <span className="text-[#7c715f] dark:text-[#a69d88]">
-                      {' '}
-                      · {monthMeta.studyBibleRef}
-                    </span>
-                  )}
-                </p>
-              )
-            )}
           </div>
         </div>
 
@@ -394,11 +363,17 @@ export const MonthCard: React.FC<MonthCardProps> = ({
           </table>
         </div>
 
-        {/* Standardized Divider & Events List */}
+        {/* Standardized Divider & Synced Meeting Themes Footer */}
         <div
           data-month-divider="true"
+          data-testid={`month-card-meetings-${monthMeta.month}`}
           className="flex-1 border-t border-[#e8dec9] pt-3 dark:border-[#2a2210]"
         >
+          {monthEvents.length > 0 && (
+            <p className="mb-1.5 px-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[#8c7a5b] dark:text-[#a69d88]">
+              Temas dos encontros
+            </p>
+          )}
           <ul
             className={`grid ${
               monthEvents.length >= 5
@@ -502,9 +477,9 @@ export const MonthCard: React.FC<MonthCardProps> = ({
             {monthEvents.length === 0 && (
               <li
                 data-testid={`month-card-empty-${monthMeta.month}`}
-                className="px-2 py-2 text-xs italic text-[#6b5f4d] dark:text-[#a69d88]"
+                className="px-2 py-2 text-center text-xs italic text-[#6b5f4d] dark:text-[#a69d88]"
               >
-                Nenhum evento agendado neste mês.
+                Nenhum encontro publicado neste mês.
               </li>
             )}
           </ul>

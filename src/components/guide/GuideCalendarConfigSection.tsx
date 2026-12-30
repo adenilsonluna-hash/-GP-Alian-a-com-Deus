@@ -1,26 +1,21 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Cake,
   CalendarDays,
   Check,
   ChevronDown,
   ChevronUp,
-  Link2,
   Palette,
   RotateCcw,
   Save,
-  Share2,
   SlidersHorizontal,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import { DEFAULT_INSTITUTIONAL_DESCRIPTION } from '../../data/annualThemeLibrary';
 import {
   AnnualPlanningState,
   AppSettings,
-  BirthdayCadence,
   BirthdayCelebrationRule,
   BirthdayMember,
   CalendarAdminFilterConfig,
@@ -31,13 +26,11 @@ import {
   LoyaltyConfig,
   StudyCadence,
 } from '../../types/calendar';
-import { getAvailablePlanningYears } from '../../utils/annualPlanningMath';
 import {
-  normalizeCalendarAdminFilter,
-} from '../../utils/calendarCategories';
-import {
-  buildPresetBirthdaySchedule,
-} from '../../utils/calendarMath';
+  countPublishedMonthThemes,
+  getAvailablePlanningYears,
+} from '../../utils/annualPlanningMath';
+import { normalizeCalendarAdminFilter } from '../../utils/calendarCategories';
 import {
   WEEKDAY_FULL_LABELS,
   countAnnualStudiesForSchedule,
@@ -53,6 +46,7 @@ interface GuideCalendarConfigSectionProps {
   studyCadence?: StudyCadence;
   studyWeekday?: number;
   totalCalendarEventsCount?: number;
+  publishedMonthThemesCount?: number;
   publishHistory: CalendarPublishHistoryEntry[];
   loyaltyConfig: LoyaltyConfig;
   leadership: LeadershipConfig;
@@ -65,7 +59,7 @@ interface GuideCalendarConfigSectionProps {
   onUpdateLeadership: (next: LeadershipConfig) => void;
   onUpdateCalendarAdminFilter: (next: CalendarAdminFilterConfig) => void;
   onChangeCalendarYear: (year: number) => void;
-  onClearAllCalendarEvents?: () => void;
+  onClearAllCalendarEvents?: (options?: { alsoClearPlanning?: boolean }) => void;
   onOpenLegendConfig?: () => void;
   onOpenNewEvent?: () => void;
   onOpenBirthdays: () => void;
@@ -79,12 +73,6 @@ interface GuideCalendarConfigSectionProps {
   onNotify?: (message: string) => void;
 }
 
-const BIRTHDAY_CADENCE_OPTIONS: { cadence: BirthdayCadence; label: string }[] = [
-  { cadence: 1, label: 'Mensal' },
-  { cadence: 2, label: 'Bimestral' },
-  { cadence: 3, label: 'Trimestral' },
-];
-
 const DISPLAY_MODE_OPTIONS: { id: CalendarDisplayMode; label: string }[] = [
   { id: 'annual', label: 'Anual' },
   { id: 'monthly', label: 'Mensal' },
@@ -96,10 +84,10 @@ export function GuideCalendarConfigSection({
   calendarYear,
   settings,
   annualPlanning,
-  birthdays,
   studyCadence = settings.studyCadence,
   studyWeekday = settings.studyWeekday,
   totalCalendarEventsCount = 0,
+  publishedMonthThemesCount,
   publishHistory,
   loyaltyConfig,
   leadership,
@@ -112,12 +100,6 @@ export function GuideCalendarConfigSection({
   onChangeCalendarYear,
   onClearAllCalendarEvents,
   onOpenLegendConfig,
-  onOpenBirthdays,
-  onOpenMembersTab,
-  onShareCalendarImage,
-  onCopyShareLink,
-  onChangeBirthdaySchedule,
-  onSyncCalendarWithSchedule,
   onNotify,
 }: GuideCalendarConfigSectionProps) {
   const [groupName, setGroupName] = useState(settings.groupName);
@@ -127,8 +109,19 @@ export function GuideCalendarConfigSection({
   const [defaultLocation, setDefaultLocation] = useState(settings.defaultLocation);
   const [savedQuick, setSavedQuick] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [alsoClearPlanning, setAlsoClearPlanning] = useState(false);
   const [institutionalOpen, setInstitutionalOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  const effectiveThemesCount = useMemo(
+    () =>
+      typeof publishedMonthThemesCount === 'number'
+        ? publishedMonthThemesCount
+        : countPublishedMonthThemes(settings.monthThemes),
+    [publishedMonthThemesCount, settings.monthThemes]
+  );
+
+  const hasAnyCalendarData = totalCalendarEventsCount > 0 || effectiveThemesCount > 0;
 
   useEffect(() => {
     setGroupName(settings.groupName);
@@ -174,18 +167,12 @@ export function GuideCalendarConfigSection({
   const patchDisplayMode = (displayMode: CalendarDisplayMode) => {
     onUpdateCalendarAdminFilter({
       ...adminFilter,
-      enabled: displayMode !== 'annual' ? true : false,
+      enabled: displayMode !== 'annual',
       displayMode,
       category: 'all',
       quarter: 'all',
       search: '',
     });
-  };
-
-  const handleApplyBirthdayCadence = (cadence: BirthdayCadence) => {
-    const nextSchedule = buildPresetBirthdaySchedule(cadence);
-    onChangeBirthdaySchedule(nextSchedule);
-    onSyncCalendarWithSchedule(nextSchedule);
   };
 
   const handleSaveTimeLocation = () => {
@@ -196,7 +183,7 @@ export function GuideCalendarConfigSection({
     });
     setSavedQuick(true);
     window.setTimeout(() => setSavedQuick(false), 2000);
-    onNotify?.('Horário e local padrão atualizados.');
+    onNotify?.('Horário e local padrão salvos para os próximos envios do planejamento.');
   };
 
   const handleSaveInstitutional = (e: FormEvent) => {
@@ -210,25 +197,31 @@ export function GuideCalendarConfigSection({
     onNotify?.('Textos institucionais atualizados.');
   };
 
+  const handleOpenClearModal = () => {
+    setAlsoClearPlanning(false);
+    setConfirmClearOpen(true);
+  };
+
   const handleConfirmClearCalendar = () => {
-    onClearAllCalendarEvents?.();
+    onClearAllCalendarEvents?.({ alsoClearPlanning });
     setConfirmClearOpen(false);
+    setAlsoClearPlanning(false);
   };
 
   return (
     <div className="space-y-4" data-testid="guide-calendar-config-section">
-      {/* Row 1: Two Compact Toggle-First Cards */}
+      {/* Row 1: Two Simplified Core Config Cards */}
       <div className="grid gap-4 lg:grid-cols-2">
-        {/* Card 1: Ano, Ritmo, Dia da Semana e Padrão das Reuniões */}
+        {/* Card 1: Padrões do Planejamento */}
         <section
-          aria-label="Dia da semana, ano e ritmo padrão das reuniões"
+          aria-label="Padrões do planejamento anual"
           data-testid="guide-config-study-rhythm"
           className="rounded-xl border border-[#dfd2b5] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]"
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-[#7a540e] dark:text-[#f5dc8e]">
               <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Ano, Ritmo e Dia das Reuniões</span>
+              <span>Padrões do Planejamento</span>
             </h3>
 
             <label className="inline-flex items-center gap-1.5 text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
@@ -249,9 +242,12 @@ export function GuideCalendarConfigSection({
             </label>
           </div>
 
-          {/* Ritmo + Dia da Semana (1-click toggles) */}
+          <p className="mt-1.5 text-[11px] leading-relaxed text-[#6b5f4d] dark:text-[#b5ac96]">
+            Base sugerida para o Planejamento Anual. O Calendário só é alterado quando você salva e envia o planejamento.
+          </p>
+
           {onChangeStudySchedule && (
-            <div className="mt-3.5 space-y-3">
+            <div className="mt-3 space-y-2.5">
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
@@ -311,7 +307,7 @@ export function GuideCalendarConfigSection({
           )}
 
           {/* Horário e Local padrão inline */}
-          <div className="mt-3.5 grid grid-cols-12 gap-2 border-t border-[#efe6d2] pt-3 dark:border-[#241c0c]">
+          <div className="mt-3 grid grid-cols-12 gap-2 border-t border-[#efe6d2] pt-3 dark:border-[#241c0c]">
             <input
               type="text"
               aria-label="Horário padrão das reuniões"
@@ -333,27 +329,30 @@ export function GuideCalendarConfigSection({
               onClick={handleSaveTimeLocation}
               className="col-span-3 inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-[#d6c39a] bg-[#faf6ee] px-2 text-xs font-semibold text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e]"
             >
-              {savedQuick ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Save className="h-3.5 w-3.5" />}
+              {savedQuick ? (
+                <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+              ) : (
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
               <span>{savedQuick ? 'Salvo' : 'Salvar'}</span>
             </button>
           </div>
         </section>
 
-        {/* Card 2: Exibição, Aniversariantes e Atalhos */}
+        {/* Card 2: Exibição e Aparência do Calendário */}
         <section
-          aria-label="Exibição e atalhos do calendário"
-          className="rounded-xl border border-[#dfd2b5] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]"
+          aria-label="Exibição do calendário"
+          className="flex flex-col justify-between rounded-xl border border-[#dfd2b5] bg-white p-4 dark:border-[#3e3115] dark:bg-[#080808]"
         >
-          <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-            <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Exibição e Funções Rápidas</span>
-          </h3>
+          <div className="space-y-3.5">
+            <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+              <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Exibição do Calendário</span>
+            </h3>
 
-          {/* Modo de visualização (segmented 1-click) */}
-          <div className="mt-3.5 space-y-3">
             <div>
               <p className="mb-1.5 text-[11px] font-semibold text-[#6b5f4d] dark:text-[#b5ac96]">
-                Visualização do Calendário
+                Modo de visualização
               </p>
               <div
                 role="radiogroup"
@@ -382,88 +381,33 @@ export function GuideCalendarConfigSection({
                 })}
               </div>
             </div>
+          </div>
 
-            {/* Ritmo dos aniversariantes (1-click) */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">
-                <span className="font-semibold">Comemoração de Aniversariantes</span>
-                <span className="tabular-nums">{birthdays.length} cadastrado(s)</span>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {BIRTHDAY_CADENCE_OPTIONS.map((opt) => {
-                  const active = settings.birthdayCadence === opt.cadence;
-                  return (
-                    <button
-                      key={opt.cadence}
-                      type="button"
-                      aria-pressed={active}
-                      data-testid={`guide-birthday-cadence-${opt.cadence}`}
-                      onClick={() => handleApplyBirthdayCadence(opt.cadence)}
-                      className={`min-h-[34px] rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
-                        active
-                          ? 'border-[#9a6f18] bg-[#faf6ee] text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#141007] dark:text-[#f5dc8e]'
-                          : 'border-[#e6dcc6] bg-white text-[#5a5143] hover:border-[#b38a35] dark:border-[#2b220f] dark:bg-black dark:text-[#c8bfa8]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#efe6d2] pt-3 dark:border-[#241c0c]">
+            <p className="text-xs tabular-nums text-[#6b5f4d] dark:text-[#c8bfa8]">
+              Publicado em {calendarYear}:{' '}
+              <strong className="text-[#1e1b14] dark:text-[#f5efe0]">
+                {totalCalendarEventsCount}{' '}
+                {totalCalendarEventsCount === 1 ? 'encontro' : 'encontros'}
+              </strong>{' '}
+              ·{' '}
+              <strong className="text-[#1e1b14] dark:text-[#f5efe0]">
+                {effectiveThemesCount}{' '}
+                {effectiveThemesCount === 1 ? 'tema mensal' : 'temas mensais'}
+              </strong>
+            </p>
 
-            {/* Compact Quick Shortcuts */}
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-[#efe6d2] pt-3 dark:border-[#241c0c]">
-              {onOpenLegendConfig && (
-                <button
-                  type="button"
-                  data-testid="guide-open-legend-config-btn"
-                  onClick={onOpenLegendConfig}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-[#faf6ee] px-2.5 py-1 text-xs font-semibold text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e]"
-                >
-                  <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Legenda e cores</span>
-                </button>
-              )}
-              {onShareCalendarImage && (
-                <button
-                  type="button"
-                  data-testid="guide-share-calendar-image-btn"
-                  onClick={onShareCalendarImage}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e6dcc6] bg-white px-2.5 py-1 text-xs font-medium text-[#5a5143] hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#2b220f] dark:bg-black dark:text-[#c8bfa8]"
-                >
-                  <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>WhatsApp</span>
-                </button>
-              )}
-              {onCopyShareLink && (
-                <button
-                  type="button"
-                  data-testid="guide-copy-share-link-btn"
-                  onClick={onCopyShareLink}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e6dcc6] bg-white px-2.5 py-1 text-xs font-medium text-[#5a5143] hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#2b220f] dark:bg-black dark:text-[#c8bfa8]"
-                >
-                  <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Link</span>
-                </button>
-              )}
+            {onOpenLegendConfig && (
               <button
                 type="button"
-                onClick={onOpenBirthdays}
-                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e6dcc6] bg-white px-2.5 py-1 text-xs font-medium text-[#5a5143] hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#2b220f] dark:bg-black dark:text-[#c8bfa8]"
+                data-testid="guide-open-legend-config-btn"
+                onClick={onOpenLegendConfig}
+                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-[#faf6ee] px-3 py-1 text-xs font-semibold text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e]"
               >
-                <Cake className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Aniversariantes</span>
+                <Palette className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Legenda e cores</span>
               </button>
-              <button
-                type="button"
-                onClick={onOpenMembersTab}
-                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#e6dcc6] bg-white px-2.5 py-1 text-xs font-medium text-[#5a5143] hover:border-[#9a6f18] hover:text-[#7a540e] dark:border-[#2b220f] dark:bg-black dark:text-[#c8bfa8]"
-              >
-                <Users className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Membros</span>
-              </button>
-            </div>
+            )}
           </div>
         </section>
       </div>
@@ -489,15 +433,17 @@ export function GuideCalendarConfigSection({
                     data-testid="guide-calendar-events-count"
                     className="rounded-md border border-red-300/60 bg-white/80 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-red-700 dark:border-red-800/50 dark:bg-black/60 dark:text-red-300"
                   >
-                    {totalCalendarEventsCount === 0
-                      ? 'Vazio'
+                    {!hasAnyCalendarData
+                      ? 'Calendário vazio'
                       : `${totalCalendarEventsCount} ${
-                          totalCalendarEventsCount === 1 ? 'evento' : 'eventos'
+                          totalCalendarEventsCount === 1 ? 'encontro' : 'encontros'
+                        } · ${effectiveThemesCount} ${
+                          effectiveThemesCount === 1 ? 'tema' : 'temas'
                         }`}
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-[#5a5143] dark:text-[#c8bfa8]">
-                  Remove os eventos publicados de {calendarYear}. O planejamento salvo permanece.
+                  Apaga todas as datas dos encontros, temas mensais e temas dos encontros publicados em {calendarYear}.
                 </p>
               </div>
             </div>
@@ -505,8 +451,8 @@ export function GuideCalendarConfigSection({
             <button
               type="button"
               data-testid="guide-clear-calendar-events-btn"
-              disabled={totalCalendarEventsCount === 0}
-              onClick={() => setConfirmClearOpen(true)}
+              disabled={!hasAnyCalendarData}
+              onClick={handleOpenClearModal}
               className="inline-flex min-h-[40px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-red-500/60 bg-white px-4 py-2 text-xs font-semibold text-red-700 transition-colors hover:border-red-600 hover:bg-red-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-red-500/40 disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto dark:border-red-700/70 dark:bg-black dark:text-red-300 dark:hover:border-red-600 dark:hover:bg-red-600 dark:hover:text-white"
             >
               <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -516,7 +462,7 @@ export function GuideCalendarConfigSection({
         </section>
       )}
 
-      {/* Modal de confirmação para zerar calendário */}
+      {/* Modal de confirmação para apagar todos os dados do calendário */}
       {confirmClearOpen && onClearAllCalendarEvents && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
@@ -536,14 +482,14 @@ export function GuideCalendarConfigSection({
                   <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                 </div>
                 <div>
-                  <p className="text-[11px] font-bold tracking-wider text-red-600 uppercase dark:text-red-400">
-                    Confirmação
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+                    Confirmação obrigatória
                   </p>
                   <h4
                     id="clear-calendar-modal-title"
-                    className="text-base font-bold text-[#1e1b14] dark:text-[#f5efe0]"
+                    className="text-base font-bold leading-snug text-[#1e1b14] dark:text-[#f5efe0]"
                   >
-                    Zerar calendário de {calendarYear}?
+                    Deseja realmente apagar todos os dados do calendário?
                   </h4>
                 </div>
               </div>
@@ -551,20 +497,47 @@ export function GuideCalendarConfigSection({
                 type="button"
                 aria-label="Fechar confirmação"
                 onClick={() => setConfirmClearOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6b5f4d] hover:bg-[#f4efe3] dark:text-[#c8bfa8] dark:hover:bg-[#1a150b]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#6b5f4d] hover:bg-[#f4efe3] dark:text-[#c8bfa8] dark:hover:bg-[#1a150b]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <p className="mt-3 text-sm leading-relaxed text-[#5a5143] dark:text-[#c8bfa8]">
-              Os{' '}
-              <strong className="tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
-                {totalCalendarEventsCount}{' '}
-                {totalCalendarEventsCount === 1 ? 'evento publicado' : 'eventos publicados'}
-              </strong>{' '}
-              serão removidos. Seu planejamento anual continuará salvo.
-            </p>
+            <div className="mt-3.5 space-y-2.5 text-sm leading-relaxed text-[#5a5143] dark:text-[#c8bfa8]">
+              <p>
+                Esta ação vai limpar completamente o calendário de{' '}
+                <strong className="tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                  {calendarYear}
+                </strong>
+                , removendo{' '}
+                <strong className="tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                  {totalCalendarEventsCount}{' '}
+                  {totalCalendarEventsCount === 1 ? 'encontro' : 'encontros'}
+                </strong>{' '}
+                e{' '}
+                <strong className="tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
+                  {effectiveThemesCount}{' '}
+                  {effectiveThemesCount === 1 ? 'tema mensal' : 'temas mensais'}
+                </strong>
+                .
+              </p>
+
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#e6dcc6] bg-[#faf7f0] p-3 text-xs text-[#5a5143] dark:border-[#2e240e] dark:bg-[#120e07] dark:text-[#c8bfa8]">
+                <input
+                  type="checkbox"
+                  data-testid="guide-clear-also-planning-checkbox"
+                  checked={alsoClearPlanning}
+                  onChange={(e) => setAlsoClearPlanning(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#bfa673] accent-red-600"
+                />
+                <span>
+                  <strong className="block text-[#1e1b14] dark:text-[#f5efe0]">
+                    Também apagar o Planejamento Anual de {calendarYear}
+                  </strong>
+                  Deixe desmarcado para manter o planejamento salvo e poder reenviar ao calendário depois.
+                </span>
+              </label>
+            </div>
 
             <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button
@@ -581,16 +554,15 @@ export function GuideCalendarConfigSection({
                 className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-red-700"
               >
                 <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Sim, zerar</span>
+                <span>Sim, apagar todos os dados</span>
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Row 3: Compact Collapsible Drawers (closed by default to keep page short & practical) */}
+      {/* Row 3: Compact Collapsible Drawers */}
       <div className="space-y-2.5">
-        {/* Drawer 1: Textos Institucionais do Cabeçalho */}
         <div className="rounded-xl border border-[#dfd2b5] bg-white dark:border-[#3e3115] dark:bg-[#080808]">
           <button
             type="button"
@@ -598,7 +570,7 @@ export function GuideCalendarConfigSection({
             onClick={() => setInstitutionalOpen((v) => !v)}
             className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-semibold text-[#7a540e] hover:bg-[#faf7f0] dark:text-[#f5dc8e] dark:hover:bg-[#120f08]"
           >
-            <span>Cabeçalho institucional do Calendário (nome, descrição e rodapé)</span>
+            <span>Cabeçalho institucional do Calendário</span>
             {institutionalOpen ? (
               <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
             ) : (
@@ -684,7 +656,6 @@ export function GuideCalendarConfigSection({
           )}
         </div>
 
-        {/* Drawer 2: Configurações Avançadas (Frequência, Roleta, Leitura 365 e Liderança) */}
         <div className="rounded-xl border border-[#dfd2b5] bg-white dark:border-[#3e3115] dark:bg-[#080808]">
           <button
             type="button"

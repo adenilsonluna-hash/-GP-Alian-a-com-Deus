@@ -109,7 +109,7 @@ alter table public.gp_workspace_documents enable row level security;
 
 -- Políticas de leitura, inserção, atualização e exclusão:
 --  * Travadas exclusivamente no workspace do grupo ('gp_alianca_default'), impedindo acesso cruzado.
---  * Limite de 2 MB por documento JSON para proteção contra abuso/esgotamento de armazenamento.
+--  * Limite de 5 MB por documento JSON para comportar planejamento multianual e fotos do álbum com segurança.
 --  * Bloqueia gravação de hash de senha (pinHash) na tabela pública.
 --  * DELETE permitido exclusivamente para o estado temporário da rodada ativa da Roleta
 --    ('roleta_active_round'), protegendo todos os demais 28 módulos contra exclusão remota.
@@ -127,8 +127,8 @@ create policy "gp_workspace_insert"
   to anon, authenticated
   with check (
     workspace_id = 'gp_alianca_default'
-    and octet_length(payload::text) <= 2000000
-    and coalesce(payload->>'pinHash', '') = ''
+    and octet_length(payload::text) <= 5000000
+    and (jsonb_typeof(payload) <> 'object' or coalesce(payload->>'pinHash', '') = '')
   );
 
 drop policy if exists "gp_workspace_update" on public.gp_workspace_documents;
@@ -139,8 +139,8 @@ create policy "gp_workspace_update"
   using (workspace_id = 'gp_alianca_default')
   with check (
     workspace_id = 'gp_alianca_default'
-    and octet_length(payload::text) <= 2000000
-    and coalesce(payload->>'pinHash', '') = ''
+    and octet_length(payload::text) <= 5000000
+    and (jsonb_typeof(payload) <> 'object' or coalesce(payload->>'pinHash', '') = '')
   );
 
 drop policy if exists "gp_workspace_delete" on public.gp_workspace_documents;

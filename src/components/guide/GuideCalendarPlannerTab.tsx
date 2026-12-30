@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -25,7 +25,9 @@ import {
   StudyCadence,
 } from '../../types/calendar';
 import {
+  countPublishedMonthThemes,
   findAllYearPlanningDuplicates,
+  hasAnnualPlanPendingCalendarChanges,
   YearPlanningDuplicatesReport,
 } from '../../utils/annualPlanningMath';
 import { DuplicateGuardItem, DuplicateGuardModal } from './DuplicateGuardModal';
@@ -99,7 +101,7 @@ interface GuideCalendarPlannerTabProps {
   }) => void;
   onSavePlanning?: (year: number) => void;
   onSendPlanningToCalendar?: (year: number) => void;
-  onClearAllCalendarEvents?: () => void;
+  onClearAllCalendarEvents?: (options?: { alsoClearPlanning?: boolean }) => void;
   onOpenAttendance: (eventId: string) => void;
 }
 
@@ -120,6 +122,7 @@ export function GuideCalendarPlannerTab({
   leadership,
   currentGuideName,
   calendarCategories,
+  attendance,
   monthlyThemes,
   studies,
   initialMeetingId,
@@ -185,6 +188,39 @@ export function GuideCalendarPlannerTab({
     }
   }, [initialMeetingId, events, onClearPlannerIntent]);
 
+  const pendingCalendarDiff = useMemo(
+    () =>
+      hasAnnualPlanPendingCalendarChanges({
+        annualPlanning,
+        year: planningYear,
+        publishedEvents: officialEvents,
+        publishedMonthThemes: settings.monthThemes,
+        defaultStudyTime,
+        defaultLocation,
+        studyWeekday,
+        calendarCategories,
+        attendance,
+      }),
+    [
+      annualPlanning,
+      planningYear,
+      officialEvents,
+      settings.monthThemes,
+      defaultStudyTime,
+      defaultLocation,
+      studyWeekday,
+      calendarCategories,
+      attendance,
+    ]
+  );
+
+  const publishedMonthThemesCount = useMemo(
+    () => countPublishedMonthThemes(settings.monthThemes),
+    [settings.monthThemes]
+  );
+
+  const hasPendingToSend = planningYear !== calendarYear || pendingCalendarDiff.hasChanges;
+
   const executeSave = () => {
     if (onSavePlanning) {
       onSavePlanning(planningYear);
@@ -192,7 +228,7 @@ export function GuideCalendarPlannerTab({
       onSaveDraftExplicitly();
     }
     setJustSaved(true);
-    window.setTimeout(() => setJustSaved(false), 2200);
+    window.setTimeout(() => setJustSaved(false), 2400);
   };
 
   const executeSendToCalendar = () => {
@@ -279,39 +315,58 @@ export function GuideCalendarPlannerTab({
         </div>
 
         {plannerSection === 'anual' && (
-          <div
-            className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
-            data-testid="planner-primary-actions"
-          >
-            <button
-              type="button"
-              data-testid="planner-save-btn"
-              onClick={handleSave}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#d6c39a] bg-white px-3.5 py-2 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#7a540e] sm:min-h-[38px] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+            <span
+              data-testid="planner-sync-status"
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#6b5f4d] dark:text-[#c8bfa8]"
             >
-              {justSaved ? (
-                <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              ) : (
-                <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{justSaved ? 'Salvo' : 'Salvar tudo'}</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="planner-send-to-calendar-btn"
-              onClick={handleSendToCalendar}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#9a6f18] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#7a540e] sm:min-h-[38px] sm:px-4 dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
-            >
-              {justSent ? (
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Send className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  hasPendingToSend ? 'bg-amber-500' : 'bg-emerald-500'
+                }`}
+              />
               <span className="truncate">
-                {justSent ? 'Enviado' : 'Enviar ao Calendário'}
+                {hasPendingToSend
+                  ? 'Alterações prontas para salvar e enviar'
+                  : 'Calendário sincronizado'}
               </span>
-            </button>
+            </span>
+
+            <div
+              className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center"
+              data-testid="planner-primary-actions"
+            >
+              <button
+                type="button"
+                data-testid="planner-save-btn"
+                onClick={handleSave}
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#d6c39a] bg-white px-3.5 py-2 text-xs font-semibold text-[#5a5143] transition-colors hover:border-[#9a6f18] hover:text-[#7a540e] sm:min-h-[38px] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
+              >
+                {justSaved ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{justSaved ? 'Salvo' : '1. Salvar tudo'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="planner-send-to-calendar-btn"
+                onClick={handleSendToCalendar}
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#9a6f18] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#7a540e] sm:min-h-[38px] sm:px-4 dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
+              >
+                {justSent ? (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span className="truncate">
+                  {justSent ? 'Enviado' : '2. Enviar ao Calendário'}
+                </span>
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -344,6 +399,7 @@ export function GuideCalendarPlannerTab({
           studyCadence={studyCadence}
           studyWeekday={studyWeekday}
           totalCalendarEventsCount={officialEvents.length}
+          publishedMonthThemesCount={publishedMonthThemesCount}
           publishHistory={publishHistory}
           loyaltyConfig={loyaltyConfig}
           leadership={leadership}

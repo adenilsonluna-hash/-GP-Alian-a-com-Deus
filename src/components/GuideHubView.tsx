@@ -181,7 +181,7 @@ interface GuideHubViewProps {
   }) => void;
   onSavePlanning?: (year: number) => void;
   onSendPlanningToCalendar?: (year: number) => void;
-  onClearAllCalendarEvents?: () => void;
+  onClearAllCalendarEvents?: (options?: { alsoClearPlanning?: boolean }) => void;
   // Leadership, pastoral actions & frequency criteria
   onSaveAction: (action: Omit<GroupAction, 'id'>, editingId: string | null) => void;
   onUpdateActionStatus: (actionId: string, status: ActionStatus) => void;

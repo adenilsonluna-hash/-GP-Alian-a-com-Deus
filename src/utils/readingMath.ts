@@ -217,7 +217,13 @@ export function applySettingsToMonths(
   settings: AppSettings
 ): MonthMeta[] {
   return months.map((m) => {
-    const override = settings.monthThemes[m.month];
-    return override && override.trim() ? { ...m, theme: override.trim() } : m;
+    if (Object.prototype.hasOwnProperty.call(settings.monthThemes, m.month)) {
+      const override = settings.monthThemes[m.month];
+      return {
+        ...m,
+        theme: typeof override === 'string' ? override.trim() : '',
+      };
+    }
+    return m;
   });
 }

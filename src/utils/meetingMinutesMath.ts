@@ -449,10 +449,9 @@ export function extractPlannedAndDevelopedActivities(context: MeetingMinutesCont
     '';
 
   const monthlyThemeTitle =
-    plannedThemeTitle ||
-    monthlyThemeRecord?.title?.trim() ||
-    defaultMeta?.theme ||
-    '';
+    monthlyThemeRecord && typeof monthlyThemeRecord.title === 'string'
+      ? monthlyThemeRecord.title.trim()
+      : plannedThemeTitle || defaultMeta?.theme || '';
 
   const matchingStudy =
     studies?.find((s) => s.eventId === event.id) ??
@@ -463,16 +462,16 @@ export function extractPlannedAndDevelopedActivities(context: MeetingMinutesCont
   );
 
   const studyTitle =
-    scheduledStudyItem?.title?.trim() ||
+    (event.category === 'study' && event.title?.trim() ? event.title.trim() : '') ||
     matchingStudy?.title?.trim() ||
-    (event.category === 'study' ? event.title : '') ||
+    scheduledStudyItem?.title?.trim() ||
     plannedMonth?.studyTitle?.trim() ||
     '';
 
   const studyBibleRef =
-    scheduledStudyItem?.bibleRef?.trim() ||
     event.verseRef?.trim() ||
     matchingStudy?.mainBibleText?.trim() ||
+    scheduledStudyItem?.bibleRef?.trim() ||
     plannedMonth?.bibleRef?.trim() ||
     monthlyThemeRecord?.mainVerse?.trim() ||
     '';

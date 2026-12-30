@@ -4,6 +4,9 @@ import {
   DEFAULT_ANNUAL_THEME_LIBRARY,
   DEFAULT_INSTITUTIONAL_DESCRIPTION,
 } from '../data/annualThemeLibrary';
+import { MONTHS_2027 } from '../data/calendar2027';
+import { applySettingsToMonths } from './readingMath';
+import { DEFAULT_APP_SETTINGS } from './storage';
 import {
   ANNUAL_ACTIVITY_TYPE_OPTIONS,
   addAnnualMonthStudyItem,
@@ -12,7 +15,10 @@ import {
   applySuggestionToMonthStudyItem,
   buildCalendarSyncFromAnnualPlan,
   buildDefaultCelebrationTitle,
+  buildEmptyMonthThemesMap,
   calculateMonthlyStudyOccurrences,
+  clearAnnualPlanningYear,
+  countPublishedMonthThemes,
   countSavedAnnualMonths,
   createDefaultAnnualPlanningState,
   deleteAnnualTheme,
@@ -21,6 +27,7 @@ import {
   ensureAnnualYearPlan,
   extractMonthThemesMapForYear,
   findAllYearPlanningDuplicates,
+  hasAnnualPlanPendingCalendarChanges,
   findDuplicateCalendarDevotionalEvents,
   findDuplicateDevotionalUsage,
   findDuplicateMonthThemeUsage,
@@ -923,6 +930,169 @@ test('v2 to v3 normalization upgrades catalog to 60x20 while preserving custom e
   assert.equal(reloadedV3.version, 3);
   assert.equal(reloadedV3.themes.length, 60);
   assert.equal(reloadedV3.themes.some((t) => t.id === 'theme-59'), false);
+});
+
+test('buildCalendarSyncFromAnnualPlan reconciles legacy unlinked events with zero duplication, preserves other years, and is strictly idempotent', () => {
+  let state = createDefaultAnnualPlanningState(2027);
+  state = setAnnualMonthFrequency(state, 2027, 1, 'quinzenal', 5);
+  const janItems = getAnnualMonthStudies(state, 2027, 1);
+  state = updateAnnualMonthStudyItem(state, 2027, 1, janItems[0].id, {
+    title: 'Aliança no Altar',
+    scheduledDate: '2027-01-08',
+    bibleRef: 'Josué 24:15',
+  });
+  state = updateAnnualMonthStudyItem(state, 2027, 1, janItems[1].id, {
+    title: 'Família em Oração',
+    scheduledDate: '2027-01-22',
+    bibleRef: 'Filipenses 4:6',
+  });
+
+  const legacyEvents: CalendarEvent[] = [
+    {
+      id: 'seed-jan-1',
+      date: '2027-01-08',
+      category: 'study',
+      label: 'Estudo',
+      title: 'Título antigo do seed',
+      time: '20:00',
+      location: 'Casa dos Anfitriões',
+      host: 'Casal João e Maria',
+      notes: 'Levar Bíblia',
+      checklist: [],
+    },
+    {
+      id: 'seed-jan-extra-stale',
+      date: '2027-01-15',
+      category: 'study',
+      label: 'Estudo',
+      title: 'Encontro órfão fora do planejamento',
+      time: '19:30',
+      location: 'A definir',
+      host: '',
+      notes: '',
+      checklist: [],
+    },
+    {
+      id: 'completed-2027-legacy',
+      date: '2027-01-29',
+      category: 'fellowship',
+      label: 'Confraternização',
+      title: 'Encontro já realizado com chamada',
+      time: '19:30',
+      location: 'Salão',
+      host: '',
+      notes: '',
+      checklist: [],
+      status: 'realizada',
+    },
+    {
+      id: 'evt-other-year-2028',
+      date: '2028-01-07',
+      category: 'study',
+      label: 'Devocional',
+      title: 'Evento de 2028 preservado',
+      time: '19:30',
+      location: 'Casa do Grupo',
+      host: '',
+      notes: '',
+      checklist: [],
+    },
+  ];
+
+  const sync1 = buildCalendarSyncFromAnnualPlan({
+    annualPlanning: state,
+    year: 2027,
+    currentEvents: legacyEvents,
+    studyWeekday: 5,
+  });
+
+  assert.equal(sync1.totalInYear, 14);
+  assert.equal(sync1.nextEvents.length, 15);
+  assert.equal(sync1.removedCount, 1);
+
+  const janEvents = sync1.nextEvents.filter((e) => e.date.startsWith('2027-01-'));
+  assert.equal(janEvents.length, 3);
+  const adopted = janEvents.find((e) => e.date === '2027-01-08');
+  assert.ok(adopted);
+  assert.equal(adopted.title, 'Aliança no Altar');
+  assert.equal(adopted.host, 'Casal João e Maria');
+  assert.equal(adopted.location, 'Casa dos Anfitriões');
+  assert.equal(adopted.annualPlanStudyId, janItems[0].id);
+  assert.ok(sync1.nextEvents.some((e) => e.id === 'evt-other-year-2028'));
+  assert.ok(sync1.nextEvents.some((e) => e.id === 'completed-2027-legacy'));
+  assert.equal(
+    sync1.nextEvents.some((e) => e.id === 'seed-jan-extra-stale'),
+    false
+  );
+
+  const sync2 = buildCalendarSyncFromAnnualPlan({
+    annualPlanning: state,
+    year: 2027,
+    currentEvents: sync1.nextEvents,
+    studyWeekday: 5,
+  });
+  assert.equal(sync2.addedCount, 0);
+  assert.equal(sync2.updatedCount, 0);
+  assert.equal(sync2.removedCount, 0);
+  assert.equal(sync2.nextEvents.length, sync1.nextEvents.length);
+
+  const publishedThemes = extractMonthThemesMapForYear(state, 2027);
+  const diffSynced = hasAnnualPlanPendingCalendarChanges({
+    annualPlanning: state,
+    year: 2027,
+    publishedEvents: sync1.nextEvents,
+    publishedMonthThemes: publishedThemes,
+    studyWeekday: 5,
+  });
+  assert.equal(diffSynced.hasChanges, false);
+  assert.equal(diffSynced.themesChangedCount, 0);
+
+  state = updateAnnualMonthStudyItem(state, 2027, 1, janItems[1].id, {
+    title: 'Família em Oração Constante',
+    scheduledDate: '2027-01-23',
+  });
+  const diffAfterEdit = hasAnnualPlanPendingCalendarChanges({
+    annualPlanning: state,
+    year: 2027,
+    publishedEvents: sync1.nextEvents,
+    publishedMonthThemes: publishedThemes,
+    studyWeekday: 5,
+  });
+  assert.equal(diffAfterEdit.hasChanges, true);
+  assert.equal(diffAfterEdit.eventsToUpdate, 1);
+
+  const sync3 = buildCalendarSyncFromAnnualPlan({
+    annualPlanning: state,
+    year: 2027,
+    currentEvents: sync1.nextEvents,
+    studyWeekday: 5,
+  });
+  assert.equal(sync3.addedCount, 0);
+  assert.equal(sync3.updatedCount, 1);
+  assert.equal(sync3.removedCount, 0);
+  assert.equal(sync3.nextEvents.length, sync1.nextEvents.length);
+  const updatedSecond = sync3.nextEvents.find((e) => e.annualPlanStudyId === janItems[1].id);
+  assert.equal(updatedSecond?.date, '2027-01-23');
+  assert.equal(updatedSecond?.title, 'Família em Oração Constante');
+});
+
+test('cleared month themes stay empty in applySettingsToMonths and clearAnnualPlanningYear resets all 12 months cleanly', () => {
+  const emptyThemes = buildEmptyMonthThemesMap();
+  assert.equal(countPublishedMonthThemes(emptyThemes), 0);
+
+  const applied = applySettingsToMonths(MONTHS_2027, {
+    ...DEFAULT_APP_SETTINGS,
+    monthThemes: emptyThemes,
+  });
+  assert.equal(applied.length, 12);
+  assert.ok(applied.every((m) => m.theme === ''));
+
+  const state = createDefaultAnnualPlanningState(2027);
+  const clearedPlan = clearAnnualPlanningYear(state, 2027);
+  for (let m = 1; m <= 12; m += 1) {
+    assert.equal(clearedPlan.years['2027'].months[m].customThemeTitle, '');
+    assert.equal(clearedPlan.years['2027'].months[m].studies?.[0]?.title, '');
+  }
 });
 
 

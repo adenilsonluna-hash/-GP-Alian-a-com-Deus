@@ -2184,6 +2184,12 @@ export interface DistributeAnnualStudiesParams {
   calendarCategories?: CalendarCategoryConfig[];
   /** When true, removes uncompleted annual-plan events whose study item was removed or emptied */
   pruneRemovedAnnualEvents?: boolean;
+  /**
+   * When true, treats the Annual Plan as the single source of truth for the target year/months:
+   * adopts matching legacy/unlinked events in-place (preserving operational details) and removes
+   * stale uncompleted events for that year so sending to the Calendar never duplicates entries.
+   */
+  replaceYearWithAnnualPlan?: boolean;
   /** Optional attendance map to protect completed meetings from being modified or pruned */
   attendance?: Record<string, { completed?: boolean; presentCoupleIds?: string[] }>;
 }
@@ -2205,6 +2211,15 @@ function isProtectedAnnualEvent(
   const rec = attendance?.[evt.id];
   if (!rec) return false;
   return Boolean(rec.completed) || (rec.presentCoupleIds?.length ?? 0) > 0;
+}
+
+function parseEventYearAndMonth(dateIso: string): { year: number; month: number } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso);
+  if (!match) return null;
+  return {
+    year: Number(match[1]),
+    month: Number(match[2]),
+  };
 }
 
 function resolveCalendarEventCategoryAndLabel(
@@ -2235,10 +2250,11 @@ function resolveCalendarEventCategoryAndLabel(
  * into the existing Calendar event list.
  *
  * Strict guarantees:
- * - Never overwrites or deletes existing manual events or completed meetings with attendance.
+ * - Never overwrites or deletes completed meetings with attendance.
  * - Idempotent: running multiple times never creates duplicate events.
- * - Updating an item's title, date, or activity type cleanly updates its linked event.
- * - When pruneRemovedAnnualEvents is true, stale uncompleted annual-plan items for target months are removed.
+ * - Updating an item's title, date, or activity type cleanly updates its linked event in-place.
+ * - When replaceYearWithAnnualPlan is true, the Annual Plan is the single source of truth for
+ *   the target year/months: legacy/unlinked events are adopted or pruned without duplication.
  */
 export function distributeAnnualStudiesToCalendarDraft({
   annualPlanning,
@@ -2250,6 +2266,7 @@ export function distributeAnnualStudiesToCalendarDraft({
   studyWeekday = 5,
   calendarCategories,
   pruneRemovedAnnualEvents = false,
+  replaceYearWithAnnualPlan = false,
   attendance,
 }: DistributeAnnualStudiesParams): DistributeAnnualStudiesResult {
   const safeYear = clampCalendarYear(year);
@@ -2273,6 +2290,7 @@ export function distributeAnnualStudiesToCalendarDraft({
   let skippedDuplicateCount = 0;
 
   const activeFilledStudyKeys = new Set<string>();
+  const claimedEventIds = new Set<string>();
 
   for (const m of targetMonths) {
     const resolved = resolveAnnualMonthDisplay(annualPlanning, safeYear, m);
@@ -2322,23 +2340,54 @@ export function distributeAnnualStudiesToCalendarDraft({
       const cleanObjectiveNote = studyItem.objective.trim()
         ? `Objetivo espiritual: ${studyItem.objective.trim()}`
         : '';
+      const normalizedTitleKey = normalizeDuplicateTextKey(cleanTitle);
 
       // 1. Check for existing linked event (idempotent update)
-      const linkedIdx = nextEvents.findIndex(
+      let matchedIdx = nextEvents.findIndex(
         (evt) =>
+          !claimedEventIds.has(evt.id) &&
           evt.annualPlanStudyId === studyItem.id &&
           evt.annualPlanYear === safeYear &&
           evt.annualPlanMonth === m
       );
 
-      if (linkedIdx !== -1) {
-        const existing = nextEvents[linkedIdx];
+      // 2. In authoritative Annual Plan mode, adopt an unclaimed legacy/unlinked event
+      //    matching the same date + category, or same month + category + normalized title.
+      if (matchedIdx === -1 && replaceYearWithAnnualPlan) {
+        matchedIdx = nextEvents.findIndex((evt) => {
+          if (claimedEventIds.has(evt.id) || evt.annualPlanStudyId) return false;
+          return evt.date === targetDate && evt.category === targetCategory;
+        });
+
+        if (matchedIdx === -1 && normalizedTitleKey.length >= 3) {
+          matchedIdx = nextEvents.findIndex((evt) => {
+            if (claimedEventIds.has(evt.id) || evt.annualPlanStudyId) return false;
+            if (isProtectedAnnualEvent(evt, attendance)) return false;
+            const parsed = parseEventYearAndMonth(evt.date);
+            if (!parsed || parsed.year !== safeYear || parsed.month !== m) return false;
+            return (
+              evt.category === targetCategory &&
+              normalizeDuplicateTextKey(evt.title) === normalizedTitleKey
+            );
+          });
+        }
+      }
+
+      if (matchedIdx !== -1) {
+        const existing = nextEvents[matchedIdx];
+        claimedEventIds.add(existing.id);
+
         if (isProtectedAnnualEvent(existing, attendance)) {
           skippedDuplicateCount += 1;
           return;
         }
         const nextVerseRef = cleanBibleRef || existing.verseRef;
+        const wasUnlinked =
+          existing.annualPlanStudyId !== studyItem.id ||
+          existing.annualPlanYear !== safeYear ||
+          existing.annualPlanMonth !== m;
         const hasDiff =
+          wasUnlinked ||
           existing.title !== cleanTitle ||
           existing.date !== targetDate ||
           existing.category !== targetCategory ||
@@ -2347,7 +2396,7 @@ export function distributeAnnualStudiesToCalendarDraft({
           (existing.description ?? '') !== cleanDescription;
 
         if (hasDiff) {
-          nextEvents[linkedIdx] = {
+          nextEvents[matchedIdx] = {
             ...existing,
             category: targetCategory,
             label: targetLabel,
@@ -2356,6 +2405,12 @@ export function distributeAnnualStudiesToCalendarDraft({
             verseRef: nextVerseRef,
             description: cleanDescription,
             notes: existing.notes?.trim() ? existing.notes : cleanObjectiveNote,
+            annualPlanStudyId: studyItem.id,
+            annualPlanYear: safeYear,
+            annualPlanMonth: m,
+            recurrenceTag: resolved.studyFrequency
+              ? `annual-plan:${resolved.studyFrequency}`
+              : 'annual-plan',
             isModified: true,
           };
           updatedCount += 1;
@@ -2365,21 +2420,22 @@ export function distributeAnnualStudiesToCalendarDraft({
         return;
       }
 
-      // 2. Check for an existing event on the same date with the same category & normalized title (prevent duplicates)
-      const normalizedTitle = cleanTitle.toLowerCase();
-      const duplicateSameDate = nextEvents.some(
+      // 3. Check for an existing event on the same date with the same category & normalized title (prevent duplicates)
+      const duplicateSameDate = nextEvents.find(
         (evt) =>
+          !claimedEventIds.has(evt.id) &&
           evt.category === targetCategory &&
           evt.date === targetDate &&
-          evt.title.trim().toLowerCase() === normalizedTitle
+          normalizeDuplicateTextKey(evt.title) === normalizedTitleKey
       );
 
       if (duplicateSameDate) {
+        claimedEventIds.add(duplicateSameDate.id);
         skippedDuplicateCount += 1;
         return;
       }
 
-      // 3. Append a new linked event without touching any manual events
+      // 4. Append a new linked event
       const newEventId = `evt-annual-${safeYear}-${mm}-${studyItem.id}`;
       const uniqueId = nextEvents.some((e) => e.id === newEventId)
         ? `${newEventId}-${Date.now().toString(36)}`
@@ -2414,11 +2470,27 @@ export function distributeAnnualStudiesToCalendarDraft({
           : 'annual-plan',
         isCustom: true,
       });
+      claimedEventIds.add(uniqueId);
       addedCount += 1;
     });
   }
 
-  if (pruneRemovedAnnualEvents) {
+  if (replaceYearWithAnnualPlan) {
+    const beforeLen = nextEvents.length;
+    nextEvents = nextEvents.filter((evt) => {
+      const parsed = parseEventYearAndMonth(evt.date);
+      const evtYear = evt.annualPlanYear ?? parsed?.year;
+      const evtMonth = evt.annualPlanMonth ?? parsed?.month;
+      if (evtYear !== safeYear || typeof evtMonth !== 'number' || !targetMonthSet.has(evtMonth)) {
+        return true;
+      }
+      if (isProtectedAnnualEvent(evt, attendance)) {
+        return true;
+      }
+      return claimedEventIds.has(evt.id);
+    });
+    removedCount = Math.max(0, beforeLen - nextEvents.length);
+  } else if (pruneRemovedAnnualEvents) {
     const beforeLen = nextEvents.length;
     nextEvents = nextEvents.filter((evt) => {
       if (
@@ -2453,8 +2525,10 @@ export function distributeAnnualStudiesToCalendarDraft({
 
 /**
  * Syncs the full Annual Plan directly into the official Calendar event list.
- * When the calendar has been cleared (currentEvents = []), the resulting list
- * contains EXCLUSIVELY the planned items from annualPlanning.
+ * The Annual Plan is the single source of truth for the target year:
+ * legacy/stale uncompleted events for that year are reconciled or removed
+ * so updating the Calendar never creates duplicates, while completed meetings
+ * with attendance and events from other years are preserved.
  */
 export function buildCalendarSyncFromAnnualPlan(params: {
   annualPlanning: AnnualPlanningState;
@@ -2481,6 +2555,7 @@ export function buildCalendarSyncFromAnnualPlan(params: {
     studyWeekday: params.studyWeekday,
     calendarCategories: params.calendarCategories,
     pruneRemovedAnnualEvents: true,
+    replaceYearWithAnnualPlan: true,
     attendance: params.attendance,
   });
 
@@ -2493,6 +2568,139 @@ export function buildCalendarSyncFromAnnualPlan(params: {
     updatedCount: result.updatedCount,
     removedCount: result.removedCount,
     totalInYear,
+  };
+}
+
+/** Returns an explicitly cleared 12-month themes map (all empty strings). */
+export function buildEmptyMonthThemesMap(): Record<number, string> {
+  const empty: Record<number, string> = {};
+  for (let m = 1; m <= 12; m += 1) {
+    empty[m] = '';
+  }
+  return empty;
+}
+
+/** Counts how many months (1..12) currently have a non-empty published theme. */
+export function countPublishedMonthThemes(
+  monthThemes: Record<number, string> | undefined
+): number {
+  if (!monthThemes) return 0;
+  let count = 0;
+  for (let m = 1; m <= 12; m += 1) {
+    if (typeof monthThemes[m] === 'string' && monthThemes[m].trim().length > 0) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * Resets a single year's Annual Plan to blank unlocked months (optional user choice when clearing).
+ */
+export function clearAnnualPlanningYear(
+  state: AnnualPlanningState,
+  year: number
+): AnnualPlanningState {
+  const safeYear = clampCalendarYear(year);
+  const now = new Date().toISOString();
+  const months: Record<number, AnnualMonthAssignment> = {};
+  for (let m = 1; m <= 12; m += 1) {
+    const emptyStudyId = `st-${String(m).padStart(2, '0')}-01`;
+    months[m] = {
+      month: m,
+      themeId: '',
+      customThemeTitle: '',
+      studyId: '',
+      studyTitle: '',
+      bibleRef: '',
+      description: '',
+      objective: '',
+      studies: [
+        {
+          id: emptyStudyId,
+          order: 1,
+          title: '',
+          bibleRef: '',
+          description: '',
+          objective: '',
+        },
+      ],
+      updatedAt: now,
+    };
+  }
+  return {
+    ...state,
+    years: {
+      ...state.years,
+      [String(safeYear)]: {
+        year: safeYear,
+        months,
+        createdAt: state.years[String(safeYear)]?.createdAt ?? now,
+        updatedAt: now,
+      },
+    },
+  };
+}
+
+export interface AnnualPlanCalendarDiffSummary {
+  hasChanges: boolean;
+  themesChangedCount: number;
+  eventsToAdd: number;
+  eventsToUpdate: number;
+  eventsToRemove: number;
+  plannedEventsCount: number;
+}
+
+/**
+ * Compares the Annual Plan for `year` against the currently published Calendar events and
+ * month themes to determine whether sending to the Calendar will apply any updates.
+ */
+export function hasAnnualPlanPendingCalendarChanges(params: {
+  annualPlanning: AnnualPlanningState;
+  year: number;
+  publishedEvents: CalendarEvent[];
+  publishedMonthThemes: Record<number, string>;
+  defaultStudyTime?: string;
+  defaultLocation?: string;
+  studyWeekday?: number;
+  calendarCategories?: CalendarCategoryConfig[];
+  attendance?: Record<string, { completed?: boolean; presentCoupleIds?: string[] }>;
+}): AnnualPlanCalendarDiffSummary {
+  const safeYear = clampCalendarYear(params.year);
+  const plannedThemes = extractMonthThemesMapForYear(params.annualPlanning, safeYear);
+  let themesChangedCount = 0;
+  for (let m = 1; m <= 12; m += 1) {
+    const planned = (plannedThemes[m] ?? '').trim();
+    const published = (params.publishedMonthThemes[m] ?? '').trim();
+    if (planned !== published) {
+      themesChangedCount += 1;
+    }
+  }
+
+  const previewSync = buildCalendarSyncFromAnnualPlan({
+    annualPlanning: params.annualPlanning,
+    year: safeYear,
+    currentEvents: params.publishedEvents,
+    defaultStudyTime: params.defaultStudyTime,
+    defaultLocation: params.defaultLocation,
+    studyWeekday: params.studyWeekday,
+    calendarCategories: params.calendarCategories,
+    attendance: params.attendance,
+  });
+
+  const hasChanges =
+    themesChangedCount > 0 ||
+    previewSync.addedCount > 0 ||
+    previewSync.updatedCount > 0 ||
+    previewSync.removedCount > 0;
+
+  return {
+    hasChanges,
+    themesChangedCount,
+    eventsToAdd: previewSync.addedCount,
+    eventsToUpdate: previewSync.updatedCount,
+    eventsToRemove: previewSync.removedCount,
+    plannedEventsCount: previewSync.totalInYear,
   };
 }
 

@@ -147,8 +147,18 @@ export function isForcedPublicCalendarUrl(search: string): boolean {
   return mode === 'calendario' || mode === 'public' || mode === 'visitante';
 }
 
+/**
+ * Returns true only when an explicit external-only kiosk flag (?externo=1 or ?modo=externo) is set.
+ * Standard group share links show the clean entry screen ("Entrar no sistema" + subtle "Entrar com admin").
+ */
+export function isExternalAdminHiddenUrl(search: string, _hostname = ''): boolean {
+  const params = new URLSearchParams(search);
+  const mode = (params.get('modo') ?? params.get('view') ?? '').toLowerCase();
+  return mode === 'externo' || params.get('externo') === '1';
+}
+
 export function buildPublicShareCalendarUrl(origin: string, pathname: string): string {
   const cleanOrigin = origin.replace(/\/+$/, '');
-  const cleanPath = pathname.startsWith('/') ? pathname : `/${pathname}`;
-  return `${cleanOrigin}${cleanPath}?modo=calendario`;
+  const cleanPath = pathname && pathname !== '/' ? (pathname.startsWith('/') ? pathname : `/${pathname}`) : '/';
+  return `${cleanOrigin}${cleanPath}`;
 }

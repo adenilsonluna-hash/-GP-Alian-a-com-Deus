@@ -693,7 +693,7 @@ export function GuideCalendarConfigSection({
             onClick={() => setAdvancedOpen((v) => !v)}
             className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-semibold text-[#7a540e] hover:bg-[#faf7f0] dark:text-[#f5dc8e] dark:hover:bg-[#120f08]"
           >
-            <span>Outras configurações (Frequência, Roleta da Verdade, Leitura 365 e Liderança)</span>
+            <span>Outras configurações (Frequência, Roda da Verdade, Leitura 365 e Liderança)</span>
             {advancedOpen ? (
               <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
             ) : (

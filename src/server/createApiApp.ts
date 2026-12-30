@@ -5,6 +5,11 @@ import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { prepareShuffledAlternatives } from '../utils/roletaShuffle.ts';
 import { PublishAuthStore } from '../utils/publishAuthServer.ts';
 import { AdminAuthStore } from '../utils/adminAuthServer.ts';
+import {
+  USER_SESSION_COOKIE_NAME,
+  UserAccessStore,
+} from '../utils/userAccessServer.ts';
+import { resolveGlobalDefaultTabs } from '../utils/memberAccessPermissions.ts';
 import { resolveSupabasePublicEnv } from '../utils/supabaseClient.ts';
 
 const ALLOWED_TONES = new Set(['acolhedor', 'inspirador', 'descontraido', 'objetivo']);
@@ -382,12 +387,64 @@ export function createApiApp(options?: { dataDir?: string }): Express {
   const resolvedDataDir = options?.dataDir ?? defaultDataDir;
   const publishAuthStore = new PublishAuthStore(resolvedDataDir);
   const adminAuthStore = new AdminAuthStore(resolvedDataDir);
+  const userAccessStore = new UserAccessStore({ baseDir: resolvedDataDir });
 
   const extractBearerToken = (req: Request): string | null => {
     const authHeader = req.headers.authorization;
     if (typeof authHeader !== 'string') return null;
     const match = authHeader.match(/^Bearer\s+(.+)$/i);
     return match ? match[1].trim() : null;
+  };
+
+  const extractCookie = (req: Request, name: string): string | null => {
+    const header = req.headers.cookie;
+    if (typeof header !== 'string' || !header) return null;
+    const parts = header.split(';');
+    for (const part of parts) {
+      const idx = part.indexOf('=');
+      if (idx === -1) continue;
+      const key = part.slice(0, idx).trim();
+      if (key === name) {
+        try {
+          return decodeURIComponent(part.slice(idx + 1).trim());
+        } catch {
+          return null;
+        }
+      }
+    }
+    return null;
+  };
+
+  const setUserSessionCookie = (res: Response, token: string): void => {
+    const maxAgeSec = 30 * 24 * 60 * 60;
+    res.setHeader(
+      'Set-Cookie',
+      `${USER_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  };
+
+  const clearUserSessionCookie = (res: Response): void => {
+    res.setHeader(
+      'Set-Cookie',
+      `${USER_SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  };
+
+  const hasTrustedCsrfSignal = (req: Request): boolean => {
+    if (req.headers['x-requested-with'] === 'GP-Alianca-Client') {
+      return true;
+    }
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    const host =
+      (typeof req.headers['x-forwarded-host'] === 'string' && req.headers['x-forwarded-host'].split(',')[0]?.trim()) ||
+      (typeof req.headers.host === 'string' ? req.headers.host.trim() : '');
+    if (!origin || !host) return false;
+    try {
+      const parsedOrigin = new URL(origin);
+      return parsedOrigin.host.toLowerCase() === host.toLowerCase();
+    } catch {
+      return false;
+    }
   };
 
   const requireAdminAuth = (req: Request, res: Response, next: NextFunction): void => {
@@ -401,9 +458,39 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     next();
   };
 
+  const requireAdminOrTabAutonomy = (requiredTab: 'whatsapp') => {
+    return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      const bearer = extractBearerToken(req);
+      if (adminAuthStore.verifySessionToken(bearer)) {
+        next();
+        return;
+      }
+      const cookieToken = extractCookie(req, USER_SESSION_COOKIE_NAME);
+      if (!bearer && cookieToken && !hasTrustedCsrfSignal(req)) {
+        res.status(403).json({ error: 'Origem da solicitação não autorizada.' });
+        return;
+      }
+      const verified = await userAccessStore.resolveVerifiedSessionWithAccess(bearer || cookieToken);
+      if (verified.valid && verified.user.allowedTabs?.includes(requiredTab)) {
+        next();
+        return;
+      }
+      const accessConfig = await userAccessStore.loadAuthoritativeAccessConfig();
+      const freeDefaultTabs = resolveGlobalDefaultTabs(accessConfig).allowedTabs;
+      if (freeDefaultTabs.includes(requiredTab)) {
+        next();
+        return;
+      }
+      res.status(401).json({
+        error: 'Acesso não autorizado para esta aba. Solicite liberação ao administrador do sistema.',
+      });
+    };
+  };
+
   const aiWhatsappRateLimit = createIpRateLimiter(20, 5 * 60 * 1000);
   const aiRoletaRateLimit = createIpRateLimiter(15, 5 * 60 * 1000);
   const bibleSearchRateLimit = createIpRateLimiter(60, 60 * 1000);
+  const userMemberLoginRateLimit = createIpRateLimiter(25, 10 * 60 * 1000);
 
   let cachedAraBibleMeta: { id: string; name: string; copyright: string } | null = null;
   const serverChapterCache = new Map<
@@ -542,6 +629,78 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     res.json({ ok: true });
   });
 
+  // --- First-Access User Identification & SMS/Email OTP Verification ---
+  app.get('/api/user-access/me', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const bearer = extractBearerToken(req);
+    const cookieToken = extractCookie(req, USER_SESSION_COOKIE_NAME);
+    const token = bearer || cookieToken;
+    const verified = await userAccessStore.resolveVerifiedSessionWithAccess(token);
+    if (!verified.valid) {
+      res.json({ authenticated: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      token: bearer ? undefined : cookieToken ?? undefined,
+      user: verified.user,
+    });
+  });
+
+  app.post(
+    '/api/user-access/member-login',
+    userMemberLoginRateLimit,
+    async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const clientKey = req.ip || 'local';
+      const result = await userAccessStore.loginByMemberPhone(req.body, clientKey);
+      if (result.body.ok && result.body.token) {
+        setUserSessionCookie(res, result.body.token);
+      }
+      res.status(result.statusCode).json(result.body);
+    }
+  );
+
+  app.post('/api/user-access/sync-members', requireAdminAuth, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as { couples?: unknown } | null;
+    if (!body || !Array.isArray(body.couples)) {
+      res.status(400).json({ error: 'Lista de membros inválida.' });
+      return;
+    }
+    userAccessStore.saveMembersMirror(body.couples);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/user-access/sync-permissions', requireAdminAuth, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as { config?: unknown } | null;
+    if (!body || !body.config || typeof body.config !== 'object') {
+      res.status(400).json({ error: 'Configuração de permissões inválida.' });
+      return;
+    }
+    const saved = userAccessStore.saveAccessConfigMirror(body.config);
+    res.json({ ok: true, config: saved });
+  });
+
+  app.post('/api/user-access/logout', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const bearer = extractBearerToken(req);
+    const cookieToken = extractCookie(req, USER_SESSION_COOKIE_NAME);
+    if (!bearer && cookieToken && !hasTrustedCsrfSignal(req)) {
+      res.status(403).json({ error: 'Origem da solicitação não autorizada.' });
+      return;
+    }
+    userAccessStore.revokeSessionToken(bearer || cookieToken);
+    clearUserSessionCookie(res);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/user-access/users', requireAdminAuth, (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ users: userAccessStore.listUsersForAdmin() });
+  });
+
   // --- Server-Side Calendar Publication Password Protection ---
   app.get('/api/calendar/publish-auth/status', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -623,7 +782,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
   // --- WhatsApp Invite Generator (Gemini) ---
   app.post(
     '/api/whatsapp/generate',
-    requireAdminAuth,
+    requireAdminOrTabAutonomy('whatsapp'),
     aiWhatsappRateLimit,
     async (req: Request, res: Response) => {
     const validated = validateGeneratePayload(req.body);
@@ -686,7 +845,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     }
   });
 
-  // --- Roleta da Verdade: AI Question Generation (Gemini Interactions API) ---
+  // --- Roda da Verdade: AI Question Generation (Gemini Interactions API) ---
   app.post('/api/roleta/generate-questions', aiRoletaRateLimit, async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {

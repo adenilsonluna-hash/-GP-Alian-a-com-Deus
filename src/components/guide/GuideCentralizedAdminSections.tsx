@@ -85,7 +85,7 @@ export function GuideCentralizedAdminSections({
     setLoyaltyDraft(loyaltyConfig);
   }, [loyaltyConfig]);
 
-  // 3. Centralized Roleta da Verdade settings
+  // 3. Centralized Roda da Verdade settings
   const [roletaSettings, setRoletaSettings] = useState<RoletaSettings>(() => loadRoletaSettings());
   const [roletaSaved, setRoletaSaved] = useState(false);
 
@@ -190,7 +190,7 @@ export function GuideCentralizedAdminSections({
     saveRoletaSettings(roletaSettings);
     setRoletaSaved(true);
     window.setTimeout(() => setRoletaSaved(false), 2400);
-    onNotify?.('Configurações da Roleta da Verdade sincronizadas.');
+    onNotify?.('Configurações da Roda da Verdade sincronizadas.');
   };
 
   const handleSaveReadingStartDate = () => {
@@ -623,9 +623,9 @@ export function GuideCentralizedAdminSections({
         </form>
       </section>
 
-      {/* C. Configurações da Roleta da Verdade (Centralizadas) */}
+      {/* C. Configurações da Roda da Verdade (Centralizadas) */}
       <section
-        aria-label="Configurações centralizadas da Roleta da Verdade"
+        aria-label="Configurações centralizadas da Roda da Verdade"
         data-testid="guide-roleta-config-card"
         className="rounded-xl border border-[#d6c39a] bg-white p-5 dark:border-[#4a3a14] dark:bg-[#080808]"
       >
@@ -633,7 +633,7 @@ export function GuideCentralizedAdminSections({
           <Dices className="mt-0.5 h-4 w-4 shrink-0 text-[#9a6f18] dark:text-[#d9b24c]" />
           <div>
             <h4 className="font-serif-display text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-              Configurações da Roleta da Verdade
+              Configurações da Roda da Verdade
             </h4>
             <p className="mt-0.5 text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
               Centralize aqui versão bíblica padrão, tempo, quantidade de perguntas, pontuação,
@@ -786,7 +786,7 @@ export function GuideCentralizedAdminSections({
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#9a6f18] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#7a540e] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>Salvar configurações da Roleta</span>
+              <span>Salvar configurações da Roda</span>
             </button>
           </div>
         </form>

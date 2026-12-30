@@ -578,7 +578,7 @@ export const RoletaLiveStage: React.FC<RoletaLiveStageProps> = ({
             <button
               type="button"
               onClick={onBackToHub}
-              title="Voltar à tela inicial da Roleta (progresso salvo automaticamente)"
+              title="Voltar à tela inicial da Roda (progresso salvo automaticamente)"
               className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl border border-[#3a3020] bg-[#18140d] px-3 text-xs font-semibold text-[#f5dc8e] transition hover:border-[#d9b24c]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -592,7 +592,7 @@ export const RoletaLiveStage: React.FC<RoletaLiveStageProps> = ({
                   ? 'Homens x Mulheres'
                   : round.mainMode === 'leitura365'
                   ? 'Leitura 365 Dias'
-                  : 'Roleta da Verdade'}
+                  : 'Roda da Verdade'}
               </span>
               {(round.eventTitle || round.eventDate) && (
                 <>
@@ -644,7 +644,7 @@ export const RoletaLiveStage: React.FC<RoletaLiveStageProps> = ({
             <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" />
             <select
               data-testid="roleta-live-sound-select"
-              aria-label="Som da roleta"
+              aria-label="Som da roda"
               value={activeSoundProfileId}
               onChange={(e) => {
                 const nextId = e.target.value as RoletaSoundProfileId;
@@ -991,7 +991,7 @@ export const RoletaLiveStage: React.FC<RoletaLiveStageProps> = ({
         <div className="flex items-center justify-between gap-3 rounded-xl border border-[#d9b24c] bg-[#29200d] px-4 py-3 text-sm text-[#f5dc8e]">
           <div className="flex items-center gap-2 font-semibold">
             <Sparkles className="h-4 w-4" />
-            <span>Desempate em andamento — gire a roleta para a pergunta decisiva.</span>
+            <span>Desempate em andamento — gire a roda para a pergunta decisiva.</span>
           </div>
         </div>
       )}
@@ -1104,7 +1104,7 @@ export const RoletaLiveStage: React.FC<RoletaLiveStageProps> = ({
           <div className="flex w-full flex-col items-center gap-2 text-center">
             <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[#d9b24c]">
               {isMenVsWomen
-                ? 'Gire a roleta para sortear a equipe e a pergunta'
+                ? 'Gire a roda para sortear a equipe e a pergunta'
                 : round.currentPassedToParticipantId
                 ? 'Passa ou Repassa · Vez de'
                 : round.playScope === 'individual'
@@ -1171,7 +1171,7 @@ export const RoletaLiveStage: React.FC<RoletaLiveStageProps> = ({
             className="mt-2 inline-flex min-h-[54px] w-full max-w-md items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#e2be5b] via-[#d9b24c] to-[#b88928] px-8 text-base sm:text-lg font-extrabold tracking-wide text-[#0e0c08] shadow-xl shadow-[#d9b24c]/20 transition hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <RefreshCw className={`h-5 w-5 ${isSpinning ? 'animate-spin' : ''}`} />
-            <span>{isSpinning ? 'GIRANDO ROLETA...' : 'GIRAR ROLETA'}</span>
+            <span>{isSpinning ? 'GIRANDO A RODA...' : 'GIRAR A RODA'}</span>
           </button>
 
           <div className="mt-3 text-center text-xs text-[#c8bda6]">
@@ -1276,7 +1276,7 @@ export const RoletaLiveStage: React.FC<RoletaLiveStageProps> = ({
 
             {round.currentSectorLabel && (
               <div className="w-full rounded-xl border border-[#d9b24c]/40 bg-[#1a150c] px-3.5 py-2.5 text-center text-xs text-[#e6d7b1]">
-                {isMenVsWomen ? 'Sorteado na roleta:' : 'Categoria sorteada:'}{' '}
+                {isMenVsWomen ? 'Sorteado na roda:' : 'Categoria sorteada:'}{' '}
                 <strong className="text-sm text-[#f5dc8e]">{round.currentSectorLabel}</strong>
               </div>
             )}

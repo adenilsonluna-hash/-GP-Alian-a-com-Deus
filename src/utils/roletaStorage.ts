@@ -163,9 +163,18 @@ export function saveRoletaSettings(settings: RoletaSettings): void {
   safeWriteJson(ROLETA_CLOUD_KEYS.settings, settings);
 }
 
+function normalizeLegacyRoundBrandTitle(round: RoletaActiveRound): RoletaActiveRound {
+  if (!round || typeof round.title !== 'string') return round;
+  const nextTitle = round.title
+    .replace(/ROLETA DA VERDADE/g, 'RODA DA VERDADE')
+    .replace(/Roleta da Verdade/g, 'Roda da Verdade')
+    .replace(/roleta da verdade/g, 'roda da verdade');
+  return nextTitle === round.title ? round : { ...round, title: nextTitle };
+}
+
 export function loadRoletaHistory(): RoletaActiveRound[] {
   const saved = safeReadJson<RoletaActiveRound[] | null>(ROLETA_CLOUD_KEYS.history, null);
-  return Array.isArray(saved) ? saved : [];
+  return Array.isArray(saved) ? saved.map(normalizeLegacyRoundBrandTitle) : [];
 }
 
 export function saveRoletaHistory(history: RoletaActiveRound[]): void {
@@ -176,7 +185,7 @@ export function loadRoletaActiveRound(): RoletaActiveRound | null {
   const saved = safeReadJson<RoletaActiveRound | null>(ROLETA_CLOUD_KEYS.activeRound, null);
   if (!saved || typeof saved !== 'object' || !saved.id) return null;
   if (saved.status === 'finished' || saved.status === 'annulled') return null;
-  return saved;
+  return normalizeLegacyRoundBrandTitle(saved);
 }
 
 export function saveRoletaActiveRound(round: RoletaActiveRound | null): void {
@@ -222,7 +231,7 @@ export function loadAllRoletaState(): RoletaPersistedState {
 }
 
 /**
- * Permanently clears all Roleta da Verdade execution histories (rounds history,
+ * Permanently clears all Roda da Verdade execution histories (rounds history,
  * audit log, active round, and annual observations) while keeping the Question Bank,
  * Categories, Templates, and Settings intact.
  */

@@ -9,6 +9,7 @@ import {
   createDefaultAdminSecurity,
   getAdminAuthHeaders,
   getAdminSessionToken,
+  isExternalAdminHiddenUrl,
   isForcedPublicCalendarUrl,
   setAdminSessionToken,
 } from './adminAuth';
@@ -113,10 +114,16 @@ describe('adminAuth & server-side session security', () => {
     assert.equal(getAdminSessionToken(), null);
 
     const shareUrl = buildPublicShareCalendarUrl('https://gp-alianca.app/', '/');
-    assert.equal(shareUrl, 'https://gp-alianca.app/?modo=calendario');
+    assert.equal(shareUrl, 'https://gp-alianca.app/');
     assert.equal(isForcedPublicCalendarUrl('?modo=calendario'), true);
     assert.equal(isForcedPublicCalendarUrl('?view=public'), true);
     assert.equal(isForcedPublicCalendarUrl(''), false);
+
+    assert.equal(isExternalAdminHiddenUrl('?externo=1', 'localhost'), true);
+    assert.equal(isExternalAdminHiddenUrl('?modo=externo', 'ais-pre-demo.us-east1.run.app'), true);
+    assert.equal(isExternalAdminHiddenUrl('', 'ais-pre-demo.us-east1.run.app'), false);
+    assert.equal(isExternalAdminHiddenUrl('?modo=calendario', 'localhost'), false);
+    assert.equal(isExternalAdminHiddenUrl('', 'localhost'), false);
   });
 
   it('sanitizes external links and image sources against javascript: and SVG data URIs', () => {

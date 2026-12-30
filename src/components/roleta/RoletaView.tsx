@@ -146,7 +146,7 @@ type SpecialOverlay =
 type BankSubTab = 'perguntas' | 'ia';
 
 const PRIMARY_TABS: Array<{ id: PrimaryTab; label: string; icon: typeof Disc3 }> = [
-  { id: 'roleta', label: 'Roleta', icon: Disc3 },
+  { id: 'roleta', label: 'Roda', icon: Disc3 },
   { id: 'banco', label: 'Banco & IA', icon: Database },
   { id: 'relatorios', label: 'Relatórios', icon: FileBarChart2 },
   { id: 'configuracoes', label: 'Configurações', icon: Settings },
@@ -344,7 +344,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     setInLiveStage(false);
     setCorrectionTarget(null);
     onClearAllRoletaLedgers?.();
-    onNotify('Todos os históricos da Roleta da Verdade foram zerados com sucesso.');
+    onNotify('Todos os históricos da Roda da Verdade foram zerados com sucesso.');
   };
   const handleChangeSoundProfile = (profileId: RoletaSoundProfileId) => {
     const next: RoletaSettings = { ...roletaSettings, soundProfileId: profileId };
@@ -649,8 +649,8 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
         (mode === 'leitura365'
           ? `Leitura 365 · ${scopeLabel || 'Revisão'}`
           : chosenEvent?.title
-          ? `Roleta da Verdade · ${chosenEvent.title}`
-          : modSpec?.name || 'Roleta da Verdade'),
+          ? `Roda da Verdade · ${chosenEvent.title}`
+          : modSpec?.name || 'Roda da Verdade'),
       eventId: chosenEvent?.id,
       eventTitle: chosenEvent?.title,
       eventDate: chosenEvent?.date || todayIso,
@@ -840,7 +840,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
     if (finished.closureModel === 'silencioso') {
       persistActiveRound(null);
       setInLiveStage(false);
-      onNotify('Atividade encerrada e salva no histórico anual da Roleta da Verdade.');
+      onNotify('Atividade encerrada e salva no histórico anual da Roda da Verdade.');
     } else {
       persistActiveRound(finished);
     }
@@ -1147,12 +1147,12 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
               {appSettings.groupName}
             </div>
             <h1 className="font-serif-display text-base sm:text-lg font-bold leading-tight text-[#f7f2e7]">
-              Roleta da Verdade
+              Roda da Verdade
             </h1>
           </div>
         </div>
 
-        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Navegação da Roleta da Verdade">
+        <nav className="flex flex-wrap items-center gap-1.5" aria-label="Navegação da Roda da Verdade">
           {PRIMARY_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1317,7 +1317,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
                   className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#4a3a14] bg-[#14110b] px-3.5 text-xs font-semibold text-[#f5dc8e] hover:border-[#d9b24c]"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Voltar à Roleta Principal</span>
+                  <span>Voltar à Roda Principal</span>
                 </button>
 
                 {specialOverlay === 'configurar_rodada' && (
@@ -1607,7 +1607,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
                       Atividade do Encontro
                     </p>
                     <h2 className="font-serif-display mt-0.5 truncate text-lg sm:text-xl font-bold text-[#f7f2e7]">
-                      {chosenMeeting ? chosenMeeting.title : 'Roleta da Verdade'}
+                      {chosenMeeting ? chosenMeeting.title : 'Roda da Verdade'}
                     </h2>
                     <p className="mt-0.5 text-xs text-[#c8bda6]">
                       {chosenMeeting
@@ -1642,7 +1642,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
                       <Volume2 className="h-3.5 w-3.5 shrink-0 text-[#d9b24c]" />
                       <select
                         data-testid="roleta-sound-select"
-                        aria-label="Selecionar som da roleta"
+                        aria-label="Selecionar som da roda"
                         value={currentSoundProfileId}
                         onChange={(e) => {
                           const nextId = e.target.value as RoletaSoundProfileId;
@@ -1743,7 +1743,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
                       className="inline-flex min-h-[56px] w-full max-w-md items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#e2be5b] via-[#d9b24c] to-[#b88928] px-8 text-base sm:text-lg font-extrabold tracking-wide text-[#0e0c08] shadow-xl shadow-[#d9b24c]/20 transition hover:brightness-110 active:scale-[0.99]"
                     >
                       <RefreshCw className="h-5 w-5" />
-                      <span>Iniciar Roleta</span>
+                      <span>Iniciar Roda</span>
                     </button>
                   </div>
                 ) : (
@@ -1759,7 +1759,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
                     >
                       <RefreshCw className="h-5 w-5 shrink-0" />
                       <div className="min-w-0">
-                        <div className="text-sm font-extrabold leading-tight">Iniciar Roleta</div>
+                        <div className="text-sm font-extrabold leading-tight">Iniciar Roda</div>
                         <div className="text-[11px] font-medium text-[#2c210b]">
                           Girar agora com 1 clique
                         </div>
@@ -1803,7 +1803,7 @@ export const RoletaView: React.FC<RoletaViewProps> = ({
                       data-testid="roleta-home-individual-btn"
                       onClick={() =>
                         launchRound({
-                          title: 'Roleta da Verdade · Modo Individual',
+                          title: 'Roda da Verdade · Modo Individual',
                           playScope: 'individual',
                           modalityId: 'resposta_individual',
                           participants: buildIndividualParticipants(),

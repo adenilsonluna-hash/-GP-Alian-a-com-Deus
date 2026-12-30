@@ -40,6 +40,10 @@ import {
   normalizeStudyWeekday,
   syncEventsWithStudySchedule,
 } from './studyScheduleMath';
+import {
+  createDefaultMemberAccessConfig,
+  normalizeMemberAccessConfig,
+} from './memberAccessPermissions';
 import { readCloudValue, writeCloudValue } from './cloudStore';
 
 export const DEFAULT_MONTH_THEMES: Record<number, string> = Object.fromEntries(
@@ -64,6 +68,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   monthThemes: { ...DEFAULT_MONTH_THEMES },
   calendarCategories: cloneDefaultCalendarCategories(),
   calendarAdminFilter: createDefaultCalendarAdminFilter(),
+  memberAccessConfig: createDefaultMemberAccessConfig(),
 };
 
 export interface WorkspaceBackupPayload {
@@ -222,6 +227,7 @@ export function cloneDefaultSettings(): AppSettings {
     monthThemes: { ...DEFAULT_MONTH_THEMES },
     calendarCategories: cloneDefaultCalendarCategories(),
     calendarAdminFilter: createDefaultCalendarAdminFilter(),
+    memberAccessConfig: createDefaultMemberAccessConfig(),
   };
 }
 
@@ -275,6 +281,7 @@ export function loadSettings(): AppSettings {
       },
       calendarCategories: normalizeCalendarCategories(parsed.calendarCategories),
       calendarAdminFilter: normalizeCalendarAdminFilter(parsed.calendarAdminFilter),
+      memberAccessConfig: normalizeMemberAccessConfig(parsed.memberAccessConfig),
     };
   } catch {
     return cloneDefaultSettings();

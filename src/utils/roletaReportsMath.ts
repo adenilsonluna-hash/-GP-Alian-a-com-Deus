@@ -493,7 +493,7 @@ export interface AnnualRoletaReport {
     overallWrongOrSkipped: number;
     overallAccuracyPct: number;
   };
-  /** Section 2: Total de reuniões realizadas com a Roleta da Verdade */
+  /** Section 2: Total de reuniões realizadas com a Roda da Verdade */
   meetingsWithRoleta: {
     totalMeetingsWithRoleta: number;
     meetings: Array<{
@@ -997,9 +997,9 @@ export function buildGuideIntegratedDashboardMetrics(params: {
       } else if (hasLowMeetingPresence) {
         followUpNote = 'Baixa presença no período — convidar para o próximo encontro';
       } else if (coupleRounds.length > 0 && meetingsAttended > 0) {
-        followUpNote = 'Ativo nas reuniões e na Roleta da Verdade';
+        followUpNote = 'Ativo nas reuniões e na Roda da Verdade';
       } else if (coupleRounds.length > 0) {
-        followUpNote = 'Participou na Roleta da Verdade';
+        followUpNote = 'Participou na Roda da Verdade';
       }
 
       const prevRoletaCount = previousRounds.filter((r) => isCoupleInRound(couple.id, r)).length;
@@ -1198,7 +1198,7 @@ export function buildGuideIntegratedDashboardMetrics(params: {
       pendentes: Math.max(0, periodEvents.length - heldMeetingsInPeriod.length),
     },
     {
-      label: 'Roleta da Verdade',
+      label: 'Roda da Verdade',
       realizadas: periodRounds.filter((r) => r.status === 'finished').length,
       pendentes: periodRounds.filter((r) => r.status !== 'finished' && r.status !== 'annulled')
         .length,

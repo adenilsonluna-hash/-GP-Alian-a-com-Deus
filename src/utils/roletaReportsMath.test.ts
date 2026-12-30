@@ -90,7 +90,7 @@ const PARTICIPANTS: RoletaParticipant[] = [
 
 function makeSampleRound(overrides?: Partial<RoletaActiveRound>): RoletaActiveRound {
   const base = createRoletaRound({
-    title: 'Roleta da Verdade · Março 2027',
+    title: 'Roda da Verdade · Março 2027',
     eventId: 'evt-2027-03-10',
     eventTitle: 'Reunião de Casais — Março',
     eventDate: '2027-03-10',

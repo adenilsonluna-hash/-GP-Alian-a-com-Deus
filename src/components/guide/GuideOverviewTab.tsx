@@ -115,7 +115,7 @@ const ACTIVITY_LABELS: Record<GuideOverviewActivityFilter, string> = {
   reunioes: 'Reuniões de casais',
   aniversariantes: 'Aniversariantes',
   especiais: 'Eventos especiais',
-  roleta: 'Roleta da Verdade',
+  roleta: 'Roda da Verdade',
   projetos: 'Projetos bíblicos',
 };
 
@@ -569,7 +569,7 @@ export function GuideOverviewTab({
 
           <div className="rounded-xl border border-[#e3d7be] bg-white p-3.5 dark:border-[#3e3115] dark:bg-[#080808]">
             <p className="text-[11px] font-medium text-[#6b5f4d] dark:text-[#b5ac96]">
-              Roleta da Verdade
+              Roda da Verdade
             </p>
             <p className="mt-1 text-xl font-bold tabular-nums text-[#7a540e] dark:text-[#f5dc8e]">
               {fmtPts(intel.kpis.roletaAccumulatedPoints)}
@@ -715,7 +715,7 @@ export function GuideOverviewTab({
                             </strong>
                           </p>
                           <p>
-                            Roleta da Verdade: <strong>{item.rawRoletaPts} pts</strong>
+                            Roda da Verdade: <strong>{item.rawRoletaPts} pts</strong>
                           </p>
                           <p>
                             Projetos / Atividades: <strong>{item.rawProjetos}</strong>
@@ -743,7 +743,7 @@ export function GuideOverviewTab({
                 />
                 <Bar
                   dataKey="roleta"
-                  name="Roleta (índice rel.)"
+                  name="Roda (índice rel.)"
                   fill="#2d8a61"
                   radius={[0, 4, 4, 0]}
                   barSize={10}
@@ -776,7 +776,7 @@ export function GuideOverviewTab({
                     {row.shortName}
                   </p>
                   <p className="mt-0.5 text-[11px] tabular-nums text-[#6b5f4d] dark:text-[#b5ac96]">
-                    Freq.: <strong>{fmtPct(row.frequenciaPct)}</strong> · Roleta:{' '}
+                    Freq.: <strong>{fmtPct(row.frequenciaPct)}</strong> · Roda:{' '}
                     <strong>{row.roletaPoints} pts</strong> · Proj.: {row.projetosCount}
                   </p>
                 </div>
@@ -824,7 +824,7 @@ export function GuideOverviewTab({
                 <Bar
                   yAxisId="left"
                   dataKey="roletaRodadas"
-                  name="Rodadas Roleta"
+                  name="Rodadas Roda"
                   fill="#3b6ea5"
                   radius={[4, 4, 0, 0]}
                 />
@@ -922,17 +922,17 @@ export function GuideOverviewTab({
         </section>
       </div>
 
-      {/* SECTION 5.5 & 5.6 — ROLETA DA VERDADE + PROJETOS BÍBLICOS */}
+      {/* SECTION 5.5 & 5.6 — RODA DA VERDADE + PROJETOS BÍBLICOS */}
       <div className="grid gap-5 lg:grid-cols-2">
         <section
-          aria-label="Roleta da Verdade integrada"
+          aria-label="Roda da Verdade integrada"
           data-testid="overview-roleta-section"
           className="rounded-xl border border-[#e3d7be] bg-white p-5 dark:border-[#3e3115] dark:bg-[#080808]"
         >
           <div className="flex items-center justify-between gap-2">
             <h3 className="font-serif-display inline-flex items-center gap-1.5 text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
               <Dices className="h-4 w-4" />
-              <span>Roleta da Verdade</span>
+              <span>Roda da Verdade</span>
             </h3>
             {onOpenRoleta && (
               <button
@@ -940,7 +940,7 @@ export function GuideOverviewTab({
                 onClick={onOpenRoleta}
                 className="text-xs font-semibold text-[#8a6212] hover:underline dark:text-[#f5dc8e]"
               >
-                Abrir Roleta
+                Abrir Roda
               </button>
             )}
           </div>
@@ -998,7 +998,7 @@ export function GuideOverviewTab({
             </div>
           ) : (
             <p className="mt-4 rounded-lg border border-dashed border-[#d6c39a] py-4 text-center text-xs text-[#6b5f4d] dark:border-[#3e3115] dark:text-[#a69d88]">
-              Sem rodadas da Roleta da Verdade registradas neste período.
+              Sem rodadas da Roda da Verdade registradas neste período.
             </p>
           )}
 

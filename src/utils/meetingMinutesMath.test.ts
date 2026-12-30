@@ -150,7 +150,7 @@ describe('meetingMinutesMath', () => {
 
     const draft = createDefaultMinutesDraft(context);
     draft.checklist.hadGames = true;
-    draft.checklist.gamesDescription = 'Roleta da Verdade sobre Gênesis';
+    draft.checklist.gamesDescription = 'Roda da Verdade sobre Gênesis';
     draft.checklist.messageSpeaker = 'Adenilson de Lima Luna';
 
     const docData = buildMinutesDocumentData(draft, context);
@@ -166,7 +166,7 @@ describe('meetingMinutesMath', () => {
     assert.ok(formalText.includes('Somente Carlos'));
     assert.ok(formalText.includes('Lucas e Fernanda'));
     assert.ok(formalText.includes('Rafael e Priscila Visitantes'));
-    assert.ok(formalText.includes('Roleta da Verdade sobre Gênesis'));
+    assert.ok(formalText.includes('Roda da Verdade sobre Gênesis'));
     assert.ok(formalText.includes('Casa / Anfitrião: Casa de Adenilson e Nauara'));
     assert.ok(formalText.includes('Endereço: Rua das Oliveiras, 120 · Centro'));
     assert.ok(formalText.includes('22/01/2027'));

@@ -229,7 +229,7 @@ export const RoletaReportsPanel: React.FC<RoletaReportsPanelProps> = ({
             Acompanhamento Educativo &amp; Registro Anual
           </div>
           <h2 className="mt-0.5 font-serif-display text-2xl font-bold text-[#f7f2e7]">
-            Relatórios da Roleta da Verdade
+            Relatórios da Roda da Verdade
           </h2>
         </div>
 
@@ -455,7 +455,7 @@ export const RoletaReportsPanel: React.FC<RoletaReportsPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Strict separation: Reuniões do Grupo vs. Roleta da Verdade */}
+                {/* Strict separation: Reuniões do Grupo vs. Roda da Verdade */}
                 <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
                   {/* Reuniões do Grupo */}
                   <div className="rounded-xl border border-[#2c2416] bg-[#0e0c08] p-4">
@@ -484,10 +484,10 @@ export const RoletaReportsPanel: React.FC<RoletaReportsPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Participação na Roleta da Verdade */}
+                  {/* Participação na Roda da Verdade */}
                   <div className="rounded-xl border border-[#2c2416] bg-[#0e0c08] p-4">
                     <div className="text-xs font-bold uppercase tracking-wider text-[#d9b24c]">
-                      Participação na Roleta da Verdade
+                      Participação na Roda da Verdade
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 tabular-nums">
                       <div>
@@ -574,7 +574,7 @@ export const RoletaReportsPanel: React.FC<RoletaReportsPanelProps> = ({
                 </div>
                 {coupleReport.participationHistory.length === 0 ? (
                   <p className="mt-2 text-xs text-[#9e937d]">
-                    Sem participações registradas na Roleta da Verdade neste período.
+                    Sem participações registradas na Roda da Verdade neste período.
                   </p>
                 ) : (
                   <div className="mt-3 overflow-x-auto">
@@ -682,7 +682,7 @@ export const RoletaReportsPanel: React.FC<RoletaReportsPanelProps> = ({
                 Registro Isolado por Ano Calendário
               </div>
               <h3 className="mt-0.5 font-serif-display text-2xl font-bold text-[#f7f2e7]">
-                Relatório Anual da Roleta da Verdade · {annualYear}
+                Relatório Anual da Roda da Verdade · {annualYear}
               </h3>
               <p className="mt-1 text-xs text-[#b9ae98]">
                 Os registros de cada ano permanecem separados para preservação histórica e consulta
@@ -755,10 +755,10 @@ export const RoletaReportsPanel: React.FC<RoletaReportsPanelProps> = ({
             </div>
           </section>
 
-          {/* Section 2: Total de reuniões realizadas com a Roleta da Verdade */}
+          {/* Section 2: Total de reuniões realizadas com a Roda da Verdade */}
           <section className="rounded-2xl border border-[#2c2416] bg-[#14110b] p-5">
             <h4 className="text-sm font-bold text-[#f5dc8e]">
-              2. Reuniões Realizadas com a Roleta da Verdade (
+              2. Reuniões Realizadas com a Roda da Verdade (
               {annualReport.meetingsWithRoleta.totalMeetingsWithRoleta})
             </h4>
             {annualReport.meetingsWithRoleta.meetings.length === 0 ? (

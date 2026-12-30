@@ -119,7 +119,7 @@ export function GuideCoupleDetailModal({
             </div>
 
             <div className="rounded-xl border border-[#e6dcc6] bg-[#faf7f0]/70 p-3 dark:border-[#2e2410] dark:bg-[#111]">
-              <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">Roleta da Verdade</p>
+              <p className="text-[11px] text-[#6b5f4d] dark:text-[#b5ac96]">Roda da Verdade</p>
               <p className="mt-0.5 text-xl font-bold tabular-nums text-[#1e1b14] dark:text-[#f5efe0]">
                 {profile.roletaPoints} pts
               </p>
@@ -254,11 +254,11 @@ export function GuideCoupleDetailModal({
             <section className="rounded-xl border border-[#efe6d2] bg-white p-4 dark:border-[#2b220f] dark:bg-[#080808]">
               <h4 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#7a540e] dark:text-[#d9b24c]">
                 <Dices className="h-3.5 w-3.5" />
-                <span>Roleta da Verdade</span>
+                <span>Roda da Verdade</span>
               </h4>
               {profile.roletaQuestionsAnswered === 0 ? (
                 <p className="mt-2 text-xs text-[#6b5f4d] dark:text-[#a69d88]">
-                  Nenhuma participação registrada na Roleta neste período.
+                  Nenhuma participação registrada na Roda neste período.
                 </p>
               ) : (
                 <div className="mt-2 space-y-2 text-xs">

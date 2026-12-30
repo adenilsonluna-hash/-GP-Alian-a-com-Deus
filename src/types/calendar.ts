@@ -303,7 +303,7 @@ export interface AttendanceRecord {
   partialNotes?: Record<string, string>;
   /** Extra loyalty bonus item IDs awarded per couple in this meeting */
   bonusAwards?: Record<string, string[]>;
-  /** Idempotent Roleta da Verdade score ledger keyed by `${roundId}__${turnId}__${coupleId}` */
+  /** Idempotent Roda da Verdade score ledger keyed by `${roundId}__${turnId}__${coupleId}` */
   roletaLedger?: Record<
     string,
     {
@@ -690,6 +690,41 @@ export interface CalendarAdminFilterConfig extends CalendarFilterState {
   displayMode: CalendarDisplayMode;
 }
 
+export type AccessTabKey =
+  | 'grid'
+  | 'guide'
+  | 'members'
+  | 'analytics'
+  | 'birthdays'
+  | 'bible'
+  | 'reading'
+  | 'hymnal'
+  | 'songbook'
+  | 'bible-qa'
+  | 'roleta'
+  | 'whatsapp'
+  | 'print'
+  | 'settings';
+
+export type DefaultMemberAccessMode = 'standard' | 'full' | 'custom';
+
+export type MemberAccessMode = 'default' | 'full' | 'custom';
+
+export interface MemberAccessRule {
+  mode: MemberAccessMode;
+  tabs: AccessTabKey[];
+  updatedAt?: string;
+}
+
+export interface MemberAccessConfig {
+  /** Global default access policy applied to members without an individual rule */
+  defaultMode: DefaultMemberAccessMode;
+  /** Explicit tab list used when defaultMode === 'custom' */
+  defaultTabs: AccessTabKey[];
+  /** Per-member overrides keyed by 'spouse1:<id>' | 'spouse2:<id>' | 'couple:<id>' */
+  rulesByMemberKey: Record<string, MemberAccessRule>;
+}
+
 export interface AppSettings {
   /** Active calendar year (e.g., 2026, 2027, 2028) */
   calendarYear: number;
@@ -718,6 +753,8 @@ export interface AppSettings {
   calendarCategories?: CalendarCategoryConfig[];
   /** Centralized administrative display & filter configuration managed in Painel do Guia */
   calendarAdminFilter?: CalendarAdminFilterConfig;
+  /** Admin-managed per-user tab autonomy permissions */
+  memberAccessConfig?: MemberAccessConfig;
 }
 
 export type BiblicalEraId =

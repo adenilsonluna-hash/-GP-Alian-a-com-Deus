@@ -26,7 +26,7 @@ interface RuleTopic {
 const RULE_TOPICS: RuleTopic[] = [
   {
     number: 1,
-    title: 'Objetivo da Roleta da Verdade',
+    title: 'Objetivo da Roda da Verdade',
     subtitle: 'Comunhão, estudo bíblico e edificação mútua dos casais',
     icon: Compass,
     steps: [
@@ -43,21 +43,21 @@ const RULE_TOPICS: RuleTopic[] = [
     subtitle: 'Um clique a partir da tela principal com configurações salvas',
     icon: Play,
     steps: [
-      'Abra a aba Roleta da Verdade — a roleta já aparece em destaque, pronta para uso.',
+      'Abra a aba Roda da Verdade — a roda já aparece em destaque, pronta para uso.',
       'Selecione, se desejar, a reunião vinculada ou um modo especial (Tradicional, Leitura 365, Desafio entre Equipes ou Desafios Especiais).',
-      'Clique diretamente em GIRAR ROLETA: o sistema inicia automaticamente uma nova rodada usando os casais, categorias e regras salvos nas Configurações.',
+      'Clique diretamente em GIRAR A RODA: o sistema inicia automaticamente uma nova rodada usando os casais, categorias e regras salvos nas Configurações.',
     ],
     example:
-      'Exemplo prático: basta clicar em GIRAR ROLETA assim que o grupo se reunir, sem precisar preencher formulários longos antes de jogar.',
+      'Exemplo prático: basta clicar em GIRAR A RODA assim que o grupo se reunir, sem precisar preencher formulários longos antes de jogar.',
   },
   {
     number: 3,
-    title: 'Como girar a roleta',
+    title: 'Como girar a roda',
     subtitle: 'Sorteio visual transparente de categorias bíblicas',
     icon: RotateCw,
     steps: [
-      'Acione o botão dourado GIRAR ROLETA abaixo do disco central.',
-      'A roleta realiza um giro suave e desacelera até o ponteiro superior indicar exatamente a categoria sorteada.',
+      'Acione o botão dourado GIRAR A RODA abaixo do disco central.',
+      'A roda realiza um giro suave e desacelera até o ponteiro superior indicar exatamente a categoria sorteada.',
       'Uma pergunta inédita da categoria sorteada (respeitando a política de repetição) é exibida automaticamente no painel em evidência.',
     ],
     example:
@@ -135,11 +135,11 @@ const RULE_TOPICS: RuleTopic[] = [
     icon: StepForward,
     steps: [
       'Depois de registrar o resultado da pergunta atual, clique em "Próxima Rodada".',
-      'O sistema avança automaticamente para o próximo casal na fila e prepara a roleta para o próximo giro.',
+      'O sistema avança automaticamente para o próximo casal na fila e prepara a roda para o próximo giro.',
       'Ao atingir o número de perguntas planejado para a reunião, você pode encerrar a atividade ou continuar com perguntas extras se o grupo desejar.',
     ],
     example:
-      'Exemplo prático: após registrar o turno 3 de 8, clicar em "Próxima Rodada" já destaca o casal 4 e libera o botão GIRAR ROLETA.',
+      'Exemplo prático: após registrar o turno 3 de 8, clicar em "Próxima Rodada" já destaca o casal 4 e libera o botão GIRAR A RODA.',
   },
   {
     number: 10,
@@ -160,9 +160,9 @@ const RULE_TOPICS: RuleTopic[] = [
     subtitle: 'Acompanhamento pastoral por período e por ano civil',
     icon: FileBarChart2,
     steps: [
-      'Acesse a aba Relatórios dentro da Roleta da Verdade para consultar o Relatório Individual por Casal (por Mês, Trimestre ou Ano), com comparativo do período anterior, impressão e exportação em PDF.',
+      'Acesse a aba Relatórios dentro da Roda da Verdade para consultar o Relatório Individual por Casal (por Mês, Trimestre ou Ano), com comparativo do período anterior, impressão e exportação em PDF.',
       'Na subaba Registro Geral Anual, escolha o ano desejado: os dados nunca se misturam entre anos, e o Relatório Anual completo reúne as 9 seções oficiais mais as observações editáveis do Guia.',
-      'No Painel do Guia, o dashboard integrado acompanha em tempo real a frequência nas reuniões separadamente da participação na Roleta da Verdade.',
+      'No Painel do Guia, o dashboard integrado acompanha em tempo real a frequência nas reuniões separadamente da participação na Roda da Verdade.',
     ],
     example:
       'Exemplo prático: no final do trimestre, o Guia filtra por Trimestre para acompanhar discretamente quais casais têm participado menos e planejar visitas pastorais.',
@@ -183,7 +183,7 @@ export const RoletaRulesPanel: React.FC = () => {
                 Guia Oficial de Utilização
               </p>
               <h2 className="mt-0.5 text-xl font-black text-[#f7f2e7]">
-                Regras e Manual Prático da Roleta da Verdade
+                Regras e Manual Prático da Roda da Verdade
               </h2>
               <p className="mt-1 text-sm text-[#c8bda6]">
                 Passo a passo objetivo com exemplos práticos para conduzir a dinâmica nas reuniões do GP Aliança com Deus com organização, acolhimento e segurança.

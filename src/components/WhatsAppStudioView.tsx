@@ -20,6 +20,7 @@ import {
   WhatsAppTone,
 } from '../types/calendar';
 import { getAdminAuthHeaders } from '../utils/adminAuth';
+import { getUserAuthHeaders } from '../utils/userAccessClient';
 import { getNextEventByCategories } from '../utils/analyticsMath';
 import {
   formatFullDate,
@@ -245,8 +246,10 @@ export function WhatsAppStudioView({
     try {
       const response = await fetch('/api/whatsapp/generate', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
+          ...getUserAuthHeaders(),
           ...getAdminAuthHeaders(),
         },
         body: JSON.stringify({

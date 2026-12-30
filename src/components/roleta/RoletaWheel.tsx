@@ -185,7 +185,7 @@ export const RoletaWheel: React.FC<RoletaWheelProps> = ({
           viewBox="0 0 400 400"
           className="h-full w-full drop-shadow-[0_16px_38px_rgba(0,0,0,0.5)]"
           role="img"
-          aria-label={isTeamMode ? 'Roleta Homens x Mulheres' : 'Roleta da Verdade'}
+          aria-label={isTeamMode ? 'Roda Homens x Mulheres' : 'Roda da Verdade'}
         >
           <defs>
             <radialGradient id="wheelRimGrad" cx="50%" cy="50%" r="50%">

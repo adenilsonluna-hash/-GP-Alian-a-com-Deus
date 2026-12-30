@@ -85,7 +85,7 @@ interface AnalyticsViewProps {
   onOpenCoupleInMembers?: (coupleId: string) => void;
   isAdmin: boolean;
   onSwitchMode: (mode: PresenceWorkspaceMode) => void;
-  onRequestAdminLogin: () => void;
+  onRequestAdminLogin?: () => void;
   onSetCouplePresence: (
     eventId: string,
     coupleId: string,
@@ -258,7 +258,7 @@ function PointsTooltip({
         )}
         {(row.roletaPoints ?? 0) > 0 && (
           <p className="flex justify-between gap-4">
-            <span>Roleta da Verdade:</span>
+            <span>Roda da Verdade:</span>
             <strong className="text-[#d9b24c]">+{row.roletaPoints} pts</strong>
           </p>
         )}

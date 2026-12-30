@@ -12,11 +12,13 @@ import { CategoryDot } from './components/CategoryIcon';
 import { ChurchServicesView } from './components/ChurchServicesView';
 import { EventModal } from './components/EventModal';
 import { FilterToolbar } from './components/FilterToolbar';
+import { FirstAccessGate } from './components/FirstAccessGate';
 import { FrequencyHistoryFilter } from './components/FrequencyHistoryPanel';
 import { GuideHubTab, GuideHubView } from './components/GuideHubView';
 import { HeroHeader } from './components/HeroHeader';
 import { HymnalView } from './components/HymnalView';
 import { LegendConfigModal } from './components/LegendConfigModal';
+import { MemberPermissionsModal } from './components/MemberPermissionsModal';
 import { MemberListFilter, MembersView } from './components/MembersView';
 import { MonthCard } from './components/MonthCard';
 import { NewEventModal } from './components/NewEventModal';
@@ -31,6 +33,7 @@ import { WhatsAppStudioView } from './components/WhatsAppStudioView';
 import { BIBLE_BOOK_BY_ID } from './data/bibleBooks';
 import { MONTHS_2027 } from './data/calendar2027';
 import {
+  AccessTabKey,
   ActionStatus,
   AdminSecurityConfig,
   AnnualPlanningState,
@@ -55,6 +58,7 @@ import {
   LoyaltyConfig,
   MeetingGuest,
   MeetingStudyPlan,
+  MemberAccessConfig,
   MonthlyThemePlan,
   PresenceStatus,
   PrintDocType,
@@ -64,6 +68,7 @@ import {
 } from './types/calendar';
 import { BibleQaBibleTarget } from './types/bibleQa';
 import { RoletaScoreLedgerEntry } from './types/roleta';
+import type { VerifiedUserProfile } from './types/userAccess';
 import {
   clampIsoDateToYear,
   normalizeCalendarAdminFilter,
@@ -73,7 +78,8 @@ import {
 } from './utils/calendarCategories';
 import {
   buildPublicShareCalendarUrl,
-  isForcedPublicCalendarUrl,
+  getAdminAuthHeaders,
+  isExternalAdminHiddenUrl,
 } from './utils/adminAuth';
 import { updateEventAttendanceMeta } from './utils/analyticsMath';
 import {
@@ -134,6 +140,7 @@ import {
   syncBirthdaysFromCouples,
 } from './utils/pastoralMath';
 import { stripRoletaLedgersFromAttendance } from './utils/roletaStorage';
+import { sanitizeImageSrc } from './utils/safeUrl';
 import {
   applySettingsToMonths,
   setDaysCompleted,
@@ -192,6 +199,19 @@ import {
   subscribeCloudChanges,
 } from './utils/cloudStore';
 import { logoutAdminSession } from './utils/adminAuth';
+import {
+  getFallbackAllowedView,
+  isViewAllowedByTabs,
+  normalizeMemberAccessConfig,
+  resolveGlobalDefaultTabs,
+  resolveMemberAllowedTabs,
+} from './utils/memberAccessPermissions';
+import {
+  fetchCurrentUserSession,
+  logoutUserSession,
+  syncMemberAccessConfigMirror,
+  syncMembersDirectoryMirror,
+} from './utils/userAccessClient';
 
 const ADMIN_ONLY_VIEWS: ViewMode[] = ['guide', 'settings', 'members', 'whatsapp'];
 
@@ -239,6 +259,25 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [pendingAdminView, setPendingAdminView] = useState<ViewMode | null>(null);
+
+  const [isExternalPublicLink] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return isExternalAdminHiddenUrl(window.location.search, window.location.hostname);
+  });
+
+  const [hasEnteredSystem, setHasEnteredSystem] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1' || params.get('tab') === 'album') return true;
+    try {
+      return window.sessionStorage.getItem('gp_entered_system') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [memberPermissionsModalOpen, setMemberPermissionsModalOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<VerifiedUserProfile | null>(null);
+  const [cloudBootstrapped, setCloudBootstrapped] = useState<boolean>(false);
 
   const [activeView, setActiveView] = useState<ViewMode>(() => {
     if (typeof window === 'undefined') return 'grid';
@@ -293,8 +332,37 @@ export default function App() {
     saveAppTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void fetchCurrentUserSession().then((res) => {
+      if (cancelled) return;
+      if (res.authenticated && res.user) {
+        setCurrentUser(res.user);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const markSystemEntered = () => {
+    setHasEnteredSystem(true);
+    try {
+      window.sessionStorage.setItem('gp_entered_system', '1');
+    } catch {
+      // Ignore storage restrictions
+    }
+  };
+
   const handleToggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  const handleLogoutUser = () => {
+    void logoutUserSession().finally(() => {
+      setCurrentUser(null);
+      showNotice('Você voltou ao acesso livre padrão.');
+    });
   };
 
   const didMountCloudSyncRef = useRef(false);
@@ -373,7 +441,9 @@ export default function App() {
       }
     });
 
-    void bootstrapCloudWorkspace();
+    void bootstrapCloudWorkspace().finally(() => {
+      setCloudBootstrapped(true);
+    });
     return () => {
       unsubscribe();
     };
@@ -384,7 +454,10 @@ export default function App() {
     if (!didMountCloudSyncRef.current) return;
     if (skipNextCloudSaveRef.current.delete('settings')) return;
     saveSettings(settings);
-  }, [settings]);
+    if (isAdmin && settings.memberAccessConfig) {
+      void syncMemberAccessConfigMirror(settings.memberAccessConfig, getAdminAuthHeaders());
+    }
+  }, [settings, isAdmin]);
 
   useEffect(() => {
     if (!didMountCloudSyncRef.current) return;
@@ -420,7 +493,10 @@ export default function App() {
     if (!didMountCloudSyncRef.current) return;
     if (skipNextCloudSaveRef.current.delete('couples')) return;
     saveCouples(couples);
-  }, [couples]);
+    if (isAdmin) {
+      void syncMembersDirectoryMirror(couples, getAdminAuthHeaders());
+    }
+  }, [couples, isAdmin]);
 
   useEffect(() => {
     if (!didMountCloudSyncRef.current) return;
@@ -482,6 +558,58 @@ export default function App() {
   };
 
   const activeYear = clampCalendarYear(settings.calendarYear ?? 2027);
+
+  const memberAccessConfig = useMemo(
+    () => normalizeMemberAccessConfig(settings.memberAccessConfig),
+    [settings.memberAccessConfig]
+  );
+
+  const effectiveAllowedTabs = useMemo<ReadonlySet<AccessTabKey> | null>(() => {
+    if (isAdmin) return null;
+    if (currentUser) {
+      if (!cloudBootstrapped && Array.isArray(currentUser.allowedTabs)) {
+        return new Set<AccessTabKey>(currentUser.allowedTabs);
+      }
+      const resolved = resolveMemberAllowedTabs({
+        config: memberAccessConfig,
+        memberKey: currentUser.memberKey,
+        coupleId: currentUser.memberCoupleId,
+      });
+      return new Set<AccessTabKey>(resolved.allowedTabs);
+    }
+    const freeDefault = resolveGlobalDefaultTabs(memberAccessConfig);
+    return new Set<AccessTabKey>(freeDefault.allowedTabs);
+  }, [isAdmin, currentUser, cloudBootstrapped, memberAccessConfig]);
+
+  const handleUpdateMemberAccessConfig = (nextConfig: MemberAccessConfig) => {
+    setSettings((prev) => ({
+      ...prev,
+      memberAccessConfig: nextConfig,
+    }));
+    showNotice('Permissões de acesso atualizadas.');
+  };
+
+  const canAccessGuide = isAdmin || Boolean(effectiveAllowedTabs?.has('guide'));
+  const canAccessMembers =
+    isAdmin || Boolean(effectiveAllowedTabs?.has('members') || effectiveAllowedTabs?.has('guide'));
+  const canAccessAnalytics =
+    isAdmin ||
+    Boolean(effectiveAllowedTabs?.has('analytics') || effectiveAllowedTabs?.has('guide'));
+  const canAccessBirthdays =
+    isAdmin ||
+    Boolean(effectiveAllowedTabs?.has('birthdays') || effectiveAllowedTabs?.has('guide'));
+  const canAccessWhatsApp = isAdmin || Boolean(effectiveAllowedTabs?.has('whatsapp'));
+  const canAccessSettings = isAdmin || Boolean(effectiveAllowedTabs?.has('settings'));
+
+  useEffect(() => {
+    if (!effectiveAllowedTabs) return;
+    if (!isViewAllowedByTabs(activeView, effectiveAllowedTabs)) {
+      const fallback = getFallbackAllowedView(effectiveAllowedTabs);
+      if (fallback && fallback !== activeView) {
+        setActiveView(fallback);
+      }
+    }
+  }, [activeView, effectiveAllowedTabs]);
 
   useEffect(() => {
     document.title = `${settings.groupName} · ${settings.calendarTitle}`;
@@ -1341,7 +1469,7 @@ export default function App() {
         },
       };
     });
-    showNotice('Pontuação da Roleta corrigida e auditada no Ranking do GP.');
+    showNotice('Pontuação da Roda corrigida e auditada no Ranking do GP.');
   };
 
   const handleClearAllRoletaLedgers = () => {
@@ -1542,7 +1670,8 @@ export default function App() {
   };
 
   const handleOpenEventWhatsApp = (evt: CalendarEvent) => {
-    if (!isAdmin) {
+    if (!canAccessWhatsApp) {
+      if (isExternalPublicLink) return;
       setWhatsappTargetEventId(evt.id);
       setPendingAdminView('whatsapp');
       setAdminModalOpen(true);
@@ -1556,16 +1685,23 @@ export default function App() {
   const handleOpenAttendanceForEvent = (evt: CalendarEvent) => {
     setAttendanceTargetEventId(evt.id);
     setPresenceTab('chamada');
-    if (isAdmin) {
+    if (canAccessGuide) {
       setGuideInitialTab('frequencia');
       setActiveView('guide');
-    } else {
+    } else if (canAccessAnalytics || !effectiveAllowedTabs) {
       setActiveView('analytics');
+    } else {
+      showNotice('Esta aba não está liberada para o seu usuário.');
+      return;
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleConfigureMeetingInGuide = (evt: CalendarEvent) => {
+    if (!canAccessGuide) {
+      handleRequestAdminLogin('guide');
+      return;
+    }
     setGuideMeetingIdToConfigure(evt.id);
     setGuideInitialTab('planejamento');
     setActiveView('guide');
@@ -1575,13 +1711,23 @@ export default function App() {
   const handleOpenMembersTab = (coupleId?: string, statusFilter?: MemberListFilter) => {
     setMemberEditTargetId(coupleId ?? null);
     setMemberStatusFilter(statusFilter ?? null);
-    setGuideInitialTab('membros');
-    if (!isAdmin) {
-      handleRequestAdminLogin('guide');
+    if (canAccessGuide) {
+      setGuideInitialTab('membros');
+      setActiveView('guide');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setActiveView('guide');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (canAccessMembers) {
+      setActiveView('members');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (effectiveAllowedTabs) {
+      showNotice('A aba Membros não está liberada para o seu usuário.');
+      return;
+    }
+    setGuideInitialTab('membros');
+    handleRequestAdminLogin('guide');
   };
 
   const handleOpenAttendanceTab = (options?: {
@@ -1594,26 +1740,40 @@ export default function App() {
     if (options?.coupleId) setAttendanceTargetCoupleId(options.coupleId);
     if (options?.statusFilter) setAttendanceTargetStatusFilter(options.statusFilter);
     setPresenceTab(options?.mode ?? 'chamada');
-    if (isAdmin) {
+    if (canAccessGuide) {
       setGuideInitialTab('frequencia');
       setActiveView('guide');
-    } else {
+    } else if (canAccessAnalytics || !effectiveAllowedTabs) {
       setActiveView('analytics');
+    } else {
+      showNotice('A aba Frequência não está liberada para o seu usuário.');
+      return;
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenBirthdaysTab = () => {
-    setGuideInitialTab('aniversariantes');
-    if (!isAdmin) {
-      handleRequestAdminLogin('guide');
+    if (canAccessGuide) {
+      setGuideInitialTab('aniversariantes');
+      setActiveView('guide');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setActiveView('guide');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (canAccessBirthdays) {
+      setActiveView('birthdays');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (effectiveAllowedTabs) {
+      showNotice('A aba Aniversariantes não está liberada para o seu usuário.');
+      return;
+    }
+    setGuideInitialTab('aniversariantes');
+    handleRequestAdminLogin('guide');
   };
 
   const handleRequestAdminLogin = (targetView: ViewMode | null = null) => {
+    if (isExternalPublicLink) return;
     setPendingAdminView(targetView);
     setAdminModalOpen(true);
   };
@@ -1640,6 +1800,10 @@ export default function App() {
   };
 
   const handleChangeView = (view: ViewMode) => {
+    if (effectiveAllowedTabs && !isViewAllowedByTabs(view, effectiveAllowedTabs)) {
+      showNotice('Esta aba não está liberada para o seu usuário.');
+      return;
+    }
     if (view === 'members') {
       handleOpenMembersTab();
       return;
@@ -1652,7 +1816,7 @@ export default function App() {
       handleOpenAttendanceTab({ mode: 'chamada' });
       return;
     }
-    if (!isAdmin && ADMIN_ONLY_VIEWS.includes(view)) {
+    if (!isAdmin && !effectiveAllowedTabs && ADMIN_ONLY_VIEWS.includes(view)) {
       handleRequestAdminLogin(view);
       return;
     }
@@ -1728,7 +1892,7 @@ export default function App() {
       subtitle: 'Venâncio Josiel dos Santos · A.D. Santos Editora · Biblioteca Digital Integrada',
     },
     roleta: {
-      title: 'Roleta da Verdade',
+      title: 'Roda da Verdade',
       subtitle: 'Plataforma interativa de conhecimento bíblico, Leitura 365 dias e Desafio entre equipes',
     },
     birthdays: {
@@ -1749,6 +1913,26 @@ export default function App() {
     },
   };
 
+  if (!hasEnteredSystem && !isAdmin) {
+    return (
+      <FirstAccessGate
+        groupName={settings.groupName}
+        calendarTitle={settings.calendarTitle}
+        logoUrl={settings.logoUrl}
+        theme={theme}
+        hideAdminAccess={isExternalPublicLink}
+        onToggleTheme={handleToggleTheme}
+        onEnterFreeAccess={() => {
+          markSystemEntered();
+        }}
+        onAdminAuthenticated={() => {
+          markSystemEntered();
+          handleAdminAuthenticated();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="print-surface app-bg-gradient flex min-h-screen flex-col text-[#1c1812] lg:flex-row dark:text-[#f5efe0]">
       <SidebarNav
@@ -1758,11 +1942,17 @@ export default function App() {
         activeView={activeView}
         presenceTab={presenceTab}
         isAdmin={isAdmin}
+        hideAdminAccess={isExternalPublicLink}
+        allowedTabs={effectiveAllowedTabs}
+        canOpenSettings={canAccessSettings}
+        currentUser={currentUser}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onNavigate={handleNavigateSidebar}
         onRequestAdminLogin={() => handleRequestAdminLogin(null)}
+        onRequestMemberPermissions={() => setMemberPermissionsModalOpen(true)}
         onLogoutAdmin={handleLogoutAdmin}
+        onLogoutUser={handleLogoutUser}
       />
 
       <div className="min-w-0 flex-1">
@@ -1803,6 +1993,21 @@ export default function App() {
       )}
 
       <main>
+        {effectiveAllowedTabs && effectiveAllowedTabs.size === 0 ? (
+          <div className="mx-auto max-w-lg px-4 py-16 text-center">
+            <div className="rounded-[14px] border border-[#dfd2b5] bg-white p-8 dark:border-[#4a3a14] dark:bg-black/90">
+              <Lock className="mx-auto h-7 w-7 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
+              <h2 className="font-serif-display mt-3 text-2xl font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+                Nenhuma aba liberada no momento
+              </h2>
+              <p className="mt-2 text-sm text-[#5a5143] dark:text-[#c8bfa8]">
+                O administrador ainda não liberou abas para o seu perfil de acesso. Entre em
+                contato com a liderança do grupo para liberar suas abas.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <>
         {activeView === 'grid' && calendarDisplayMode === 'annual' && (
           <>
             {filteredMonths.length === 0 ? (
@@ -1903,7 +2108,7 @@ export default function App() {
         )}
 
         {activeView === 'guide' &&
-          (isAdmin ? (
+          (canAccessGuide ? (
             <GuideHubView
               calendarYear={activeYear}
               groupName={settings.groupName}
@@ -1928,7 +2133,7 @@ export default function App() {
               defaultStudyTime={settings.defaultStudyTime}
               defaultLocation={settings.defaultLocation}
               todayIso={todayIso}
-              isAdmin={isAdmin}
+              isAdmin={canAccessGuide}
               initialTab={guideInitialTab}
               initialMeetingIdToConfigure={guideMeetingIdToConfigure}
               onClearInitialTab={() => setGuideInitialTab(null)}
@@ -1949,6 +2154,9 @@ export default function App() {
               onLinkMembersAsCouple={handleLinkMembersAsCouple}
               onUnlinkCouple={handleUnlinkCouple}
               onRemoveCouple={handleRemoveCouple}
+              isRealAdmin={isAdmin}
+              memberAccessConfig={memberAccessConfig}
+              onUpdateMemberAccessConfig={handleUpdateMemberAccessConfig}
               presenceTab={presenceTab}
               onSwitchPresenceTab={setPresenceTab}
               attendanceTargetEventId={attendanceTargetEventId}
@@ -2021,14 +2229,16 @@ export default function App() {
                   Entre com a senha administrativa para acompanhar indicadores, planejar reuniões e
                   gerenciar a liderança do grupo.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => handleRequestAdminLogin('guide')}
-                  className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
-                >
-                  <Lock className="h-4 w-4" aria-hidden="true" />
-                  <span>Entrar como administrador</span>
-                </button>
+                {!isExternalPublicLink && (
+                  <button
+                    type="button"
+                    onClick={() => handleRequestAdminLogin('guide')}
+                    className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    <span>Entrar como administrador</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -2045,7 +2255,7 @@ export default function App() {
             attendance={attendance}
             readingProgress={readingProgress}
             loyaltyConfig={loyaltyConfig}
-            isAdmin={isAdmin}
+            isAdmin={canAccessAnalytics}
             initialEventId={attendanceTargetEventId}
             onClearInitialEventId={() => setAttendanceTargetEventId(null)}
             initialCoupleId={attendanceTargetCoupleId}
@@ -2054,7 +2264,9 @@ export default function App() {
             onClearInitialStatusFilter={() => setAttendanceTargetStatusFilter(null)}
             onOpenCoupleInMembers={(coupleId) => handleOpenMembersTab(coupleId)}
             onSwitchMode={setPresenceTab}
-            onRequestAdminLogin={() => handleRequestAdminLogin('analytics')}
+            onRequestAdminLogin={
+              isExternalPublicLink ? undefined : () => handleRequestAdminLogin('analytics')
+            }
             onSetCouplePresence={handleSetCouplePresence}
             onClearCouplePresence={handleClearCouplePresence}
             onClearMeetingAttendance={handleClearMeetingAttendance}
@@ -2075,7 +2287,7 @@ export default function App() {
         )}
 
         {activeView === 'members' &&
-          (isAdmin ? (
+          (canAccessMembers ? (
             <MembersView
               couples={couples}
               events={events}
@@ -2094,6 +2306,9 @@ export default function App() {
               onLinkMembersAsCouple={handleLinkMembersAsCouple}
               onUnlinkCouple={handleUnlinkCouple}
               onRemoveCouple={handleRemoveCouple}
+              isRealAdmin={isAdmin}
+              memberAccessConfig={memberAccessConfig}
+              onUpdateMemberAccessConfig={handleUpdateMemberAccessConfig}
             />
           ) : (
             <div className="mx-auto max-w-lg px-4 py-16 text-center">
@@ -2106,20 +2321,22 @@ export default function App() {
                   O cadastro completo de membros com códigos individuais, endereços e telefones é
                   protegido.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => handleRequestAdminLogin('members')}
-                  className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
-                >
-                  <Lock className="h-4 w-4" aria-hidden="true" />
-                  <span>Entrar como administrador</span>
-                </button>
+                {!isExternalPublicLink && (
+                  <button
+                    type="button"
+                    onClick={() => handleRequestAdminLogin('members')}
+                    className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    <span>Entrar como administrador</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}
 
         {activeView === 'whatsapp' &&
-          (isAdmin ? (
+          (canAccessWhatsApp ? (
             <WhatsAppStudioView
               settings={settings}
               events={events}
@@ -2136,14 +2353,16 @@ export default function App() {
                 <h2 className="font-serif-display mt-3 text-2xl font-bold text-[#f5dc8e]">
                   Convites IA restrito a administradores
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => handleRequestAdminLogin('whatsapp')}
-                  className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
-                >
-                  <Lock className="h-4 w-4" aria-hidden="true" />
-                  <span>Entrar como administrador</span>
-                </button>
+                {!isExternalPublicLink && (
+                  <button
+                    type="button"
+                    onClick={() => handleRequestAdminLogin('whatsapp')}
+                    className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    <span>Entrar como administrador</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}
@@ -2211,7 +2430,7 @@ export default function App() {
               events={events}
               attendance={attendance}
               settings={settings}
-              isAdmin={isAdmin}
+              isAdmin={canAccessGuide}
               leadership={leadership}
               todayIso={todayIso}
               onApplyRoletaLedger={handleApplyRoletaLedger}
@@ -2246,7 +2465,7 @@ export default function App() {
             onSyncCalendarWithSchedule={handleSyncCalendarWithSchedule}
             onSelectEvent={(evt) => setSelectedEventId(evt.id)}
             onCopySuccess={showNotice}
-            isAdmin={isAdmin}
+            isAdmin={canAccessBirthdays}
             onOpenMembers={() => handleOpenMembersTab()}
           />
         )}
@@ -2267,11 +2486,13 @@ export default function App() {
         )}
 
         {activeView === 'settings' &&
-          (isAdmin ? (
+          (canAccessSettings ? (
             <SettingsView
               key={settingsVersion}
               settings={settings}
               adminSecurity={adminSecurity}
+              couples={couples}
+              isRealAdmin={isAdmin}
               shareUrl={shareUrl}
               onUpdateSettings={handleUpdateSettings}
               onChangeCalendarYear={handleChangeCalendarYear}
@@ -2279,10 +2500,21 @@ export default function App() {
               onCopyShareLink={handleCopyShareLink}
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
-              onOpenGuidePlanner={() => {
-                setGuideInitialTab('planejamento');
-                handleChangeView('guide');
-              }}
+              onOpenGuidePlanner={
+                canAccessGuide
+                  ? () => {
+                      setGuideInitialTab('planejamento');
+                      handleChangeView('guide');
+                    }
+                  : undefined
+              }
+              onOpenMembers={
+                canAccessMembers
+                  ? () => {
+                      handleOpenMembersTab();
+                    }
+                  : undefined
+              }
             />
           ) : (
             <div className="mx-auto max-w-lg px-4 py-16 text-center">
@@ -2294,17 +2526,21 @@ export default function App() {
                 <p className="mt-2 text-sm text-[#c8bfa8]">
                   Entre com a senha administrativa para alterar logo, ano do calendário, acessos e backup.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => handleRequestAdminLogin('settings')}
-                  className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
-                >
-                  <Lock className="h-4 w-4" aria-hidden="true" />
-                  <span>Entrar como administrador</span>
-                </button>
+                {!isExternalPublicLink && (
+                  <button
+                    type="button"
+                    onClick={() => handleRequestAdminLogin('settings')}
+                    className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    <span>Entrar como administrador</span>
+                  </button>
+                )}
               </div>
             </div>
           ))}
+          </>
+        )}
       </main>
 
       <footer className="pb-safe mx-auto max-w-[780px] border-t border-[#dfd2b5] px-4 pb-10 pt-6 text-center text-xs text-[#5a5143] sm:px-5 sm:pb-12 sm:pt-7 sm:text-sm dark:border-[#4a3a14]/70 dark:text-[#c8bfa8]">
@@ -2332,29 +2568,29 @@ export default function App() {
         studies={studyPlans}
         couples={couples}
         leadership={leadership}
-        readOnly={activeView === 'grid' || activeView === 'agenda' || !isAdmin}
+        readOnly={activeView === 'grid' || activeView === 'agenda' || !canAccessGuide}
         onClose={() => setSelectedEventId(null)}
         onSaveEvent={handleSaveEvent}
         onDeleteEvent={handleDeleteEvent}
         onExportEventIcs={handleExportEventIcs}
         onOpenWhatsAppStudio={
-          isAdmin && activeView !== 'grid' && activeView !== 'agenda'
+          canAccessWhatsApp && activeView !== 'grid' && activeView !== 'agenda'
             ? handleOpenEventWhatsApp
             : undefined
         }
         onOpenAttendance={
-          isAdmin && activeView !== 'grid' && activeView !== 'agenda'
+          canAccessAnalytics && activeView !== 'grid' && activeView !== 'agenda'
             ? handleOpenAttendanceForEvent
             : undefined
         }
         onConfigureInGuide={
-          isAdmin && activeView !== 'grid' && activeView !== 'agenda'
+          canAccessGuide && activeView !== 'grid' && activeView !== 'agenda'
             ? handleConfigureMeetingInGuide
             : undefined
         }
       />
 
-      {isAdmin && (
+      {canAccessGuide && (
         <NewEventModal
           isOpen={newEventModalOpen}
           calendarYear={activeYear}
@@ -2370,7 +2606,7 @@ export default function App() {
         />
       )}
 
-      {isAdmin && (
+      {canAccessGuide && (
         <LegendConfigModal
           isOpen={legendConfigOpen}
           categories={calendarCategories}
@@ -2395,14 +2631,25 @@ export default function App() {
         onFeedback={showNotice}
       />
 
-      <AdminAuthModal
-        isOpen={adminModalOpen}
-        adminSecurity={adminSecurity}
-        onClose={() => {
-          setAdminModalOpen(false);
-          setPendingAdminView(null);
+      {!isExternalPublicLink && (
+        <AdminAuthModal
+          isOpen={adminModalOpen}
+          adminSecurity={adminSecurity}
+          onClose={() => {
+            setAdminModalOpen(false);
+            setPendingAdminView(null);
+          }}
+          onAuthenticated={handleAdminAuthenticated}
+        />
+      )}
+
+      <MemberPermissionsModal
+        isOpen={memberPermissionsModalOpen}
+        onClose={() => setMemberPermissionsModalOpen(false)}
+        onVerified={(user) => {
+          setCurrentUser(user);
+          showNotice(`Permissões de ${user.fullName} ativadas!`);
         }}
-        onAuthenticated={handleAdminAuthenticated}
       />
 
       {feedbackNotice && (

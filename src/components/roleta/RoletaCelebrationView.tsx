@@ -178,7 +178,7 @@ export const RoletaCelebrationView: React.FC<RoletaCelebrationViewProps> = ({
   const handleCopyWhatsApp = async () => {
     const durationLabel = formatDuration(round.durationSeconds);
     const lines = [
-      `*${groupName} · Roleta da Verdade*`,
+      `*${groupName} · Roda da Verdade*`,
       `Rodada: *${round.title}*`,
       `Modalidade: ${ROLETA_MODALITY_BY_ID[round.modalityId]?.name ?? round.modalityId}`,
       durationLabel ? `Duração: ${durationLabel}` : '',

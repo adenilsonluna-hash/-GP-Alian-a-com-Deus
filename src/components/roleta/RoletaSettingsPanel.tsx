@@ -178,7 +178,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
       ...draftSettings,
       savedCategoryIds: activeCatIds,
     });
-    onNotify('Configurações da Roleta da Verdade salvas e aplicadas automaticamente!');
+    onNotify('Configurações da Roda da Verdade salvas e aplicadas automaticamente!');
   };
 
   const handleRestoreQuickPreset = () => {
@@ -212,7 +212,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
     onSaveCategories([cat, ...categories]);
     setNewCatName('');
     setNewCatDesc('');
-    onNotify(`Categoria "${clean}" adicionada à roleta.`);
+    onNotify(`Categoria "${clean}" adicionada à roda.`);
   };
 
   const updateCategory = (id: string, patch: Partial<RoletaCategory>) => {
@@ -279,7 +279,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
             {activeCategoriesCount}/{categories.length}
           </p>
           <p className="mt-0.5 text-[11px] text-[#8c806a]">
-            {draftSettings.wheelSectorCount} fatias visíveis na roleta
+            {draftSettings.wheelSectorCount} fatias visíveis na roda
           </p>
         </div>
 
@@ -306,11 +306,11 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
               <span>Configuração Única &amp; Reaproveitamento Automático</span>
             </div>
             <h2 className="mt-1 font-serif-display text-2xl font-bold text-[#f7f2e7]">
-              Configurações da Roleta da Verdade
+              Configurações da Roda da Verdade
             </h2>
             <p className="mt-1 text-xs text-[#b9ae98]">
               Configure uma única vez: a tela principal usa estas preferências automaticamente ao
-              clicar em <strong>GIRAR ROLETA</strong>.
+              clicar em <strong>GIRAR A RODA</strong>.
             </p>
           </div>
 
@@ -473,7 +473,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
               htmlFor="cfg-bible-version"
               className="mb-1 block text-xs font-semibold text-[#c8bda6]"
             >
-              Versão Bíblica &amp; Sorteio da Roleta
+              Versão Bíblica &amp; Sorteio da Roda
             </label>
             <div className="grid grid-cols-2 gap-2">
               <select
@@ -496,7 +496,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
                 <option value="ACF">ACF</option>
               </select>
               <select
-                aria-label="Modo de sorteio da roleta"
+                aria-label="Modo de sorteio da roda"
                 disabled={!isAdmin}
                 value={draftSettings.wheelDrawMode}
                 onChange={(e) =>
@@ -709,13 +709,13 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#f5dc8e]">
               <Volume2 className="h-4 w-4 text-[#d9b24c]" />
-              <span>Som da Roleta · 10 Perfis de Áudio Alto</span>
+              <span>Som da Roda · 10 Perfis de Áudio Alto</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 id="cfg-sound-profile"
                 data-testid="cfg-sound-profile-select"
-                aria-label="Perfil de som da roleta"
+                aria-label="Perfil de som da roda"
                 disabled={!isAdmin}
                 value={draftSettings.soundProfileId ?? DEFAULT_ROLETA_SOUND_PROFILE_ID}
                 onChange={(e) => {
@@ -992,7 +992,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
           <div className="flex items-center gap-2 text-sm font-bold text-[#f5dc8e]">
             <Disc3 className="h-4 w-4" />
             <span>
-              1. Categorias Ativas na Roleta ({categories.filter((c) => c.active).length} ativas de{' '}
+              1. Categorias Ativas na Roda ({categories.filter((c) => c.active).length} ativas de{' '}
               {categories.length})
             </span>
           </div>
@@ -1145,7 +1145,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
       {/* Danger Zone: Safe Reset of All Roleta Histories */}
       {onResetAllHistories && (
         <section
-          aria-label="Manutenção e limpeza de históricos da Roleta"
+          aria-label="Manutenção e limpeza de históricos da Roda"
           data-testid="roleta-danger-zone"
           className="rounded-2xl border border-rose-500/40 bg-[#1a0d0f] p-5 sm:p-6"
         >
@@ -1156,12 +1156,12 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
                 <span>Manutenção e Limpeza de Históricos</span>
               </div>
               <h3 className="font-serif-display text-xl font-bold text-[#f7f2e7]">
-                Zerar todos os históricos da Roleta da Verdade
+                Zerar todos os históricos da Roda da Verdade
               </h3>
               <p className="max-w-2xl text-xs leading-relaxed text-[#d4c4c4]">
                 Remove permanentemente todas as rodadas finalizadas ({historyCount}), registros de
                 auditoria ({auditLogCount}), rodada ativa em andamento, observações anuais e
-                placares da Roleta sincronizados no ranking.{' '}
+                placares da Roda sincronizados no ranking.{' '}
                 <strong className="text-[#f5dc8e]">
                   Seu banco de perguntas, categorias, configurações e chamadas de frequência do GP
                   serão preservados.
@@ -1177,7 +1177,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
               title={
                 !isAdmin
                   ? 'Entre como Administrador / Guia para zerar os históricos'
-                  : 'Zerar todos os históricos da Roleta da Verdade (exige confirmação)'
+                  : 'Zerar todos os históricos da Roda da Verdade (exige confirmação)'
               }
               className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-rose-500/70 bg-rose-600/20 px-4 py-2.5 text-xs font-bold text-rose-200 transition-colors hover:bg-rose-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -1190,7 +1190,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
             <p className="mt-3 flex items-center gap-1.5 text-[11px] text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
-                Os históricos da Roleta estão zerados no momento. Você ainda pode acionar a limpeza
+                Os históricos da Roda estão zerados no momento. Você ainda pode acionar a limpeza
                 para garantir que placares antigos vinculados ao ranking também estejam limpos.
               </span>
             </p>
@@ -1221,7 +1221,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
                     id="roleta-reset-modal-title"
                     className="mt-0.5 font-serif-display text-xl font-bold text-[#f7f2e7]"
                   >
-                    Zerar todos os históricos da Roleta?
+                    Zerar todos os históricos da Roda?
                   </h4>
                 </div>
               </div>
@@ -1250,8 +1250,8 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
                     <strong>{auditLogCount}</strong>{' '}
                     {auditLogCount === 1 ? 'registro de auditoria' : 'registros de auditoria'}
                   </li>
-                  <li>Placares e pontos da Roleta sincronizados no ranking do GP</li>
-                  <li>Rodada ativa em andamento e observações anuais da Roleta</li>
+                  <li>Placares e pontos da Roda sincronizados no ranking do GP</li>
+                  <li>Rodada ativa em andamento e observações anuais da Roda</li>
                 </ul>
               </div>
 
@@ -1259,7 +1259,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
                 <p className="font-semibold text-emerald-300">O que será preservado intacto:</p>
                 <p className="mt-1 text-emerald-100/90">
                   Banco completo com {questionsCount} perguntas, categorias personalizadas,
-                  configurações da Roleta e toda a lista de frequência dos encontros do GP.
+                  configurações da Roda e toda a lista de frequência dos encontros do GP.
                 </p>
               </div>
 
@@ -1273,7 +1273,7 @@ export const RoletaSettingsPanel: React.FC<RoletaSettingsPanelProps> = ({
                 />
                 <span>
                   Confirmo que desejo <strong>zerar permanentemente todos os históricos</strong> da
-                  Roleta da Verdade e estou ciente de que essa ação não pode ser desfeita.
+                  Roda da Verdade e estou ciente de que essa ação não pode ser desfeita.
                 </span>
               </label>
             </div>

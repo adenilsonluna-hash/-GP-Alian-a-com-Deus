@@ -78,7 +78,7 @@ interface MeetingMinutesViewProps {
 }
 
 const GAME_QUICK_SUGGESTIONS = [
-  'Roleta da Verdade',
+  'Roda da Verdade',
   'Quebra-gelo entre casais',
   'Dinâmica bíblica de integração',
   'Quiz de perguntas e respostas',

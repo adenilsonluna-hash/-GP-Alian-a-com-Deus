@@ -27,6 +27,7 @@ import {
   LoyaltyConfig,
   MeetingGuest,
   MeetingStudyPlan,
+  MemberAccessConfig,
   MonthlyThemePlan,
   PresenceStatus,
   ReadingProgressState,
@@ -114,6 +115,9 @@ interface GuideHubViewProps {
   ) => void;
   onUnlinkCouple: (coupleId: string) => void;
   onRemoveCouple: (coupleId: string) => void;
+  isRealAdmin?: boolean;
+  memberAccessConfig?: MemberAccessConfig;
+  onUpdateMemberAccessConfig?: (next: MemberAccessConfig) => void;
   // Attendance / Frequência tab props
   presenceTab: PresenceWorkspaceMode;
   onSwitchPresenceTab: (mode: PresenceWorkspaceMode) => void;
@@ -239,6 +243,9 @@ export function GuideHubView({
   onLinkMembersAsCouple,
   onUnlinkCouple,
   onRemoveCouple,
+  isRealAdmin = false,
+  memberAccessConfig,
+  onUpdateMemberAccessConfig,
   presenceTab,
   onSwitchPresenceTab,
   attendanceTargetEventId,
@@ -533,6 +540,9 @@ export function GuideHubView({
           onLinkMembersAsCouple={onLinkMembersAsCouple}
           onUnlinkCouple={onUnlinkCouple}
           onRemoveCouple={onRemoveCouple}
+          isRealAdmin={isRealAdmin}
+          memberAccessConfig={memberAccessConfig}
+          onUpdateMemberAccessConfig={onUpdateMemberAccessConfig}
         />
       )}
 

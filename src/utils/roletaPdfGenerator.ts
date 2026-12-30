@@ -27,7 +27,7 @@ export function exportRoletaRoundPdf(
   doc.setTextColor(217, 178, 76);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(17);
-  doc.text('ROLETA DA VERDADE · RELATÓRIO DA RODADA', 14, 14);
+  doc.text('RODA DA VERDADE · RELATÓRIO DA RODADA', 14, 14);
   doc.setTextColor(240, 234, 218);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
@@ -136,7 +136,7 @@ export function exportRoletaHistoryPdf(
   doc.setTextColor(217, 178, 76);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text('ROLETA DA VERDADE · RELATÓRIO HISTÓRICO', 14, 14);
+  doc.text('RODA DA VERDADE · RELATÓRIO HISTÓRICO', 14, 14);
   doc.setTextColor(240, 234, 218);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
@@ -198,7 +198,7 @@ export function exportCoupleRoletaReportPdf(
   doc.setTextColor(217, 178, 76);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('RELATÓRIO INDIVIDUAL POR CASAL · ROLETA DA VERDADE', 14, 14);
+  doc.text('RELATÓRIO INDIVIDUAL POR CASAL · RODA DA VERDADE', 14, 14);
   doc.setTextColor(240, 234, 218);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
@@ -216,7 +216,7 @@ export function exportCoupleRoletaReportPdf(
   doc.setFontSize(9.5);
   const summaryLines = [
     `Reuniões realizadas no período: ${report.meetingsHeldInPeriod} (Presença registrada: ${report.meetingsAttendedInPeriod} · ${report.meetingPresenceRatePct}%)`,
-    `Atividades da Roleta no período: ${report.roletaActivitiesInPeriod} | Rodadas participadas: ${report.roundsParticipated}`,
+    `Atividades da Roda no período: ${report.roletaActivitiesInPeriod} | Rodadas participadas: ${report.roundsParticipated}`,
     `Perguntas respondidas: ${report.questionsAnswered} | Acertos: ${report.hitsCount} (${report.accuracyPct}%) | Precisaram complementar: ${report.needsComplementCount}`,
   ];
   if (showPoints && report.hasScoringData) {
@@ -266,7 +266,7 @@ export function exportCoupleRoletaReportPdf(
   doc.setFontSize(9);
 
   if (report.participationHistory.length === 0) {
-    doc.text('Sem participações registradas na Roleta neste período.', 14, y);
+    doc.text('Sem participações registradas na Roda neste período.', 14, y);
     y += 6;
   } else {
     for (const item of report.participationHistory) {
@@ -354,7 +354,7 @@ export function exportAnnualRoletaReportPdf(
   doc.setTextColor(217, 178, 76);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
-  doc.text(`RELATÓRIO ANUAL DA ROLETA DA VERDADE · ${annual.year}`, 14, 14);
+  doc.text(`RELATÓRIO ANUAL DA RODA DA VERDADE · ${annual.year}`, 14, 14);
   doc.setTextColor(240, 234, 218);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
@@ -379,7 +379,7 @@ export function exportAnnualRoletaReportPdf(
   y += 6;
 
   // 2. Reuniões com Roleta
-  sectionHeader('2', 'Total de Reuniões Realizadas com a Roleta da Verdade');
+  sectionHeader('2', 'Total de Reuniões Realizadas com a Roda da Verdade');
   doc.text(
     `Reuniões distintas com Roleta em ${annual.year}: ${annual.meetingsWithRoleta.totalMeetingsWithRoleta}`,
     14,

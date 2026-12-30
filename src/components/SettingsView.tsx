@@ -13,7 +13,7 @@ import {
   Upload,
   UserPlus,
 } from 'lucide-react';
-import { AdminSecurityConfig, AppSettings } from '../types/calendar';
+import { AdminSecurityConfig, AppSettings, GroupCouple, MemberAccessConfig } from '../types/calendar';
 import {
   AdminAuthStatusResponse,
   changeAdminPassword,
@@ -26,6 +26,7 @@ import {
   getStudyCadenceBadgeLabel,
 } from '../utils/studyScheduleMath';
 import { ConfirmRestoreModal } from './ConfirmRestoreModal';
+import { MemberAccessPermissionsPanel } from './MemberAccessPermissionsPanel';
 import { TabDashboardSummary } from './TabDashboardSummary';
 
 interface PendingConfirmAction {
@@ -41,6 +42,8 @@ interface PendingConfirmAction {
 interface SettingsViewProps {
   settings: AppSettings;
   adminSecurity: AdminSecurityConfig;
+  couples?: GroupCouple[];
+  isRealAdmin?: boolean;
   shareUrl: string;
   onUpdateSettings: (next: AppSettings) => void;
   onChangeCalendarYear: (nextYear: number) => void;
@@ -49,6 +52,7 @@ interface SettingsViewProps {
   onExportBackup: () => void;
   onImportBackup: (jsonText: string) => boolean;
   onOpenGuidePlanner?: () => void;
+  onOpenMembers?: () => void;
 }
 
 function resizeImageToDataUrl(file: File, maxDim = 420): Promise<string> {
@@ -91,6 +95,8 @@ function resizeImageToDataUrl(file: File, maxDim = 420): Promise<string> {
 export function SettingsView({
   settings,
   adminSecurity,
+  couples = [],
+  isRealAdmin = true,
   shareUrl,
   onUpdateSettings,
   onUpdateAdminSecurity,
@@ -98,6 +104,7 @@ export function SettingsView({
   onExportBackup,
   onImportBackup,
   onOpenGuidePlanner,
+  onOpenMembers,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -372,7 +379,7 @@ export function SettingsView({
             Para evitar duplicidade, todas as configurações de gestão — <strong>Ano do Calendário</strong>,{' '}
             <strong>Título e Descrição</strong>, <strong>Ritmo e Temas Mensais</strong>,{' '}
             <strong>Categorias/Legenda</strong>, <strong>Senha Exclusiva de Publicação</strong>,{' '}
-            <strong>Critérios de Frequência</strong>, <strong>Roleta da Verdade</strong> e{' '}
+            <strong>Critérios de Frequência</strong>, <strong>Roda da Verdade</strong> e{' '}
             <strong>Leitura 365 dias</strong> — ficam centralizadas em{' '}
             <strong>Painel do Guia → Planejamento do Calendário → Configurações do Calendário</strong>.
           </p>
@@ -404,9 +411,9 @@ export function SettingsView({
             Link para o Grupo
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[#c8bfa8]">
-            Compartilhe este link no WhatsApp do grupo. Quem abrir visualiza o calendário, agenda,
-            frequência, Leitura 365 dias e impressão — sem acesso às Configurações ou ao cadastro
-            privado.
+            Compartilhe este link no WhatsApp do grupo. Ao abrir, o participante vê apenas{' '}
+            <strong>Entrar no sistema</strong> (acesso livre) e, abaixo,{' '}
+            <strong>Entrar com admin</strong> protegido por senha.
           </p>
 
           <div className="mt-4 space-y-2.5">
@@ -441,7 +448,8 @@ export function SettingsView({
           </div>
         </div>
 
-        <div className="gp-card rounded-2xl border p-5 sm:p-6 lg:col-span-7">
+        {isRealAdmin ? (
+          <div className="gp-card rounded-2xl border p-5 sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2 text-[#d9b24c]">
@@ -609,7 +617,40 @@ export function SettingsView({
             )}
           </form>
         </div>
+        ) : (
+          <div className="gp-card flex flex-col justify-center rounded-2xl border p-5 sm:p-6 lg:col-span-7">
+            <div className="flex items-center gap-2 text-[#9a6f18] dark:text-[#d9b24c]">
+              <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-medium tracking-wide">Segurança do Sistema</span>
+            </div>
+            <h2 className="font-serif-display mt-1 text-2xl font-bold text-[#7a540e] dark:text-[#f5dc8e]">
+              Administradores e Permissões
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[#5a5143] dark:text-[#c8bfa8]">
+              A alteração da senha administrativa e a liberação de abas por usuário são exclusivas
+              do administrador principal. Você pode gerenciar normalmente o link público, a logo e o
+              backup do grupo abaixo.
+            </p>
+          </div>
+        )}
       </div>
+
+      {/* Granular Per-User Tab Autonomy (Real Administrator only) */}
+      {isRealAdmin && (
+        <MemberAccessPermissionsPanel
+          couples={couples}
+          config={settings.memberAccessConfig}
+          onOpenMembers={onOpenMembers}
+          onChangeConfig={(nextConfig: MemberAccessConfig) => {
+            const nextSettings: AppSettings = {
+              ...settings,
+              memberAccessConfig: nextConfig,
+            };
+            setDraft((prev) => ({ ...prev, memberAccessConfig: nextConfig }));
+            onUpdateSettings(nextSettings);
+          }}
+        />
+      )}
 
       {/* Logo Oficial & Backup JSON (System-level settings) */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

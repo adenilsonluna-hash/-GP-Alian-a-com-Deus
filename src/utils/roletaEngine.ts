@@ -1487,7 +1487,7 @@ export function buildIdempotentRoletaLedgerEntries(
       turnId: turn.turnId,
       coupleId: answering.coupleId,
       points: turn.pointsAwarded,
-      reason: `Roleta da Verdade · ${round.title} (Pergunta #${turn.turnNumber})`,
+      reason: `Roda da Verdade · ${round.title} (Pergunta #${turn.turnNumber})`,
       createdAt: turn.timestamp,
     });
   }

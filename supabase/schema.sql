@@ -153,7 +153,7 @@ create policy "gp_workspace_delete"
     and doc_key = 'roleta_active_round'
   );
 
--- 8. Verificação rápida ao final da execução (lista políticas RLS e documentos existentes)
+-- 8. Verificação rápida ao final da execução (lista as políticas RLS aplicadas)
 select policyname, cmd, roles, qual, with_check
 from pg_policies
 where schemaname = 'public'

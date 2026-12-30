@@ -110,7 +110,7 @@ export const RoletaMenVsWomenSetup: React.FC<RoletaMenVsWomenSetupProps> = ({
             </h2>
             <p className="max-w-2xl text-sm text-[#c8bda6]">
               Os esposos e esposas dos casais ativos já foram organizados automaticamente. Você pode
-              mover qualquer participante com um clique antes de iniciar a roleta das equipes.
+              mover qualquer participante com um clique antes de iniciar a roda das equipes.
             </p>
           </div>
           <button
@@ -372,7 +372,7 @@ export const RoletaMenVsWomenSetup: React.FC<RoletaMenVsWomenSetupProps> = ({
           >
             <span className="flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5" />
-              <span>Alternar Equipes na Roleta</span>
+              <span>Alternar Equipes na Roda</span>
             </span>
             <span>{alternateTeams ? 'ON' : 'Aleatório'}</span>
           </button>

@@ -516,7 +516,7 @@ export function extractPlannedAndDevelopedActivities(context: MeetingMinutesCont
     }
   }
 
-  // Roleta da Verdade rounds tied to this event or date
+  // Roda da Verdade rounds tied to this event or date
   const matchedRounds = (roletaHistory ?? []).filter(
     (r) =>
       r.status !== 'annulled' &&
@@ -525,7 +525,7 @@ export function extractPlannedAndDevelopedActivities(context: MeetingMinutesCont
   let roletaSummary = '';
   if (matchedRounds.length > 0) {
     const totalTurns = matchedRounds.reduce((acc, r) => acc + (r.turns?.length ?? 0), 0);
-    roletaSummary = `Roleta da Verdade (${matchedRounds.length} ${
+    roletaSummary = `Roda da Verdade (${matchedRounds.length} ${
       matchedRounds.length === 1 ? 'rodada' : 'rodadas'
     }, ${totalTurns} ${totalTurns === 1 ? 'pergunta respondida' : 'perguntas respondidas'})`;
     pushUnique(`Dinâmica bíblica: ${roletaSummary}`);

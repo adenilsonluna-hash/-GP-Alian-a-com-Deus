@@ -40,9 +40,9 @@ export const DEFAULT_ROLETA_CATEGORIES: RoletaCategory[] = [
 export const ROLETA_MODALITIES: RoletaModalitySpec[] = [
   {
     id: 'roleta_tradicional',
-    name: 'Roleta Tradicional',
+    name: 'Roda Tradicional',
     shortName: 'Tradicional',
-    description: 'Gire a roleta para sortear a categoria e responder à pergunta da vez.',
+    description: 'Gire a roda para sortear a categoria e responder à pergunta da vez.',
     rulesSummary: 'Cada casal gira na sua vez e soma pontos conforme a dificuldade.',
     defaultTimerSec: 30,
     supportsHints: true,
@@ -345,7 +345,7 @@ export const ROLETA_MODALITIES: RoletaModalitySpec[] = [
     name: 'Desafio Homens x Mulheres',
     shortName: 'Homens x Mulheres',
     description: 'Equipes formadas automaticamente pelos casais do grupo em uma disputa saudável de conhecimento bíblico e comunhão.',
-    rulesSummary: 'Homens e Mulheres alternam turnos com sorteio na roleta, direito de resposta e desempate automático.',
+    rulesSummary: 'Homens e Mulheres alternam turnos com sorteio na roda, direito de resposta e desempate automático.',
     defaultTimerSec: 30,
     supportsHints: true,
     supportsPass: true,
@@ -529,7 +529,7 @@ export const DEFAULT_ROLETA_TEMPLATES: RoletaTemplate[] = [
   {
     id: 'tpl-conhecimento-geral',
     name: 'Conhecimento Bíblico Geral',
-    description: 'Todas as 20 categorias bíblicas ativas na roleta para máxima variedade.',
+    description: 'Todas as 20 categorias bíblicas ativas na roda para máxima variedade.',
     mainMode: 'conhecimento_geral',
     modalityId: 'roleta_tradicional',
     categoryIds: DEFAULT_ROLETA_CATEGORIES.map((c) => c.id),

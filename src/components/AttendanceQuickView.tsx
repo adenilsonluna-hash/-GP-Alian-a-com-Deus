@@ -75,7 +75,7 @@ interface AttendanceQuickViewProps {
   events: CalendarEvent[];
   attendance: AttendanceMap;
   isAdmin: boolean;
-  onRequestAdminLogin: () => void;
+  onRequestAdminLogin?: () => void;
   onSetCouplePresence: (
     eventId: string,
     coupleId: string,
@@ -341,14 +341,16 @@ export function AttendanceQuickView({
             Entre com a senha administrativa para registrar presenças, faltas e convidados de cada
             encontro do grupo.
           </p>
-          <button
-            type="button"
-            onClick={onRequestAdminLogin}
-            className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
-          >
-            <Lock className="h-4 w-4" aria-hidden="true" />
-            <span>Entrar como administrador</span>
-          </button>
+          {onRequestAdminLogin && (
+            <button
+              type="button"
+              onClick={onRequestAdminLogin}
+              className="mt-5 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#d9b24c] px-5 py-2 text-sm font-semibold text-black hover:bg-[#f2d98c]"
+            >
+              <Lock className="h-4 w-4" aria-hidden="true" />
+              <span>Entrar como administrador</span>
+            </button>
+          )}
         </div>
       </div>
     );

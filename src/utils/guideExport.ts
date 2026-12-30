@@ -255,7 +255,7 @@ export function buildUnifiedOverviewExcelCsv(
   lines.push(`Atividades planejadas;${intel.kpis.plannedActivitiesCount}`);
   lines.push(`Média geral de presença;${formatNullableMetric(intel.kpis.averagePresencePct, '%')}`);
   lines.push(`Percentual de participação;${formatNullableMetric(intel.kpis.participationRatePct, '%')}`);
-  lines.push(`Pontuação acumulada Roleta da Verdade;${formatNullableMetric(intel.kpis.roletaAccumulatedPoints, ' pts')}`);
+  lines.push(`Pontuação acumulada Roda da Verdade;${formatNullableMetric(intel.kpis.roletaAccumulatedPoints, ' pts')}`);
   lines.push(`Projetos bíblicos;${formatNullableMetric(intel.kpis.biblicalProjectsParticipationPct, '%')}`);
   lines.push(`Convidados recebidos;${intel.kpis.guestsReceivedCount}`);
   lines.push('');
@@ -395,7 +395,7 @@ export function exportUnifiedOverviewPdf(
   doc.text('Casal', margin, y);
   doc.text('Pres.', margin + 74, y);
   doc.text('Freq.', margin + 94, y);
-  doc.text('Roleta', margin + 116, y);
+  doc.text('Roda', margin + 116, y);
   doc.text('Proj.', margin + 142, y);
   doc.text('Evolução', margin + 162, y);
   y += 3;
@@ -424,7 +424,7 @@ export function exportUnifiedOverviewPdf(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(40, 32, 14);
-  doc.text('2. Roleta da Verdade e Projetos Bíblicos', margin, y);
+  doc.text('2. Roda da Verdade e Projetos Bíblicos', margin, y);
   y += 6;
 
   doc.setFont('helvetica', 'normal');
@@ -559,7 +559,7 @@ export function exportCoupleIndividualPdf(
   ensurePage(16);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('3. Roleta da Verdade e Projetos Bíblicos', margin, y);
+  doc.text('3. Roda da Verdade e Projetos Bíblicos', margin, y);
   y += 5.5;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);

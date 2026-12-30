@@ -92,7 +92,7 @@ export interface GroupAlbumViewProps {
   annualPlanning?: AnnualPlanningState;
   isAdmin: boolean;
   initialEventId?: string | null;
-  onRequestAdminLogin: () => void;
+  onRequestAdminLogin?: () => void;
   onNotify?: (message: string) => void;
 }
 
@@ -324,7 +324,7 @@ export function GroupAlbumView({
 
   const handleConnectGoogleDrive = async () => {
     if (!isAdmin) {
-      onRequestAdminLogin();
+      onRequestAdminLogin?.();
       return;
     }
     setIsConnectingDrive(true);
@@ -508,7 +508,7 @@ export function GroupAlbumView({
     consentConfirmed: boolean
   ) => {
     if (!isAdmin) {
-      onRequestAdminLogin();
+      onRequestAdminLogin?.();
       return;
     }
     setIsUploadingPhotos(true);
@@ -596,7 +596,7 @@ export function GroupAlbumView({
 
   const handleRequestDeletePhoto = (photo: GroupAlbumPhoto) => {
     if (!isAdmin) {
-      onRequestAdminLogin();
+      onRequestAdminLogin?.();
       return;
     }
     const willDeleteDrive = Boolean(photo.driveFileId && driveToken);
@@ -659,7 +659,7 @@ export function GroupAlbumView({
 
   const handleTogglePublishMeeting = (eventId: string) => {
     if (!isAdmin) {
-      onRequestAdminLogin();
+      onRequestAdminLogin?.();
       return;
     }
     setAlbumState((prev) => {
@@ -682,7 +682,7 @@ export function GroupAlbumView({
 
   const handleSetCoverPhoto = (eventId: string, photoId: string) => {
     if (!isAdmin) {
-      onRequestAdminLogin();
+      onRequestAdminLogin?.();
       return;
     }
     setAlbumState((prev) => {
@@ -963,7 +963,7 @@ export function GroupAlbumView({
               data-testid="album-btn-add-photos"
               onClick={() => {
                 if (!isAdmin) {
-                  onRequestAdminLogin();
+                  onRequestAdminLogin?.();
                   return;
                 }
                 setSection('upload');
@@ -1209,7 +1209,7 @@ export function GroupAlbumView({
                       <Camera className="h-4 w-4" aria-hidden="true" />
                       <span>Adicionar primeiras fotos</span>
                     </button>
-                  ) : (
+                  ) : onRequestAdminLogin ? (
                     <button
                       type="button"
                       onClick={onRequestAdminLogin}
@@ -1218,7 +1218,7 @@ export function GroupAlbumView({
                       <Lock className="h-4 w-4" aria-hidden="true" />
                       <span>Entrar como liderança para adicionar fotos</span>
                     </button>
-                  )}
+                  ) : null}
                 </div>
               </div>
             ) : (
@@ -1432,7 +1432,7 @@ export function GroupAlbumView({
           }}
           onOpenManageMeeting={(eventId) => {
             if (!isAdmin) {
-              onRequestAdminLogin();
+              onRequestAdminLogin?.();
               return;
             }
             setSelectedEventId(eventId);

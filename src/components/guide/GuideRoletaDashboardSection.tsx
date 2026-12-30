@@ -240,7 +240,7 @@ export function GuideRoletaDashboardSection({
     },
     {
       id: 'dash-kpi-roleta',
-      label: 'Atividades da Roleta',
+      label: 'Atividades da Roda',
       value: String(dashboard.kpis.totalRoletaActivities),
       sub: 'Rodadas válidas no período',
       tone: 'text-[#9a6f18] dark:text-[#d9b24c]',
@@ -261,7 +261,7 @@ export function GuideRoletaDashboardSection({
       id: 'dash-kpi-questions',
       label: 'Perguntas respondidas',
       value: String(dashboard.kpis.totalQuestionsAnswered),
-      sub: 'Na Roleta da Verdade',
+      sub: 'Na Roda da Verdade',
       tone: 'text-[#7a540e] dark:text-[#f5dc8e]',
       onClick: () => onOpenRoleta?.(),
     },
@@ -269,7 +269,7 @@ export function GuideRoletaDashboardSection({
       id: 'dash-kpi-completed',
       label: 'Atividades concluídas',
       value: String(dashboard.kpis.totalActivitiesCompleted),
-      sub: 'Reuniões, Roleta e ações',
+      sub: 'Reuniões, Roda e ações',
       tone: 'text-[#166534] dark:text-[#72e0a1]',
       onClick: () => onNavigatePlanner(),
     },
@@ -292,7 +292,7 @@ export function GuideRoletaDashboardSection({
 
   return (
     <section
-      aria-label="Dashboard integrado de atividades e Roleta da Verdade"
+      aria-label="Dashboard integrado de atividades e Roda da Verdade"
       className="space-y-5"
       data-testid="guide-roleta-dashboard"
     >
@@ -302,14 +302,14 @@ export function GuideRoletaDashboardSection({
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#9a6f18] dark:text-[#d9b24c]">
               <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Dashboard Integrado · Grupo e Roleta da Verdade</span>
+              <span>Dashboard Integrado · Grupo e Roda da Verdade</span>
             </div>
             <h3 className="font-serif-display mt-1 text-xl font-bold text-[#7a540e] dark:text-[#f5dc8e]">
               Indicadores, Acompanhamento de Casais e Evolução ({dashboard.periodLabel})
             </h3>
             <p className="mt-0.5 text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
               Dados sincronizados automaticamente do Cadastro de Membros, Frequência, Calendário e
-              Roleta da Verdade.
+              Roda da Verdade.
             </p>
           </div>
 
@@ -402,7 +402,7 @@ export function GuideRoletaDashboardSection({
                 className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#9a6f18] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#7a540e] dark:bg-[#d9b24c] dark:text-black dark:hover:bg-[#f2d98c]"
               >
                 <Disc3 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Abrir Roleta</span>
+                <span>Abrir Roda</span>
               </button>
             )}
           </div>
@@ -435,7 +435,7 @@ export function GuideRoletaDashboardSection({
         </div>
       </div>
 
-      {/* Acompanhamento de Casais (Presença nas Reuniões vs. Roleta da Verdade) */}
+      {/* Acompanhamento de Casais (Presença nas Reuniões vs. Roda da Verdade) */}
       <div
         className="rounded-xl border border-[#e3d7be] bg-white p-4 sm:p-5 dark:border-[#3e3115] dark:bg-[#080808]"
         data-testid="guide-couple-tracking"
@@ -447,10 +447,10 @@ export function GuideRoletaDashboardSection({
               <span>Acompanhamento de Casais</span>
             </div>
             <h4 className="font-serif-display mt-0.5 text-lg font-bold text-[#7a540e] dark:text-[#f5dc8e]">
-              Presença nas Reuniões e Participação na Roleta (Separados)
+              Presença nas Reuniões e Participação na Roda (Separados)
             </h4>
             <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Presença nas reuniões do grupo e participação na Roleta da Verdade são registradas de
+              Presença nas reuniões do grupo e participação na Roda da Verdade são registradas de
               forma independente, com acompanhamento pastoral discreto e respeitoso.
             </p>
           </div>
@@ -534,7 +534,7 @@ export function GuideRoletaDashboardSection({
                 <tr className="border-b border-[#e8dec9] text-[11px] font-semibold uppercase tracking-wide text-[#6b5f4d] dark:border-[#2e2410] dark:text-[#a69d88]">
                   <th className="py-2.5 pr-3">Casal</th>
                   <th className="px-3 py-2.5">Presença nas Reuniões</th>
-                  <th className="px-3 py-2.5">Participação na Roleta</th>
+                  <th className="px-3 py-2.5">Participação na Roda</th>
                   <th className="px-3 py-2.5">Evolução</th>
                   <th className="px-3 py-2.5">Acompanhamento</th>
                   <th className="py-2.5 pl-3 text-right">Ações</th>
@@ -574,7 +574,7 @@ export function GuideRoletaDashboardSection({
                       <p className="text-[11px] text-[#7a6f5d] dark:text-[#a69d88]">
                         {item.lastRoletaDate
                           ? `Última: ${item.lastRoletaDate.split('-').reverse().join('/')}`
-                          : 'Sem registro na Roleta'}
+                          : 'Sem registro na Roda'}
                       </p>
                     </td>
                     <td className="px-3 py-2.5">
@@ -643,7 +643,7 @@ export function GuideRoletaDashboardSection({
               1. Participação Mensal ({selectedYear})
             </h4>
             <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Presença média nas reuniões (%) e casais participantes na Roleta por mês.
+              Presença média nas reuniões (%) e casais participantes na Roda por mês.
             </p>
           </div>
           <div className="h-60 w-full">
@@ -671,7 +671,7 @@ export function GuideRoletaDashboardSection({
                 <Bar
                   yAxisId="right"
                   dataKey="roletaCouples"
-                  name="Casais na Roleta"
+                  name="Casais na Roda"
                   fill="#d9b24c"
                   radius={[4, 4, 0, 0]}
                   maxBarSize={20}
@@ -700,7 +700,7 @@ export function GuideRoletaDashboardSection({
               2. Evolução Anual ({selectedYear})
             </h4>
             <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Caminhada trimestral de reuniões realizadas, atividades da Roleta e perguntas.
+              Caminhada trimestral de reuniões realizadas, atividades da Roda e perguntas.
             </p>
           </div>
           <div className="h-60 w-full">
@@ -726,7 +726,7 @@ export function GuideRoletaDashboardSection({
                 <Area
                   type="monotone"
                   dataKey="roletaActivities"
-                  name="Atividades da Roleta"
+                  name="Atividades da Roda"
                   stroke="#d9b24c"
                   fill="#d9b24c"
                   fillOpacity={0.22}
@@ -756,7 +756,7 @@ export function GuideRoletaDashboardSection({
               3. Reuniões Realizadas por Período
             </h4>
             <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Comparativo entre reuniões programadas, realizadas e encontros com Roleta.
+              Comparativo entre reuniões programadas, realizadas e encontros com Roda.
             </p>
           </div>
           <div className="h-60 w-full">
@@ -786,7 +786,7 @@ export function GuideRoletaDashboardSection({
                 />
                 <Bar
                   dataKey="comRoleta"
-                  name="Com Roleta"
+                  name="Com Roda"
                   fill="#d9b24c"
                   radius={[4, 4, 0, 0]}
                   maxBarSize={16}
@@ -806,7 +806,7 @@ export function GuideRoletaDashboardSection({
               4. Participação por Casal
             </h4>
             <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Presenças em reuniões e rodadas na Roleta exibidas separadamente por casal.
+              Presenças em reuniões e rodadas na Roda exibidas separadamente por casal.
             </p>
           </div>
           {coupleChartData.length === 0 ? (
@@ -840,7 +840,7 @@ export function GuideRoletaDashboardSection({
                   />
                   <Bar
                     dataKey="roleta"
-                    name="Rodadas na Roleta"
+                    name="Rodadas na Roda"
                     fill="#d9b24c"
                     radius={[0, 4, 4, 0]}
                     barSize={10}
@@ -861,20 +861,20 @@ export function GuideRoletaDashboardSection({
               5. Categorias Bíblicas Mais Trabalhadas
             </h4>
             <p className="text-xs text-[#6b5f4d] dark:text-[#c8bfa8]">
-              Distribuição das perguntas válidas respondidas na Roleta por tema bíblico.
+              Distribuição das perguntas válidas respondidas na Roda por tema bíblico.
             </p>
           </div>
           {!hasBiblicalCategoryData ? (
             <div className="flex h-60 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[#dfd2b5] p-4 text-center text-xs text-[#6b5f4d] dark:border-[#3e3115] dark:text-[#a69d88]">
               <CalendarDays className="h-5 w-5 text-[#9a6f18] dark:text-[#d9b24c]" aria-hidden="true" />
-              <p>Ainda não há perguntas respondidas na Roleta em {dashboard.periodLabel}.</p>
+              <p>Ainda não há perguntas respondidas na Roda em {dashboard.periodLabel}.</p>
               {onOpenRoleta && (
                 <button
                   type="button"
                   onClick={onOpenRoleta}
                   className="rounded-lg border border-[#d6c39a] px-3 py-1 text-xs font-medium text-[#7a540e] hover:border-[#9a6f18] dark:border-[#4a3a14] dark:text-[#f5dc8e]"
                 >
-                  Iniciar rodada na Roleta
+                  Iniciar rodada na Roda
                 </button>
               )}
             </div>

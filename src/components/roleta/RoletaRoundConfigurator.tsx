@@ -47,7 +47,7 @@ export const RoletaRoundConfigurator: React.FC<RoletaRoundConfiguratorProps> = (
 }) => {
   const activeCategories = categories.filter((c) => c.active);
 
-  const [title, setTitle] = useState('Roleta da Verdade · Rodada Personalizada');
+  const [title, setTitle] = useState('Roda da Verdade · Rodada Personalizada');
   const [mainMode, setMainMode] = useState<RoletaMainMode>('conhecimento_geral');
   const [modalityId, setModalityId] = useState<RoletaModalityId>('roleta_tradicional');
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(
@@ -99,7 +99,7 @@ export const RoletaRoundConfigurator: React.FC<RoletaRoundConfiguratorProps> = (
             disabled={selectedCategoryIds.length === 0}
             onClick={() =>
               onLaunch({
-                title: title.trim() || 'Roleta da Verdade',
+                title: title.trim() || 'Roda da Verdade',
                 mainMode,
                 modalityId,
                 categoryIds: selectedCategoryIds,
@@ -350,7 +350,7 @@ export const RoletaRoundConfigurator: React.FC<RoletaRoundConfiguratorProps> = (
                 Temas Bíblicos ({selectedCategoryIds.length}/{activeCategories.length})
               </h3>
               <p className="text-xs text-[#b9ae98]">
-                Selecione quais categorias aparecerão nos setores da roleta.
+                Selecione quais categorias aparecerão nos setores da roda.
               </p>
             </div>
             <div className="flex items-center gap-1.5">

@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Shield,
   SlidersHorizontal,
   Trash2,
   Unlink,
@@ -31,6 +32,7 @@ import {
   CoupleGroupStatus,
   FamilyMemberInfo,
   GroupCouple,
+  MemberAccessConfig,
   ViewMode,
 } from '../types/calendar';
 import {
@@ -62,6 +64,7 @@ import {
 } from '../utils/memberSync';
 import { countMembersAndFamily } from '../utils/pastoralMath';
 import { ConfirmRestoreModal } from './ConfirmRestoreModal';
+import { InlineCouplePermissionsEditor } from './InlineCouplePermissionsEditor';
 import { TabDashboardSummary } from './TabDashboardSummary';
 
 export type MemberListFilter =
@@ -93,6 +96,9 @@ interface MembersViewProps {
   onClearInitialStatusFilter?: () => void;
   onNavigateTab?: (view: ViewMode) => void;
   onOpenCoupleInFrequency?: (coupleId: string) => void;
+  isRealAdmin?: boolean;
+  memberAccessConfig?: MemberAccessConfig;
+  onUpdateMemberAccessConfig?: (next: MemberAccessConfig) => void;
   embedded?: boolean;
 }
 
@@ -276,6 +282,9 @@ export function MembersView({
   onClearInitialStatusFilter,
   onNavigateTab,
   onOpenCoupleInFrequency,
+  isRealAdmin = false,
+  memberAccessConfig,
+  onUpdateMemberAccessConfig,
   embedded = false,
 }: MembersViewProps) {
   const nextAutoCodes = useMemo(() => getNextSpouseRegistrationCodes(couples), [couples]);
@@ -288,6 +297,8 @@ export function MembersView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<MemberListFilter>('all');
   const [expandedCoupleId, setExpandedCoupleId] = useState<string | null>(null);
+  const [permissionsCoupleId, setPermissionsCoupleId] = useState<string | null>(null);
+  const [recentCreatedCode, setRecentCreatedCode] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [confirmUnlinkCouple, setConfirmUnlinkCouple] = useState<GroupCouple | null>(null);
@@ -660,7 +671,11 @@ export function MembersView({
       active: form.groupStatus !== 'afastado',
     };
 
+    const wasCreatingNew = !editingId;
     onSaveCouple(payload, editingId);
+    if (wasCreatingNew && isRealAdmin && onUpdateMemberAccessConfig) {
+      setRecentCreatedCode(s1CodeCheck.formatted);
+    }
 
     const previewCouples = editingId
       ? couples.map((c) => (c.id === editingId ? { ...payload, id: editingId } : c))
@@ -1671,6 +1686,33 @@ export function MembersView({
         </section>
       )}
 
+      {/* Immediate Post-Registration Permissions Prompt for Admin */}
+      {isRealAdmin &&
+        onUpdateMemberAccessConfig &&
+        recentCreatedCode &&
+        (() => {
+          const justCreated = couples.find(
+            (c) =>
+              c.registrationCode === recentCreatedCode ||
+              c.spouse1?.registrationCode === recentCreatedCode
+          );
+          if (!justCreated) return null;
+          return (
+            <section
+              aria-label="Marcar permissões do novo membro cadastrado"
+              data-testid="post-register-permissions-box"
+            >
+              <InlineCouplePermissionsEditor
+                couple={justCreated}
+                config={memberAccessConfig}
+                onChangeConfig={onUpdateMemberAccessConfig}
+                titlePrefix="Novo membro cadastrado · Marcar permissões de acesso"
+                onClose={() => setRecentCreatedCode(null)}
+              />
+            </section>
+          );
+        })()}
+
       {/* Full-Width Linked Couple Directory (Individually Coded Spouses Stacked & Linked) */}
       <section
         aria-labelledby="member-directory-title"
@@ -2173,6 +2215,28 @@ export function MembersView({
                         />
                       </button>
 
+                      {isRealAdmin && onUpdateMemberAccessConfig && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPermissionsCoupleId((prev) =>
+                              prev === couple.id ? null : couple.id
+                            )
+                          }
+                          aria-expanded={permissionsCoupleId === couple.id}
+                          aria-label={`Permissões de acesso de ${couple.names}`}
+                          title="Liberar ou restringir abas para este membro"
+                          className={`inline-flex h-8 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors ${
+                            permissionsCoupleId === couple.id
+                              ? 'border-[#9a6f18] bg-[#fbf4e1] text-[#7a540e] dark:border-[#d9b24c] dark:bg-[#1a1406] dark:text-[#f5dc8e]'
+                              : 'border-[#d6c39a] text-[#7a540e] hover:border-[#8f6f22] dark:border-[#3a2d10] dark:text-[#d9b24c] dark:hover:border-[#d9b24c]'
+                          }`}
+                        >
+                          <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span className="lg:hidden">Permissões</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => handleStartEdit(couple)}
@@ -2218,6 +2282,20 @@ export function MembersView({
                       )}
                     </div>
                   </div>
+
+                  {/* Inline Tab Permissions Editor for this Member / Couple */}
+                  {isRealAdmin &&
+                    onUpdateMemberAccessConfig &&
+                    permissionsCoupleId === couple.id && (
+                      <div className="border-t border-[#ece3cf] px-4 py-3 sm:px-5 dark:border-[#251d0b]">
+                        <InlineCouplePermissionsEditor
+                          couple={couple}
+                          config={memberAccessConfig}
+                          onChangeConfig={onUpdateMemberAccessConfig}
+                          onClose={() => setPermissionsCoupleId(null)}
+                        />
+                      </div>
+                    )}
 
                   {/* Expanded Inline Details Panel (Individual + Joint Couple View) */}
                   {isExpanded && (

@@ -1,4 +1,4 @@
-// High-output Web Audio API sound engine for Roleta da Verdade.
+// High-output Web Audio API sound engine for Roda da Verdade.
 // Provides 10 distinct, loud, room-filling acoustic profiles routed through a
 // shared DynamicsCompressorNode + makeup gain stage so every cue cuts through
 // cleanly on TVs, notebooks, and auditorium speakers without harsh clipping.
@@ -90,8 +90,8 @@ export const ROLETA_SOUND_PROFILES: readonly RoletaSoundProfileSpec[] = [
   {
     id: 'roleta_madeira',
     number: 2,
-    name: '2. Roleta de Madeira (Pinos)',
-    shortName: 'Roleta de Madeira',
+    name: '2. Roda de Madeira (Pinos)',
+    shortName: 'Roda de Madeira',
     description: 'Estalo seco e bem alto imitando pinos de madeira de palco.',
     tick: [
       { freq: 620, durationSec: 0.045, type: 'triangle', gain: 0.92, slideToFreq: 190, harmonicRatio: 2.4, harmonicGain: 0.5 },

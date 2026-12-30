@@ -1,17 +1,13 @@
 -- ============================================================================
--- GP Aliança com Deus — Schema Completo para Supabase (PostgreSQL + Realtime)
+-- GP Aliança com Deus — Script Completo para SQL Editor do Supabase
 -- ============================================================================
--- Passo a passo de ativação:
---   1. Acesse o painel do Supabase -> SQL Editor -> New query.
---   2. Cole e execute TODO este script (seguro para reexecutar quando precisar).
---   3. Em Project Settings -> API, copie "Project URL" e "anon public key"
---      (ou "publishable key").
---   4. Configure as variáveis de ambiente no Vercel / .env:
---        VITE_SUPABASE_URL="https://SEU-PROJETO.supabase.co"
---        VITE_SUPABASE_ANON_KEY="SUA-CHAVE-ANON-OU-PUBLISHABLE"
---        VITE_SUPABASE_WORKSPACE_ID="gp_alianca_default"  (opcional)
+-- Seguro para executar na primeira instalação ou reexecutar em atualizações.
+-- Passos:
+--   1. No painel do Supabase, acesse SQL Editor -> New query.
+--   2. Cole todo este script e clique em Run.
 -- ============================================================================
 
+-- 1. Tabela principal de documentos sincronizados do grupo
 create table if not exists public.gp_workspace_documents (
   workspace_id text not null default 'gp_alianca_default',
   doc_key text not null,
@@ -19,10 +15,15 @@ create table if not exists public.gp_workspace_documents (
   client_id text,
   updated_at timestamptz not null default now(),
   constraint gp_workspace_documents_pkey primary key (workspace_id, doc_key),
-  constraint gp_workspace_documents_workspace_len check (char_length(workspace_id) between 1 and 80)
+  constraint gp_workspace_documents_workspace_len check (
+    workspace_id ~ '^[a-zA-Z0-9_-]{1,80}$'
+  ),
+  constraint gp_workspace_documents_client_len check (
+    client_id is null or char_length(client_id) <= 120
+  )
 );
 
--- Atualiza de forma idempotente a lista completa de módulos sincronizados
+-- 2. Atualiza de forma idempotente a lista completa dos 29 módulos sincronizados
 alter table public.gp_workspace_documents
   drop constraint if exists gp_workspace_documents_doc_key_allowed;
 
@@ -61,13 +62,15 @@ alter table public.gp_workspace_documents
     )
   );
 
+-- 3. Índice para consultas por workspace ordenadas por atualização
 create index if not exists idx_gp_workspace_documents_workspace
   on public.gp_workspace_documents (workspace_id, updated_at desc);
 
--- Mantém updated_at sempre atualizado no servidor
+-- 4. Função e trigger para manter updated_at sempre atualizado no servidor
 create or replace function public.set_gp_workspace_updated_at()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 begin
   new.updated_at = now();
@@ -80,7 +83,7 @@ create trigger trg_gp_workspace_documents_updated_at
   before insert or update on public.gp_workspace_documents
   for each row execute function public.set_gp_workspace_updated_at();
 
--- Habilita payloads completos para sincronização em tempo real (INSERT, UPDATE e DELETE)
+-- 5. Habilita payloads completos e publicação Realtime (INSERT, UPDATE e DELETE)
 alter table public.gp_workspace_documents replica identity full;
 
 do $$
@@ -97,38 +100,62 @@ begin
 end
 $$;
 
--- Row Level Security (RLS)
+-- 6. Permissões de schema e tabela para acesso via API do Supabase
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on table public.gp_workspace_documents to anon, authenticated;
+
+-- 7. Row Level Security (RLS) endurecida
 alter table public.gp_workspace_documents enable row level security;
 
--- Políticas para leitura, cadastro, edição e exclusão no workspace configurado.
--- Dica de segurança: se quiser restringir a um único workspace fixo, troque
--- "char_length(workspace_id) between 1 and 80" por "workspace_id = 'gp_alianca_default'".
--- Se ativar Supabase Auth no futuro, troque "to anon, authenticated" por "to authenticated".
+-- Políticas de leitura, inserção, atualização e exclusão:
+--  * Travadas exclusivamente no workspace do grupo ('gp_alianca_default'), impedindo acesso cruzado.
+--  * Limite de 2 MB por documento JSON para proteção contra abuso/esgotamento de armazenamento.
+--  * Bloqueia gravação de hash de senha (pinHash) na tabela pública.
+--  * DELETE permitido exclusivamente para o estado temporário da rodada ativa da Roleta
+--    ('roleta_active_round'), protegendo todos os demais 28 módulos contra exclusão remota.
 drop policy if exists "gp_workspace_select" on public.gp_workspace_documents;
 create policy "gp_workspace_select"
   on public.gp_workspace_documents
   for select
   to anon, authenticated
-  using (char_length(workspace_id) between 1 and 80);
+  using (workspace_id = 'gp_alianca_default');
 
 drop policy if exists "gp_workspace_insert" on public.gp_workspace_documents;
 create policy "gp_workspace_insert"
   on public.gp_workspace_documents
   for insert
   to anon, authenticated
-  with check (char_length(workspace_id) between 1 and 80);
+  with check (
+    workspace_id = 'gp_alianca_default'
+    and octet_length(payload::text) <= 2000000
+    and coalesce(payload->>'pinHash', '') = ''
+  );
 
 drop policy if exists "gp_workspace_update" on public.gp_workspace_documents;
 create policy "gp_workspace_update"
   on public.gp_workspace_documents
   for update
   to anon, authenticated
-  using (char_length(workspace_id) between 1 and 80)
-  with check (char_length(workspace_id) between 1 and 80);
+  using (workspace_id = 'gp_alianca_default')
+  with check (
+    workspace_id = 'gp_alianca_default'
+    and octet_length(payload::text) <= 2000000
+    and coalesce(payload->>'pinHash', '') = ''
+  );
 
 drop policy if exists "gp_workspace_delete" on public.gp_workspace_documents;
 create policy "gp_workspace_delete"
   on public.gp_workspace_documents
   for delete
   to anon, authenticated
-  using (char_length(workspace_id) between 1 and 80);
+  using (
+    workspace_id = 'gp_alianca_default'
+    and doc_key = 'roleta_active_round'
+  );
+
+-- 8. Verificação rápida ao final da execução (lista políticas RLS e documentos existentes)
+select policyname, cmd, roles, qual, with_check
+from pg_policies
+where schemaname = 'public'
+  and tablename = 'gp_workspace_documents'
+order by policyname;

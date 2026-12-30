@@ -19,6 +19,7 @@ import {
   WhatsAppCardTheme,
   WhatsAppTone,
 } from '../types/calendar';
+import { getAdminAuthHeaders } from '../utils/adminAuth';
 import { getNextEventByCategories } from '../utils/analyticsMath';
 import {
   formatFullDate,
@@ -244,7 +245,10 @@ export function WhatsAppStudioView({
     try {
       const response = await fetch('/api/whatsapp/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAdminAuthHeaders(),
+        },
         body: JSON.stringify({
           groupName: settings.groupName,
           eventTitle: selectedEvent.title,

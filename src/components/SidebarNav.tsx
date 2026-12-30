@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { ViewMode } from '../types/calendar';
+import { sanitizeImageSrc } from '../utils/safeUrl';
 import { AppThemeMode } from '../utils/theme';
 import { PresenceWorkspaceMode } from './AnalyticsView';
 
@@ -210,7 +211,7 @@ export function SidebarNav({
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#b98c2b]/60 bg-black dark:border-[#d9b24c]/55">
             <img
-              src={logoUrl}
+              src={sanitizeImageSrc(logoUrl, '/logo-gp.jpg')}
               alt={`Logo ${groupName}`}
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover"
@@ -345,7 +346,7 @@ export function SidebarNav({
           >
             <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#b98c2b]/60 bg-black dark:border-[#d9b24c]/55">
               <img
-                src={logoUrl}
+                src={sanitizeImageSrc(logoUrl, '/logo-gp.jpg')}
                 alt=""
                 referrerPolicy="no-referrer"
                 className="h-full w-full object-cover"

@@ -14,7 +14,12 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { AdminSecurityConfig, AppSettings } from '../types/calendar';
-import { DEFAULT_ADMIN_PIN, hashAdminPin } from '../utils/adminAuth';
+import {
+  AdminAuthStatusResponse,
+  changeAdminPassword,
+  fetchAdminAuthStatus,
+} from '../utils/adminAuth';
+import { sanitizeImageSrc } from '../utils/safeUrl';
 import { clampCalendarYear } from '../utils/calendarYearMath';
 import {
   countAnnualStudiesForSchedule,
@@ -119,9 +124,25 @@ export function SettingsView({
   const [newAdminName, setNewAdminName] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [adminError, setAdminError] = useState('');
+  const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinStatus, setPinStatus] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [adminAuthSource, setAdminAuthSource] = useState<AdminAuthStatusResponse['source']>('server_hash');
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchAdminAuthStatus()
+      .then((status) => {
+        if (!cancelled) setAdminAuthSource(status.source);
+      })
+      .catch(() => {
+        // Keep default status
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
@@ -185,32 +206,47 @@ export function SettingsView({
 
   const handleUpdatePin = async (e: FormEvent) => {
     e.preventDefault();
+    const cleanedCurrent = currentPin.trim();
     const cleaned = newPin.trim();
-    if (cleaned.length < 4) {
-      setPinStatus({ type: 'err', text: 'A nova senha deve ter pelo menos 4 caracteres.' });
+    if (!cleanedCurrent) {
+      setPinStatus({ type: 'err', text: 'Informe a senha atual de administrador.' });
+      return;
+    }
+    if (cleaned.length < 6) {
+      setPinStatus({ type: 'err', text: 'A nova senha deve ter pelo menos 6 caracteres.' });
       return;
     }
     if (cleaned !== confirmPin.trim()) {
       setPinStatus({ type: 'err', text: 'As senhas digitadas não conferem.' });
       return;
     }
-    const nextHash = await hashAdminPin(cleaned);
     setPendingAction({
       eyebrow: 'Confirmação de Segurança',
       variant: 'edit',
       title: 'Confirmar alteração da senha administrativa?',
       description:
-        'A nova senha passará a ser exigida para desbloquear o Painel do Guia, Membros e Configurações.',
+        'A nova senha passará a ser validada no servidor para desbloquear o Painel do Guia, Membros e Configurações.',
       confirmLabel: 'Confirmar nova senha',
       onConfirm: () => {
-        onUpdateAdminSecurity({
-          ...adminSecurity,
-          pinHash: nextHash,
-          isDefaultPin: false,
+        void changeAdminPassword({
+          currentPassword: cleanedCurrent,
+          newPassword: cleaned,
+        }).then((res) => {
+          if (res.ok) {
+            setCurrentPin('');
+            setNewPin('');
+            setConfirmPin('');
+            setPinStatus({
+              type: 'ok',
+              text: 'Senha de administrador atualizada com segurança no servidor.',
+            });
+          } else {
+            setPinStatus({
+              type: 'err',
+              text: res.error || 'Não foi possível atualizar a senha de administrador.',
+            });
+          }
         });
-        setNewPin('');
-        setConfirmPin('');
-        setPinStatus({ type: 'ok', text: 'Senha de administrador atualizada com segurança.' });
       },
     });
   };
@@ -416,9 +452,9 @@ export function SettingsView({
                 Administradores e Senha
               </h2>
             </div>
-            {adminSecurity.isDefaultPin && (
-              <p className="text-xs text-[#ffc069]">
-                Senha inicial ativa ({DEFAULT_ADMIN_PIN}) — defina uma nova abaixo
+            {adminAuthSource === 'env' && (
+              <p className="text-xs text-[#72e0a1]">
+                Protegida por variável segura do servidor
               </p>
             )}
           </div>
@@ -500,43 +536,67 @@ export function SettingsView({
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Alterar senha de acesso administrativo</span>
             </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-              <div className="sm:col-span-4">
-                <label htmlFor="admin-new-pin" className="sr-only">
-                  Nova senha de administrador
-                </label>
-                <input
-                  id="admin-new-pin"
-                  type="password"
-                  value={newPin}
-                  onChange={(e) => setNewPin(e.target.value)}
-                  placeholder="Nova senha (mín. 4)"
-                  className="min-h-[38px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
-                />
+            {adminAuthSource === 'env' ? (
+              <p className="text-xs leading-relaxed text-[#c8bfa8]">
+                A senha administrativa está definida na variável de ambiente{' '}
+                <code className="text-[#f5dc8e]">ADMIN_ACCESS_PASSWORD</code> do servidor. Para
+                alterá-la, atualize o segredo nas configurações do ambiente.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                <div className="sm:col-span-3">
+                  <label htmlFor="admin-current-pin" className="sr-only">
+                    Senha atual de administrador
+                  </label>
+                  <input
+                    id="admin-current-pin"
+                    type="password"
+                    autoComplete="current-password"
+                    value={currentPin}
+                    onChange={(e) => setCurrentPin(e.target.value)}
+                    placeholder="Senha atual"
+                    className="min-h-[38px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="admin-new-pin" className="sr-only">
+                    Nova senha de administrador
+                  </label>
+                  <input
+                    id="admin-new-pin"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value)}
+                    placeholder="Nova senha (mín. 6)"
+                    className="min-h-[38px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label htmlFor="admin-confirm-pin" className="sr-only">
+                    Confirmar nova senha
+                  </label>
+                  <input
+                    id="admin-confirm-pin"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPin}
+                    onChange={(e) => setConfirmPin(e.target.value)}
+                    placeholder="Confirmar senha"
+                    className="min-h-[38px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <button
+                    type="submit"
+                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
+                    <span>Atualizar senha</span>
+                  </button>
+                </div>
               </div>
-              <div className="sm:col-span-4">
-                <label htmlFor="admin-confirm-pin" className="sr-only">
-                  Confirmar nova senha
-                </label>
-                <input
-                  id="admin-confirm-pin"
-                  type="password"
-                  value={confirmPin}
-                  onChange={(e) => setConfirmPin(e.target.value)}
-                  placeholder="Confirmar senha"
-                  className="min-h-[38px] w-full rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs text-[#f5efe0] placeholder:text-[#a69d88] focus:border-[#d9b24c] focus:outline-none"
-                />
-              </div>
-              <div className="sm:col-span-4">
-                <button
-                  type="submit"
-                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-[#4a3a14] bg-black px-3 py-1.5 text-xs font-medium text-[#f5efe0] transition-colors hover:border-[#d9b24c] hover:text-[#f5dc8e]"
-                >
-                  <KeyRound className="h-3.5 w-3.5 text-[#d9b24c]" aria-hidden="true" />
-                  <span>Atualizar senha</span>
-                </button>
-              </div>
-            </div>
+            )}
             {pinStatus && (
               <p
                 role="status"
@@ -564,7 +624,7 @@ export function SettingsView({
 
           <div className="mt-5 rounded-xl border border-[#4a3a14]/80 bg-black p-5 text-center">
             <img
-              src={draft.logoUrl || '/logo-gp.jpg'}
+              src={sanitizeImageSrc(draft.logoUrl, '/logo-gp.jpg')}
               alt={`Prévia da logo de ${draft.groupName}`}
               referrerPolicy="no-referrer"
               className="logo-halo mx-auto h-24 w-24 rounded-full object-cover"

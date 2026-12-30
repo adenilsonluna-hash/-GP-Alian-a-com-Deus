@@ -71,6 +71,13 @@ export function validateSupabaseConfig(
     };
   }
 
+  // Normalize URLs pasted with /rest/v1/, /auth/v1/, /realtime/v1/, or /storage/v1/
+  // back to the Supabase project root so @supabase/supabase-js builds valid endpoints.
+  const cleanedPathname = parsed.pathname
+    .replace(/\/+$/, '')
+    .replace(/\/(rest|auth|realtime|storage)\/v1(\/.*)?$/i, '');
+  const normalizedUrl = `${parsed.origin}${cleanedPathname}`;
+
   // Reject Supabase Personal Access Tokens (sbp_...), secret keys, and service_role keys immediately
   if (
     anonKey.startsWith('sbp_') ||
@@ -79,7 +86,7 @@ export function validateSupabaseConfig(
   ) {
     return {
       valid: false,
-      url,
+      url: normalizedUrl,
       anonKey,
       workspaceId,
       reason: anonKey.startsWith('sbp_') ? 'personal_access_token' : 'invalid_key_format',
@@ -93,7 +100,7 @@ export function validateSupabaseConfig(
   if (!looksLikeJwt && !looksLikePublishable) {
     return {
       valid: false,
-      url,
+      url: normalizedUrl,
       anonKey,
       workspaceId,
       reason: 'invalid_key_format',
@@ -102,10 +109,30 @@ export function validateSupabaseConfig(
 
   return {
     valid: true,
-    url,
+    url: normalizedUrl,
     anonKey,
     workspaceId,
   };
+}
+
+/**
+ * Resolves public Supabase client credentials from server or Vite environment variables.
+ * Never reads SUPABASE_SECRET_KEY.
+ */
+export function resolveSupabasePublicEnv(
+  env: Record<string, string | undefined>
+): SupabaseConfigValidation {
+  const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL || '';
+  const publicKey =
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    env.VITE_SUPABASE_ANON_KEY ||
+    '';
+  const workspaceId =
+    env.SUPABASE_WORKSPACE_ID || env.VITE_SUPABASE_WORKSPACE_ID || undefined;
+
+  return validateSupabaseConfig(url, publicKey, workspaceId);
 }
 
 function readEnvValue(
@@ -175,7 +202,7 @@ export function getSupabaseClient(): SupabaseClient | null {
 /**
  * Resolves the Supabase client from build-time VITE_* variables first, and falls back
  * to the server's public config route (/api/config/supabase) when SUPABASE_URL and
- * SUPABASE_PUBLISHABLE_KEY are configured as runtime server/Vercel environment variables.
+ * SUPABASE_PUBLISHABLE_KEY or SUPABASE_ANON_KEY are configured as runtime server/Vercel environment variables.
  */
 export async function resolveSupabaseClientAsync(): Promise<SupabaseClient | null> {
   const syncClient = getSupabaseClient();
@@ -189,20 +216,30 @@ export async function resolveSupabaseClientAsync(): Promise<SupabaseClient | nul
         headers: { Accept: 'application/json' },
         cache: 'no-store',
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        runtimeResolvePromise = null;
+        return null;
+      }
       const data = (await res.json()) as {
         configured?: boolean;
         url?: string;
         anonKey?: string;
         workspaceId?: string;
       };
-      if (!data?.configured) return null;
+      if (!data?.configured) {
+        runtimeResolvePromise = null;
+        return null;
+      }
       const validated = validateSupabaseConfig(data.url, data.anonKey, data.workspaceId);
-      if (!validated.valid) return null;
+      if (!validated.valid) {
+        runtimeResolvePromise = null;
+        return null;
+      }
       cachedValidation = validated;
       cachedClient = buildSupabaseClient(validated.url, validated.anonKey);
       return cachedClient;
     } catch {
+      runtimeResolvePromise = null;
       return null;
     }
   })();

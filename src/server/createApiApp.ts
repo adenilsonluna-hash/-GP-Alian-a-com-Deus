@@ -1,10 +1,11 @@
 import express from 'express';
-import type { Express, Request, Response } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 import path from 'node:path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { prepareShuffledAlternatives } from '../utils/roletaShuffle.ts';
 import { PublishAuthStore } from '../utils/publishAuthServer.ts';
-import { validateSupabaseConfig } from '../utils/supabaseClient.ts';
+import { AdminAuthStore } from '../utils/adminAuthServer.ts';
+import { resolveSupabasePublicEnv } from '../utils/supabaseClient.ts';
 
 const ALLOWED_TONES = new Set(['acolhedor', 'inspirador', 'descontraido', 'objetivo']);
 const ALLOWED_CATEGORIES = new Set(['study', 'fellowship', 'birthday']);
@@ -334,15 +335,75 @@ async function fetchBollsAraChapter(
   return verses.length > 0 ? verses : null;
 }
 
+function createIpRateLimiter(maxRequests: number, windowMs: number) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const key = req.ip || 'local';
+    const now = Date.now();
+    const existing = buckets.get(key);
+    if (!existing || existing.resetAt <= now) {
+      if (buckets.size > 2000) {
+        for (const [k, v] of buckets.entries()) {
+          if (v.resetAt <= now) buckets.delete(k);
+        }
+      }
+      buckets.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (existing.count >= maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: `Muitas solicitações em pouco tempo. Aguarde ${retryAfterSec}s e tente novamente.`,
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
+
 export function createApiApp(options?: { dataDir?: string }): Express {
   const app = express();
   app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+    next();
+  });
   app.use(express.json({ limit: '128kb' }));
 
   const defaultDataDir = process.env.VERCEL
     ? '/tmp/.gp-alianca-data'
     : path.resolve(process.cwd(), '.data');
-  const publishAuthStore = new PublishAuthStore(options?.dataDir ?? defaultDataDir);
+  const resolvedDataDir = options?.dataDir ?? defaultDataDir;
+  const publishAuthStore = new PublishAuthStore(resolvedDataDir);
+  const adminAuthStore = new AdminAuthStore(resolvedDataDir);
+
+  const extractBearerToken = (req: Request): string | null => {
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader !== 'string') return null;
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    return match ? match[1].trim() : null;
+  };
+
+  const requireAdminAuth = (req: Request, res: Response, next: NextFunction): void => {
+    const token = extractBearerToken(req);
+    if (!adminAuthStore.verifySessionToken(token)) {
+      res.status(401).json({
+        error: 'Sessão administrativa obrigatória ou expirada. Faça login como administrador.',
+      });
+      return;
+    }
+    next();
+  };
+
+  const aiWhatsappRateLimit = createIpRateLimiter(20, 5 * 60 * 1000);
+  const aiRoletaRateLimit = createIpRateLimiter(15, 5 * 60 * 1000);
+  const bibleSearchRateLimit = createIpRateLimiter(60, 60 * 1000);
 
   let cachedAraBibleMeta: { id: string; name: string; copyright: string } | null = null;
   const serverChapterCache = new Map<
@@ -407,12 +468,87 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     res.json({ ok: true, runtime: process.env.VERCEL ? 'vercel' : 'node' });
   });
 
+  // --- Server-Side Administrator Authentication (scrypt + HMAC Bearer Session) ---
+  app.get('/api/admin/auth/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(adminAuthStore.getStatus());
+  });
+
+  app.post('/api/admin/auth/setup', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Corpo da requisição inválido.' });
+      return;
+    }
+    const password = typeof body.password === 'string' ? body.password : '';
+    const result = adminAuthStore.setupInitialPassword(password);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({
+      ok: true,
+      token: result.token,
+      expiresAt: result.expiresAt,
+      status: result.status,
+    });
+  });
+
+  app.post('/api/admin/auth/verify', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Corpo da requisição inválido.' });
+      return;
+    }
+    const password = typeof body.password === 'string' ? body.password : '';
+    const clientKey = req.ip || 'local';
+    const result = adminAuthStore.verifyPassword(password, clientKey);
+    if (!result.ok) {
+      res.status(result.statusCode).json({ ok: false, error: result.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      token: result.token,
+      expiresAt: result.expiresAt,
+      source: result.source,
+    });
+  });
+
+  app.post('/api/admin/auth/change', requireAdminAuth, (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'Corpo da requisição inválido.' });
+      return;
+    }
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const clientKey = req.ip || 'local';
+    const result = adminAuthStore.changePassword({ currentPassword, newPassword, clientKey });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ error: result.error });
+      return;
+    }
+    res.json({ ok: true, status: result.status });
+  });
+
+  app.post('/api/admin/auth/logout', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = extractBearerToken(req);
+    adminAuthStore.revokeSessionToken(token);
+    res.json({ ok: true });
+  });
+
   // --- Server-Side Calendar Publication Password Protection ---
   app.get('/api/calendar/publish-auth/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json(publishAuthStore.getStatus());
   });
 
-  app.post('/api/calendar/publish-auth/setup', (req: Request, res: Response) => {
+  app.post('/api/calendar/publish-auth/setup', requireAdminAuth, (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Corpo da requisição inválido.' });
@@ -434,7 +570,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     res.status(201).json({ ok: true, status: result.status });
   });
 
-  app.post('/api/calendar/publish-auth/verify', (req: Request, res: Response) => {
+  app.post('/api/calendar/publish-auth/verify', requireAdminAuth, (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Corpo da requisição inválido.' });
@@ -455,7 +591,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     });
   });
 
-  app.post('/api/calendar/publish-auth/change', (req: Request, res: Response) => {
+  app.post('/api/calendar/publish-auth/change', requireAdminAuth, (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Corpo da requisição inválido.' });
@@ -485,7 +621,11 @@ export function createApiApp(options?: { dataDir?: string }): Express {
   });
 
   // --- WhatsApp Invite Generator (Gemini) ---
-  app.post('/api/whatsapp/generate', async (req: Request, res: Response) => {
+  app.post(
+    '/api/whatsapp/generate',
+    requireAdminAuth,
+    aiWhatsappRateLimit,
+    async (req: Request, res: Response) => {
     const validated = validateGeneratePayload(req.body);
     if (!validated.ok) {
       res.status(400).json({ error: validated.error });
@@ -547,7 +687,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
   });
 
   // --- Roleta da Verdade: AI Question Generation (Gemini Interactions API) ---
-  app.post('/api/roleta/generate-questions', async (req: Request, res: Response) => {
+  app.post('/api/roleta/generate-questions', aiRoletaRateLimit, async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Corpo da requisição inválido.' });
@@ -897,7 +1037,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     }
   });
 
-  app.get('/api/bible/ara/search', async (req: Request, res: Response) => {
+  app.get('/api/bible/ara/search', bibleSearchRateLimit, async (req: Request, res: Response) => {
     const q = sanitizeString(req.query.q, 120);
     if (q.length < 2) {
       res.status(400).json({ error: 'Informe ao menos 2 caracteres para buscar.' });
@@ -1008,21 +1148,12 @@ export function createApiApp(options?: { dataDir?: string }): Express {
 
   /**
    * Exposes ONLY validated public Supabase client config (URL + publishable/anon key)
-   * when configured via server/Vercel environment variables (SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY).
+   * when configured via server/Vercel environment variables (SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY / SUPABASE_ANON_KEY).
    * SUPABASE_SECRET_KEY is strictly server-side and is explicitly rejected by validateSupabaseConfig.
    */
   app.get('/api/config/supabase', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
-    const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
-    const publicKey =
-      process.env.SUPABASE_PUBLISHABLE_KEY ||
-      process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY ||
-      '';
-    const workspaceId =
-      process.env.SUPABASE_WORKSPACE_ID || process.env.VITE_SUPABASE_WORKSPACE_ID || undefined;
-
-    const validated = validateSupabaseConfig(url, publicKey, workspaceId);
+    const validated = resolveSupabasePublicEnv(process.env);
     if (!validated.valid) {
       res.json({ configured: false });
       return;

@@ -7,7 +7,7 @@ import {
   CloudWorkspaceRow,
   CloudWorkspaceStore,
 } from './cloudStore';
-import { validateSupabaseConfig } from './supabaseClient';
+import { resolveSupabasePublicEnv, validateSupabaseConfig } from './supabaseClient';
 
 test('validateSupabaseConfig accepts valid Supabase URL and public anon/publishable keys', () => {
   const jwtRes = validateSupabaseConfig(
@@ -25,6 +25,46 @@ test('validateSupabaseConfig accepts valid Supabase URL and public anon/publisha
   );
   assert.equal(pubRes.valid, true);
   assert.equal(pubRes.workspaceId, 'gp_casais_2027');
+
+  const restPathRes = validateSupabaseConfig(
+    'https://abcdefghijkl.supabase.co/rest/v1/',
+    'sb_publishable_abcdefghijklmnopqrstuvwxyz123456'
+  );
+  assert.equal(restPathRes.valid, true);
+  assert.equal(restPathRes.url, 'https://abcdefghijkl.supabase.co');
+
+  const authPathRes = validateSupabaseConfig(
+    'https://abcdefghijkl.supabase.co/auth/v1/callback?foo=bar',
+    'sb_publishable_abcdefghijklmnopqrstuvwxyz123456'
+  );
+  assert.equal(authPathRes.valid, true);
+  assert.equal(authPathRes.url, 'https://abcdefghijkl.supabase.co');
+});
+
+test('resolveSupabasePublicEnv supports SUPABASE_ANON_KEY, SUPABASE_PUBLISHABLE_KEY, and VITE_* aliases while normalizing /rest/v1/', () => {
+  const fromAnon = resolveSupabasePublicEnv({
+    SUPABASE_URL: 'https://abcdefghijkl.supabase.co/rest/v1/',
+    SUPABASE_ANON_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz123456',
+  });
+  assert.equal(fromAnon.valid, true);
+  assert.equal(fromAnon.url, 'https://abcdefghijkl.supabase.co');
+  assert.equal(fromAnon.workspaceId, 'gp_alianca_default');
+
+  const fromVite = resolveSupabasePublicEnv({
+    VITE_SUPABASE_URL: 'https://abcdefghijkl.supabase.co/rest/v1',
+    VITE_SUPABASE_ANON_KEY: 'sb_publishable_abcdefghijklmnopqrstuvwxyz123456',
+    VITE_SUPABASE_WORKSPACE_ID: 'gp_custom',
+  });
+  assert.equal(fromVite.valid, true);
+  assert.equal(fromVite.url, 'https://abcdefghijkl.supabase.co');
+  assert.equal(fromVite.workspaceId, 'gp_custom');
+
+  const secretOnly = resolveSupabasePublicEnv({
+    SUPABASE_URL: 'https://abcdefghijkl.supabase.co',
+    SUPABASE_SECRET_KEY: 'sb_secret_never_exposed_12345678901234567890',
+  });
+  assert.equal(secretOnly.valid, false);
+  assert.equal(secretOnly.reason, 'missing_env');
 });
 
 test('validateSupabaseConfig rejects AI Studio URLs, non-Supabase tokens, secret keys, and insecure URLs', () => {

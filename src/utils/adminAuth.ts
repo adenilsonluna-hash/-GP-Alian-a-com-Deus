@@ -1,49 +1,38 @@
 import { AdminSecurityConfig } from '../types/calendar';
 
-export const DEFAULT_ADMIN_PIN = '2027';
-
-const HASH_SALT = 'gp-alianca-2027-admin-v1:';
-
-/**
- * Deterministic cryptographic hash (SHA-256 via Web Crypto when available,
- * with clean pure-JS fallback for non-secure contexts or test environments).
- */
-export async function hashAdminPin(pin: string): Promise<string> {
-  const normalized = `${HASH_SALT}${pin.trim()}`;
-
-  if (typeof globalThis.crypto !== 'undefined' && globalThis.crypto.subtle) {
-    try {
-      const encoded = new TextEncoder().encode(normalized);
-      const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded);
-      return Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    } catch {
-      // Fallback below
-    }
-  }
-
-  return fallbackHashString(normalized);
+export interface AdminAuthStatusResponse {
+  configured: boolean;
+  source: 'env' | 'server_hash' | 'unconfigured';
+  updatedAt?: string;
 }
 
-export function fallbackHashString(input: string): string {
-  let h1 = 0xdeadbeef ^ input.length;
-  let h2 = 0x41c6ce57 ^ input.length;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return `fb-${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+/**
+ * In-memory Bearer session token for authenticated administrator calls.
+ * Intentionally never persisted in localStorage or sessionStorage.
+ */
+let activeAdminToken: string | null = null;
+
+export function setAdminSessionToken(token: string | null): void {
+  activeAdminToken = typeof token === 'string' && token.trim().length > 0 ? token.trim() : null;
+}
+
+export function getAdminSessionToken(): string | null {
+  return activeAdminToken;
+}
+
+export function clearAdminSessionToken(): void {
+  activeAdminToken = null;
+}
+
+export function getAdminAuthHeaders(): Record<string, string> {
+  return activeAdminToken ? { Authorization: `Bearer ${activeAdminToken}` } : {};
 }
 
 export function createDefaultAdminSecurity(): AdminSecurityConfig {
   return {
-    // Verified dynamically against DEFAULT_ADMIN_PIN if hash starts with 'default-unhashed'
-    pinHash: fallbackHashString(`${HASH_SALT}${DEFAULT_ADMIN_PIN}`),
-    isDefaultPin: true,
+    // Password hashes are strictly stored and verified on the server, never in browser/public DB payloads.
+    pinHash: '',
+    isDefaultPin: false,
     admins: [
       {
         id: 'adm-1',
@@ -55,19 +44,101 @@ export function createDefaultAdminSecurity(): AdminSecurityConfig {
   };
 }
 
-export async function verifyAdminPin(
-  candidatePin: string,
-  config: AdminSecurityConfig
-): Promise<boolean> {
-  const trimmed = candidatePin.trim();
-  if (!trimmed) return false;
-
-  if (config.pinHash.startsWith('fb-')) {
-    return fallbackHashString(`${HASH_SALT}${trimmed}`) === config.pinHash;
+export async function fetchAdminAuthStatus(): Promise<AdminAuthStatusResponse> {
+  const res = await fetch('/api/admin/auth/status', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+  });
+  if (!res.ok) {
+    throw new Error('Não foi possível consultar o status da autenticação administrativa.');
   }
+  const data = (await res.json()) as Partial<AdminAuthStatusResponse>;
+  return {
+    configured: Boolean(data.configured),
+    source:
+      data.source === 'env' || data.source === 'server_hash' ? data.source : 'unconfigured',
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+  };
+}
 
-  const candidateHash = await hashAdminPin(trimmed);
-  return candidateHash === config.pinHash;
+export async function setupAdminPassword(
+  password: string
+): Promise<{ ok: boolean; status?: AdminAuthStatusResponse; error?: string }> {
+  const res = await fetch('/api/admin/auth/setup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    token?: string;
+    status?: AdminAuthStatusResponse;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.token) {
+    return { ok: false, error: data.error || 'Não foi possível definir a senha de administrador.' };
+  }
+  setAdminSessionToken(data.token);
+  return { ok: true, status: data.status };
+}
+
+export async function verifyAdminPassword(
+  password: string
+): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch('/api/admin/auth/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    token?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.ok || !data.token) {
+    return { ok: false, error: data.error || 'Senha incorreta. Tente novamente.' };
+  }
+  setAdminSessionToken(data.token);
+  return { ok: true };
+}
+
+export async function changeAdminPassword(params: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; status?: AdminAuthStatusResponse; error?: string }> {
+  const res = await fetch('/api/admin/auth/change', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...getAdminAuthHeaders(),
+    },
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    status?: AdminAuthStatusResponse;
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    return { ok: false, error: data.error || 'Não foi possível alterar a senha de administrador.' };
+  }
+  return { ok: true, status: data.status };
+}
+
+export async function logoutAdminSession(): Promise<void> {
+  const headers = getAdminAuthHeaders();
+  clearAdminSessionToken();
+  if (!headers.Authorization) return;
+  try {
+    await fetch('/api/admin/auth/logout', {
+      method: 'POST',
+      headers: { Accept: 'application/json', ...headers },
+    });
+  } catch {
+    // Token is already cleared from client memory
+  }
 }
 
 export function isForcedPublicCalendarUrl(search: string): boolean {

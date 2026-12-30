@@ -6,6 +6,7 @@ import {
   normalizeCalendarCategories,
 } from '../utils/calendarCategories';
 import { CategoryDayBadge, CategoryIcon } from './CategoryIcon';
+import { sanitizeImageSrc } from '../utils/safeUrl';
 
 interface HeroHeaderProps {
   settings: AppSettings;
@@ -42,7 +43,7 @@ export function HeroHeader({ settings, activeYear }: HeroHeaderProps) {
             {!logoFailed ? (
               <div className="inline-flex items-center justify-center rounded-2xl border border-[#d6c39a]/80 bg-[#faf6ee] p-1.5 shadow-xs sm:p-2 dark:border-[#4a3a14]/90 dark:bg-black/90">
                 <img
-                  src={settings.logoUrl || '/logo-gp.jpg'}
+                  src={sanitizeImageSrc(settings.logoUrl, '/logo-gp.jpg')}
                   alt={`Logo oficial ${settings.groupName}`}
                   referrerPolicy="no-referrer"
                   onError={() => setLogoFailed(true)}

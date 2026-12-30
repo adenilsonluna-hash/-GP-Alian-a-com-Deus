@@ -59,6 +59,7 @@ import {
 } from '../../utils/albumBlobStore';
 import { loadGroupAlbumState, saveGroupAlbumState } from '../../utils/albumStorage';
 import { subscribeCloudChanges } from '../../utils/cloudStore';
+import { sanitizeExternalHttpUrl } from '../../utils/safeUrl';
 import {
   connectGoogleDriveAccount,
   disconnectGoogleDriveAccount,
@@ -1151,9 +1152,9 @@ export function GroupAlbumView({
                         <span className="truncate text-[#1e1b14] dark:text-[#f5efe0]">
                           {file.name}
                         </span>
-                        {file.webViewLink && (
+                        {sanitizeExternalHttpUrl(file.webViewLink) && (
                           <a
-                            href={file.webViewLink}
+                            href={sanitizeExternalHttpUrl(file.webViewLink) ?? '#'}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex shrink-0 items-center gap-1 font-medium text-[#8f6714] hover:underline dark:text-[#f5dc8e]"

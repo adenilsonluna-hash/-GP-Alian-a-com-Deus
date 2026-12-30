@@ -191,8 +191,8 @@ import {
   bootstrapCloudWorkspace,
   subscribeCloudChanges,
 } from './utils/cloudStore';
+import { logoutAdminSession } from './utils/adminAuth';
 
-const ADMIN_SESSION_KEY = 'gp_alianca_admin_session';
 const ADMIN_ONLY_VIEWS: ViewMode[] = ['guide', 'settings', 'members', 'whatsapp'];
 
 function triggerDownload(filename: string, content: string, mimeType: string): void {
@@ -236,15 +236,7 @@ export default function App() {
   );
   const [studyPlans, setStudyPlans] = useState<MeetingStudyPlan[]>(() => loadStudyPlans(events));
 
-  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    if (isForcedPublicCalendarUrl(window.location.search)) return false;
-    try {
-      return window.sessionStorage.getItem(ADMIN_SESSION_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [pendingAdminView, setPendingAdminView] = useState<ViewMode | null>(null);
 
@@ -1629,11 +1621,6 @@ export default function App() {
   const handleAdminAuthenticated = () => {
     setIsAdmin(true);
     setPresenceTab('chamada');
-    try {
-      window.sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
-    } catch {
-      // Ignore storage restrictions
-    }
     if (pendingAdminView) {
       setActiveView(pendingAdminView);
       setPendingAdminView(null);
@@ -1645,11 +1632,7 @@ export default function App() {
   const handleLogoutAdmin = () => {
     setIsAdmin(false);
     setPresenceTab('chamada');
-    try {
-      window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    } catch {
-      // Ignore storage restrictions
-    }
+    void logoutAdminSession();
     if (ADMIN_ONLY_VIEWS.includes(activeView)) {
       setActiveView('grid');
     }

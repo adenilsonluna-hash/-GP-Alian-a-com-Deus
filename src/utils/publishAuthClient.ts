@@ -1,3 +1,5 @@
+import { getAdminAuthHeaders } from './adminAuth';
+
 export interface PublishAuthStatusResponse {
   configured: boolean;
   source: 'env' | 'store' | 'unconfigured';
@@ -40,7 +42,7 @@ function normalizeStatus(raw: RawServerPublishAuthStatus | undefined): PublishAu
 export async function fetchPublishAuthStatus(): Promise<PublishAuthStatusResponse> {
   const res = await fetch('/api/calendar/publish-auth/status', {
     method: 'GET',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...getAdminAuthHeaders() },
   });
   if (!res.ok) {
     throw new Error('Não foi possível consultar o status da senha de publicação.');
@@ -56,7 +58,11 @@ export async function setupPublishAuthPassword(params: {
 }): Promise<{ ok: boolean; status?: PublishAuthStatusResponse; error?: string }> {
   const res = await fetch('/api/calendar/publish-auth/setup', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...getAdminAuthHeaders(),
+    },
     body: JSON.stringify(params),
   });
   const data = (await res.json().catch(() => ({}))) as {
@@ -75,7 +81,11 @@ export async function verifyPublishAuthPassword(
 ): Promise<PublishAuthVerifyResponse> {
   const res = await fetch('/api/calendar/publish-auth/verify', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...getAdminAuthHeaders(),
+    },
     body: JSON.stringify({ password }),
   });
   const data = (await res.json().catch(() => ({}))) as PublishAuthVerifyResponse & {
@@ -101,7 +111,11 @@ export async function changePublishAuthPassword(params: {
 }): Promise<{ ok: boolean; status?: PublishAuthStatusResponse; error?: string }> {
   const res = await fetch('/api/calendar/publish-auth/change', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      ...getAdminAuthHeaders(),
+    },
     body: JSON.stringify(params),
   });
   const data = (await res.json().catch(() => ({}))) as {

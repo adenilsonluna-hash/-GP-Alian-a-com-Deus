@@ -354,12 +354,12 @@ export function loadAdminSecurity(): AdminSecurityConfig {
   try {
     const parsed = readCloudValue<Partial<AdminSecurityConfig>>('admin_security');
     const defaults = createDefaultAdminSecurity();
-    if (!parsed || typeof parsed.pinHash !== 'string' || !parsed.pinHash) {
+    if (!parsed || typeof parsed !== 'object') {
       return defaults;
     }
     return {
-      pinHash: parsed.pinHash,
-      isDefaultPin: Boolean(parsed.isDefaultPin),
+      pinHash: '',
+      isDefaultPin: false,
       admins:
         Array.isArray(parsed.admins) && parsed.admins.length > 0
           ? parsed.admins
@@ -371,7 +371,11 @@ export function loadAdminSecurity(): AdminSecurityConfig {
 }
 
 export function saveAdminSecurity(config: AdminSecurityConfig): void {
-  writeCloudValue('admin_security', config);
+  writeCloudValue('admin_security', {
+    pinHash: '',
+    isDefaultPin: false,
+    admins: config.admins,
+  });
 }
 
 export function cloneDefaultLeadership(): LeadershipConfig {

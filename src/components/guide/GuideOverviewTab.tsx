@@ -772,8 +772,8 @@ export function GuideOverviewTab({
                 className="flex items-center justify-between gap-2 rounded-xl border border-[#efe6d2] bg-[#faf7f0]/60 px-3 py-2.5 text-left transition-colors hover:border-[#9a6f18] hover:bg-[#faf2df] dark:border-[#2b220f] dark:bg-black/70 dark:hover:border-[#d9b24c]"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-bold text-[#1e1b14] dark:text-[#f5efe0]">
-                    {row.shortName}
+                  <p className="break-words text-xs font-bold text-[#1e1b14] dark:text-[#f5efe0]">
+                    {row.fullName}
                   </p>
                   <p className="mt-0.5 text-[11px] tabular-nums text-[#6b5f4d] dark:text-[#b5ac96]">
                     Freq.: <strong>{fmtPct(row.frequenciaPct)}</strong> · Roda:{' '}
@@ -907,8 +907,8 @@ export function GuideOverviewTab({
                       onClick={() => setSelectedCoupleId(c.coupleId)}
                       className="flex w-full items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-50/50 px-2.5 py-1.5 text-left text-xs hover:border-amber-500 dark:bg-amber-950/20"
                     >
-                      <span className="truncate font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
-                        {c.shortName}
+                      <span className="break-words font-semibold text-[#1e1b14] dark:text-[#f5efe0]">
+                        {c.fullName}
                       </span>
                       <span className="shrink-0 text-[11px] text-amber-800 dark:text-amber-300">
                         {c.attentionReason || 'Acompanhar'}

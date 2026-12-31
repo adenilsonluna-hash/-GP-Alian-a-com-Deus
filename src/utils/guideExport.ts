@@ -184,7 +184,7 @@ export function exportGuideReportPdf(groupName: string, dataset: GuideReportData
   doc.setTextColor(35, 32, 25);
   for (const row of dataset.coupleParticipation) {
     ensurePage(7);
-    doc.text(row.shortName.slice(0, 36), margin, y);
+    doc.text(row.fullName.slice(0, 42), margin, y);
     doc.text(COUPLE_STATUS_LABELS[row.status].slice(0, 14), margin + 74, y);
     doc.text(String(row.couplePresentCount), margin + 108, y);
     doc.text(String(row.spouse1OnlyCount + row.spouse2OnlyCount), margin + 125, y);
@@ -406,7 +406,7 @@ export function exportUnifiedOverviewPdf(
   doc.setTextColor(35, 32, 25);
   for (const row of intel.coupleEvolutionSeries) {
     ensurePage(6.5);
-    doc.text(row.shortName.slice(0, 36), margin, y);
+    doc.text(row.fullName.slice(0, 42), margin, y);
     doc.text(`${row.presencaCount}/${row.meetingsEvaluated}`, margin + 74, y);
     doc.text(formatNullableMetric(row.frequenciaPct, '%'), margin + 94, y);
     doc.text(`${row.roletaPoints} pts`, margin + 116, y);

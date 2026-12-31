@@ -40,9 +40,10 @@ export type CloudDocKey = (typeof CLOUD_DOC_KEYS)[number];
 
 const CLOUD_DOC_KEY_SET = new Set<string>(CLOUD_DOC_KEYS);
 const TABLE_NAME = 'gp_workspace_documents';
-const WRITE_DEBOUNCE_MS = 220;
+const WRITE_DEBOUNCE_MS = 120;
 const RETRY_DELAYS_MS = [600, 1500] as const;
-const VISIBILITY_REFRESH_MIN_INTERVAL_MS = 15_000;
+const VISIBILITY_REFRESH_MIN_INTERVAL_MS = 3_000;
+const PERIODIC_SYNC_INTERVAL_MS = 25_000;
 
 export interface CloudWorkspaceRow {
   workspace_id: string;
@@ -420,6 +421,9 @@ export class CloudWorkspaceStore {
 
       if (!this.transport) {
         this.bootstrapped = true;
+        console.warn(
+          '[Supabase Sync] Supabase não configurado neste ambiente. Defina VITE_SUPABASE_URL (ou NEXT_PUBLIC_SUPABASE_URL / SUPABASE_URL) e VITE_SUPABASE_ANON_KEY (ou NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_ANON_KEY) na Vercel e faça Redeploy.'
+        );
         return false;
       }
 
@@ -491,6 +495,11 @@ if (typeof window !== 'undefined') {
     void cloudStore.flushAll();
     void cloudStore.refreshFromCloud();
   });
+  window.addEventListener('focus', () => {
+    if (cloudStore.shouldRefreshOnVisibility()) {
+      void cloudStore.refreshFromCloud();
+    }
+  });
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && cloudStore.shouldRefreshOnVisibility()) {
@@ -498,6 +507,15 @@ if (typeof window !== 'undefined') {
       }
     });
   }
+  window.setInterval(() => {
+    if (
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      cloudStore.shouldRefreshOnVisibility()
+    ) {
+      void cloudStore.refreshFromCloud();
+    }
+  }, PERIODIC_SYNC_INTERVAL_MS);
 }
 
 export function readCloudValue<T>(key: CloudDocKey): T | null {

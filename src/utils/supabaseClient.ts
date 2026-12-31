@@ -14,15 +14,19 @@ export interface SupabaseConfigValidation {
  * Pure validator ensuring VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are genuinely
  * valid Supabase project credentials before creating a network client.
  */
+function cleanEnvString(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.trim().replace(/^["']+|["']+$/g, '').trim();
+}
+
 export function validateSupabaseConfig(
   rawUrl: unknown,
   rawAnonKey: unknown,
   rawWorkspaceId?: unknown
 ): SupabaseConfigValidation {
-  const url = typeof rawUrl === 'string' ? rawUrl.trim().replace(/\/+$/, '') : '';
-  const anonKey = typeof rawAnonKey === 'string' ? rawAnonKey.trim() : '';
-  const workspaceIdRaw =
-    typeof rawWorkspaceId === 'string' ? rawWorkspaceId.trim() : DEFAULT_SUPABASE_WORKSPACE_ID;
+  const url = cleanEnvString(rawUrl).replace(/\/+$/, '');
+  const anonKey = cleanEnvString(rawAnonKey);
+  const workspaceIdRaw = cleanEnvString(rawWorkspaceId) || DEFAULT_SUPABASE_WORKSPACE_ID;
   const workspaceId = /^[a-zA-Z0-9_-]{1,80}$/.test(workspaceIdRaw)
     ? workspaceIdRaw
     : DEFAULT_SUPABASE_WORKSPACE_ID;
@@ -122,15 +126,24 @@ export function validateSupabaseConfig(
 export function resolveSupabasePublicEnv(
   env: Record<string, string | undefined>
 ): SupabaseConfigValidation {
-  const url = env.SUPABASE_URL || env.VITE_SUPABASE_URL || '';
+  const url =
+    env.SUPABASE_URL ||
+    env.VITE_SUPABASE_URL ||
+    env.NEXT_PUBLIC_SUPABASE_URL ||
+    '';
   const publicKey =
     env.SUPABASE_PUBLISHABLE_KEY ||
     env.SUPABASE_ANON_KEY ||
     env.VITE_SUPABASE_PUBLISHABLE_KEY ||
     env.VITE_SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     '';
   const workspaceId =
-    env.SUPABASE_WORKSPACE_ID || env.VITE_SUPABASE_WORKSPACE_ID || undefined;
+    env.SUPABASE_WORKSPACE_ID ||
+    env.VITE_SUPABASE_WORKSPACE_ID ||
+    env.NEXT_PUBLIC_SUPABASE_WORKSPACE_ID ||
+    undefined;
 
   return validateSupabaseConfig(url, publicKey, workspaceId);
 }
@@ -141,6 +154,10 @@ function readEnvValue(
     | 'VITE_SUPABASE_ANON_KEY'
     | 'VITE_SUPABASE_PUBLISHABLE_KEY'
     | 'VITE_SUPABASE_WORKSPACE_ID'
+    | 'NEXT_PUBLIC_SUPABASE_URL'
+    | 'NEXT_PUBLIC_SUPABASE_ANON_KEY'
+    | 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY'
+    | 'NEXT_PUBLIC_SUPABASE_WORKSPACE_ID'
 ): string {
   const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
   if (metaEnv && typeof metaEnv[key] === 'string') {
@@ -156,9 +173,14 @@ let runtimeResolvePromise: Promise<SupabaseClient | null> | null = null;
 export function getSupabaseConfigStatus(): SupabaseConfigValidation {
   if (!cachedValidation) {
     cachedValidation = validateSupabaseConfig(
-      readEnvValue('VITE_SUPABASE_URL'),
-      readEnvValue('VITE_SUPABASE_PUBLISHABLE_KEY') || readEnvValue('VITE_SUPABASE_ANON_KEY'),
-      readEnvValue('VITE_SUPABASE_WORKSPACE_ID') || DEFAULT_SUPABASE_WORKSPACE_ID
+      readEnvValue('VITE_SUPABASE_URL') || readEnvValue('NEXT_PUBLIC_SUPABASE_URL'),
+      readEnvValue('VITE_SUPABASE_PUBLISHABLE_KEY') ||
+        readEnvValue('VITE_SUPABASE_ANON_KEY') ||
+        readEnvValue('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ||
+        readEnvValue('NEXT_PUBLIC_SUPABASE_ANON_KEY'),
+      readEnvValue('VITE_SUPABASE_WORKSPACE_ID') ||
+        readEnvValue('NEXT_PUBLIC_SUPABASE_WORKSPACE_ID') ||
+        DEFAULT_SUPABASE_WORKSPACE_ID
     );
   }
   return cachedValidation;

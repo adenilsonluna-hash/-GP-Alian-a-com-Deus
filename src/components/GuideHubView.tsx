@@ -3,6 +3,7 @@ import {
   Cake,
   CalendarDays,
   ClipboardCheck,
+  FileText,
   LayoutDashboard,
   Users,
 } from 'lucide-react';
@@ -40,16 +41,18 @@ import { AnalyticsView, PresenceWorkspaceMode } from './AnalyticsView';
 import { BirthdaysView } from './BirthdaysView';
 import { FrequencyHistoryFilter } from './FrequencyHistoryPanel';
 import { GuideCalendarPlannerTab } from './guide/GuideCalendarPlannerTab';
+import { GuideCustomReportsTab } from './guide/GuideCustomReportsTab';
 import { GuideOverviewTab } from './guide/GuideOverviewTab';
 import { MemberListFilter, MembersView } from './MembersView';
 
-/** 5 main tabs in Painel do Guia in exact sequence */
+/** Main tabs in Painel do Guia in exact sequence */
 export type GuideHubTab =
   | 'planejamento'
   | 'visao-geral'
   | 'membros'
   | 'frequencia'
-  | 'aniversariantes';
+  | 'aniversariantes'
+  | 'relatorios';
 
 interface PlannerIntent {
   month?: number | null;
@@ -193,9 +196,10 @@ interface GuideHubViewProps {
 const GUIDE_TABS: { id: GuideHubTab; label: string; icon: typeof CalendarDays }[] = [
   { id: 'planejamento', label: 'Planejamento do Calendário', icon: CalendarDays },
   { id: 'visao-geral', label: 'Visão Geral', icon: LayoutDashboard },
-  { id: 'membros', label: 'Membros', icon: Users },
+  { id: 'membros', label: 'Cadastro da Família', icon: Users },
   { id: 'frequencia', label: 'Frequência', icon: ClipboardCheck },
   { id: 'aniversariantes', label: 'Aniversariantes', icon: Cake },
+  { id: 'relatorios', label: 'Relatórios', icon: FileText },
 ];
 
 export function GuideHubView({
@@ -604,6 +608,23 @@ export function GuideHubView({
           onCopySuccess={(msg) => onNotify?.(msg)}
           isAdmin={isAdmin}
           onOpenMembers={() => handleOpenMembersInternal()}
+        />
+      )}
+
+      {/* TAB 6: Relatórios Personalizados */}
+      {activeTab === 'relatorios' && (
+        <GuideCustomReportsTab
+          calendarYear={calendarYear}
+          groupName={groupName}
+          couples={couples}
+          birthdays={birthdays}
+          events={events}
+          attendance={attendance}
+          monthlyThemes={monthlyThemes}
+          monthThemesMap={settings.monthThemes}
+          leadership={leadership}
+          actions={actions}
+          onNotify={onNotify}
         />
       )}
     </div>

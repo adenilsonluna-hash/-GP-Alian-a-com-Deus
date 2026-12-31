@@ -458,7 +458,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     next();
   };
 
-  const requireAdminOrTabAutonomy = (requiredTab: 'whatsapp') => {
+  const requireAdminOrTabAutonomy = (requiredTab: 'whatsapp' | 'roleta') => {
     return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       const bearer = extractBearerToken(req);
       if (adminAuthStore.verifySessionToken(bearer)) {
@@ -473,6 +473,10 @@ export function createApiApp(options?: { dataDir?: string }): Express {
       const verified = await userAccessStore.resolveVerifiedSessionWithAccess(bearer || cookieToken);
       if (verified.valid && verified.user.allowedTabs?.includes(requiredTab)) {
         next();
+        return;
+      }
+      if (!hasTrustedCsrfSignal(req)) {
+        res.status(403).json({ error: 'Origem da solicitação não autorizada.' });
         return;
       }
       const accessConfig = await userAccessStore.loadAuthoritativeAccessConfig();
@@ -491,6 +495,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
   const aiRoletaRateLimit = createIpRateLimiter(15, 5 * 60 * 1000);
   const bibleSearchRateLimit = createIpRateLimiter(60, 60 * 1000);
   const userMemberLoginRateLimit = createIpRateLimiter(25, 10 * 60 * 1000);
+  const adminSetupRateLimit = createIpRateLimiter(10, 10 * 60 * 1000);
 
   let cachedAraBibleMeta: { id: string; name: string; copyright: string } | null = null;
   const serverChapterCache = new Map<
@@ -561,7 +566,7 @@ export function createApiApp(options?: { dataDir?: string }): Express {
     res.json(adminAuthStore.getStatus());
   });
 
-  app.post('/api/admin/auth/setup', (req: Request, res: Response) => {
+  app.post('/api/admin/auth/setup', adminSetupRateLimit, (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
@@ -846,7 +851,11 @@ export function createApiApp(options?: { dataDir?: string }): Express {
   });
 
   // --- Roda da Verdade: AI Question Generation (Gemini Interactions API) ---
-  app.post('/api/roleta/generate-questions', aiRoletaRateLimit, async (req: Request, res: Response) => {
+  app.post(
+    '/api/roleta/generate-questions',
+    requireAdminOrTabAutonomy('roleta'),
+    aiRoletaRateLimit,
+    async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') {
       res.status(400).json({ error: 'Corpo da requisição inválido.' });

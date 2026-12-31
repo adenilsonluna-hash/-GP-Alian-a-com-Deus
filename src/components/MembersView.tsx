@@ -21,7 +21,6 @@ import {
   SlidersHorizontal,
   Trash2,
   Unlink,
-  User,
   UserPlus,
   Users,
   X,
@@ -111,7 +110,6 @@ interface FamilyDraftRow {
 }
 
 interface CoupleFormState {
-  registrationMode: 'couple' | 'individual';
   spouse1Code: string;
   spouse1Name: string;
   spouse1BirthDate: string;
@@ -141,12 +139,8 @@ const RELATIONSHIP_OPTIONS = [
   'Familiar',
 ];
 
-function createEmptyForm(
-  nextCodes: [string, string],
-  mode: 'couple' | 'individual' = 'couple'
-): CoupleFormState {
+function createEmptyForm(nextCodes: [string, string]): CoupleFormState {
   return {
-    registrationMode: mode,
     spouse1Code: nextCodes[0],
     spouse1Name: '',
     spouse1BirthDate: '',
@@ -183,11 +177,9 @@ function coupleToFormState(
   const resolvedS1Code = spouse1Code || fallbackCodes[0];
   const resolvedS2Code = spouse2Code || fallbackCodes[1];
   const resolvedStatus = getCoupleEffectiveStatus(couple);
-  const isLinked = isCoupleRecordLinked(couple);
 
   if (couple.spouse1 || couple.spouse2) {
     return {
-      registrationMode: isLinked ? 'couple' : 'individual',
       spouse1Code: resolvedS1Code,
       spouse1Name: couple.spouse1?.name ?? '',
       spouse1BirthDate: formatFullBirthDateBr(couple.spouse1?.birthDate),
@@ -210,7 +202,6 @@ function coupleToFormState(
 
   const split = splitCoupleSpouseNames(couple.names);
   return {
-    registrationMode: split.spouse2Name ? 'couple' : 'individual',
     spouse1Code: resolvedS1Code,
     spouse1Name: split.spouse1Name || couple.names,
     spouse1BirthDate: '',
@@ -343,14 +334,14 @@ export function MembersView({
         couples,
         editingId,
         'spouse1',
-        form.registrationMode === 'couple' && form.spouse2Name.trim() ? form.spouse2Code : undefined
+        form.spouse2Name.trim() ? form.spouse2Code : undefined
       ),
-    [form.spouse1Code, form.spouse2Code, form.spouse2Name, form.registrationMode, couples, editingId]
+    [form.spouse1Code, form.spouse2Code, form.spouse2Name, couples, editingId]
   );
 
   const spouse2CodeCheck = useMemo(
     () =>
-      form.registrationMode === 'couple' && form.spouse2Name.trim()
+      form.spouse2Name.trim()
         ? validateRegistrationCode(
             form.spouse2Code,
             couples,
@@ -359,7 +350,7 @@ export function MembersView({
             form.spouse1Code
           )
         : null,
-    [form.spouse2Code, form.spouse2Name, form.spouse1Code, form.registrationMode, couples, editingId]
+    [form.spouse2Code, form.spouse2Name, form.spouse1Code, couples, editingId]
   );
 
   const participationByCouple = useMemo(() => {
@@ -459,9 +450,8 @@ export function MembersView({
     if (form.address.trim()) count++;
     if (form.weddingDate.trim()) count++;
     if (form.notes.trim()) count++;
-    count += form.familyMembers.length;
     return count;
-  }, [form.address, form.weddingDate, form.notes, form.familyMembers.length]);
+  }, [form.address, form.weddingDate, form.notes]);
 
   const handleOpenLinkPanelFor = (memberId?: string) => {
     setLinkPanelOpen(true);
@@ -515,7 +505,6 @@ export function MembersView({
   };
 
   const handleAddFamilyRow = () => {
-    setShowExtras(true);
     setForm((prev) => ({
       ...prev,
       familyMembers: [
@@ -551,10 +540,10 @@ export function MembersView({
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const s1Name = form.spouse1Name.trim();
-    const s2Name = form.registrationMode === 'couple' ? form.spouse2Name.trim() : '';
+    const s2Name = form.spouse2Name.trim();
 
     if (s1Name.length < 2) {
-      setError('Informe o nome completo do 1º membro (esposo ou esposa).');
+      setError('Informe o nome completo do 1º responsável / titular da família.');
       spouse1InputRef.current?.focus();
       return;
     }
@@ -740,16 +729,16 @@ export function MembersView({
     >
       {/* Top Dashboard Summary */}
       <TabDashboardSummary
-        ariaLabel="Resumo do cadastro de membros"
+        ariaLabel="Resumo do cadastro da família"
         testId="members-dashboard-summary"
         headerLeft={
           <span className="tabular-nums">
             <strong className="font-semibold text-[#7a540e] dark:text-[#f5dc8e]">
-              Resumo de Membros
+              Cadastro da Família
             </strong>
             <span aria-hidden="true"> · </span>
             <span>
-              Próximos códigos individuais: #{nextAutoCodes[0]} e #{nextAutoCodes[1]}
+              Próximos códigos: #{nextAutoCodes[0]} e #{nextAutoCodes[1]}
             </span>
           </span>
         }
@@ -762,10 +751,10 @@ export function MembersView({
                 onClick={() =>
                   linkPanelOpen ? setLinkPanelOpen(false) : handleOpenLinkPanelFor()
                 }
-                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#b88928] bg-[#fbf4e1] px-3 py-1.5 text-xs font-semibold text-[#7a540e] transition-colors hover:bg-[#f4e4bc] dark:border-[#d9b24c] dark:bg-[#1a1406] dark:text-[#f5dc8e] dark:hover:bg-[#2a200a]"
+                className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#d6c39a] bg-[#faf7f0] px-3 py-1.5 text-xs font-medium text-[#7a540e] transition-colors hover:border-[#8f6f22] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c]"
               >
                 <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{linkPanelOpen ? 'Fechar vínculo' : 'Vincular membros em casal'}</span>
+                <span>{linkPanelOpen ? 'Fechar união' : 'Unir dois cadastros'}</span>
               </button>
             )}
             <button
@@ -783,7 +772,7 @@ export function MembersView({
               {isFormCollapsed ? (
                 <>
                   <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Novo cadastro</span>
+                  <span>Nova família</span>
                 </>
               ) : (
                 <>
@@ -797,32 +786,26 @@ export function MembersView({
         items={[
           {
             id: 'active-couples',
-            label: 'Casais ativos',
-            value: peopleCounts.activeLinkedCouplesCount,
+            label: 'Famílias ativas',
+            value: peopleCounts.activeCouplesCount,
             suffix:
-              peopleCounts.individualMembersCount > 0
-                ? `+ ${peopleCounts.individualMembersCount} indiv.`
-                : peopleCounts.inactiveCouplesCount > 0
-                  ? `/ ${peopleCounts.couplesCount}`
-                  : undefined,
+              peopleCounts.inactiveCouplesCount > 0
+                ? `/ ${peopleCounts.couplesCount}`
+                : undefined,
             subtext:
               peopleCounts.inactiveCouplesCount === 0
-                ? 'Todos contabilizados nos indicadores'
-                : `${peopleCounts.inactiveCouplesCount} afastado(s)/inativo(s) fora dos ativos`,
+                ? `${peopleCounts.activeLinkedCouplesCount} casal(is) · todos contabilizados`
+                : `${peopleCounts.inactiveCouplesCount} afastada(s)/inativa(s)`,
             tone: 'gold',
             testId: 'members-metric-couples',
           },
           {
             id: 'total-people',
-            label: 'Membros cadastrados',
-            value: peopleCounts.activeMembersCount,
-            suffix:
-              peopleCounts.spousesCount !== peopleCounts.activeMembersCount
-                ? `/ ${peopleCounts.spousesCount}`
-                : undefined,
-            subtext: `${peopleCounts.activeMembersCount} ativos com código${
+            label: 'Integrantes cadastrados',
+            value: peopleCounts.activeMembersCount + peopleCounts.familyMembersCount,
+            subtext: `${peopleCounts.activeMembersCount} adulto(s) ativo(s)${
               peopleCounts.familyMembersCount > 0
-                ? ` · ${peopleCounts.familyMembersCount} familiares`
+                ? ` · ${peopleCounts.familyMembersCount} filho(s)/familiar(es)`
                 : ''
             }`,
             tone: 'neutral',
@@ -844,19 +827,19 @@ export function MembersView({
             subtext:
               statusCounts.atencao > 0
                 ? 'Acompanhar frequência e acolhimento'
-                : 'Todos os ativos com boa assiduidade',
+                : 'Todas as famílias ativas com boa assiduidade',
             tone: 'amber',
             testId: 'members-metric-phones',
           },
         ]}
         progress={{
-          label: 'Registros ativos no grupo',
+          label: 'Famílias ativas no grupo',
           valueText: `${peopleCounts.activeCouplesCount} de ${peopleCounts.couplesCount} (${activeCouplesPct}%)`,
           percent: activeCouplesPct,
         }}
       />
 
-      {/* Central Única de Membros e Casais — Cross-tab Sync Banner */}
+      {/* Central Única de Cadastro da Família — Cross-tab Sync Banner */}
       <div
         data-testid="members-central-sync-banner"
         className="flex flex-col gap-2.5 rounded-xl border border-[#e3d7be] bg-[#faf7f0] px-4 py-3 text-xs text-[#4f483b] sm:flex-row sm:items-center sm:justify-between dark:border-[#3b2f13] dark:bg-[#080704] dark:text-[#c8bfa8]"
@@ -868,10 +851,10 @@ export function MembersView({
           />
           <p className="leading-relaxed">
             <strong className="font-semibold text-[#1e1b14] dark:text-[#f5dc8e]">
-              Gestão Integrada de Membros e Casais:
+              Cadastro Único da Família:
             </strong>{' '}
-            cadastre membros individuais, vincule marido e esposa mantendo os códigos individuais e
-            atualize a situação — tudo reflete automaticamente no{' '}
+            registre o titular, cônjuge (se houver) e filhos/familiares em uma única ficha com nome
+            completo — tudo sincroniza automaticamente com{' '}
             <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
               Painel do Guia
             </strong>
@@ -1093,10 +1076,11 @@ export function MembersView({
         </section>
       )}
 
-      {/* Top Quick-Registration Bar (Couple or Individual Member) */}
+      {/* Unified Single Registration Card — Cadastro da Família */}
       {!isFormCollapsed && (
         <section
           aria-labelledby="member-form-title"
+          data-testid="family-registration-form"
           className={`rounded-[14px] border bg-white p-4 transition-colors sm:p-5 dark:bg-black ${
             editingId
               ? 'border-[#b88928] dark:border-[#d9b24c]'
@@ -1104,62 +1088,17 @@ export function MembersView({
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div>
               <h2
                 id="member-form-title"
                 className="font-serif-display text-xl font-bold text-[#7a540e] dark:text-[#f5dc8e]"
               >
-                {editingId
-                  ? form.registrationMode === 'couple'
-                    ? 'Editando casal'
-                    : 'Editando membro individual'
-                  : 'Cadastro de membro / casal'}
+                {editingId ? 'Editando Cadastro da Família' : 'Cadastro da Família'}
               </h2>
-
-              <div
-                role="group"
-                aria-label="Tipo de vínculo do cadastro"
-                className="inline-flex items-center rounded-lg border border-[#d6c39a] bg-[#faf7f0] p-0.5 dark:border-[#3a2d10] dark:bg-black"
-              >
-                <button
-                  type="button"
-                  data-testid="form-mode-couple"
-                  aria-pressed={form.registrationMode === 'couple'}
-                  onClick={() =>
-                    setForm((prev) => ({ ...prev, registrationMode: 'couple' }))
-                  }
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    form.registrationMode === 'couple'
-                      ? 'bg-[#d9b24c] text-black'
-                      : 'text-[#5c5342] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:text-[#f5efe0]'
-                  }`}
-                >
-                  <Users className="h-3 w-3" aria-hidden="true" />
-                  <span>Casal vinculado</span>
-                </button>
-                <button
-                  type="button"
-                  data-testid="form-mode-individual"
-                  aria-pressed={form.registrationMode === 'individual'}
-                  onClick={() =>
-                    setForm((prev) => ({
-                      ...prev,
-                      registrationMode: 'individual',
-                      spouse2Name: '',
-                      spouse2BirthDate: '',
-                      spouse2Phone: '',
-                    }))
-                  }
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    form.registrationMode === 'individual'
-                      ? 'bg-[#d9b24c] text-black'
-                      : 'text-[#5c5342] hover:text-[#1e1b14] dark:text-[#c8bfa8] dark:hover:text-[#f5efe0]'
-                  }`}
-                >
-                  <User className="h-3 w-3" aria-hidden="true" />
-                  <span>Membro individual</span>
-                </button>
-              </div>
+              <p className="mt-0.5 text-xs text-[#6f6655] dark:text-[#a69d88]">
+                Cadastro único: informe o nome completo do 1º responsável e, se houver, do cônjuge e
+                dos filhos/familiares.
+              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
@@ -1228,9 +1167,9 @@ export function MembersView({
           </div>
 
           <form onSubmit={handleSubmit} noValidate className="space-y-3">
-            {/* Compact Stacked-Linked Spouse Inputs (1º Membro + 2º Membro) */}
+            {/* Unified Family Heads (1º Responsável obrigatório + 2º Cônjuge opcional no mesmo formulário) */}
             <div className="divide-y divide-[#ece3cf] rounded-xl border border-[#e3d7be] bg-[#faf7f0] dark:divide-[#241c0b] dark:border-[#2f2510] dark:bg-[#040404]">
-              {/* Spouse 1 Row */}
+              {/* 1º Responsável / Titular */}
               <div className="p-3">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
                   <div className="sm:col-span-2">
@@ -1238,7 +1177,7 @@ export function MembersView({
                       htmlFor="member-spouse1-code"
                       className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
                     >
-                      Cód. 1º Membro
+                      Cód. 1º Titular
                     </label>
                     <input
                       id="member-spouse1-code"
@@ -1254,8 +1193,8 @@ export function MembersView({
                         if (error) setError('');
                       }}
                       placeholder={nextAutoCodes[0]}
-                      aria-label="Código numérico individual do 1º membro"
-                      title="Código numérico individual do 1º membro (ex.: 001)"
+                      aria-label="Código numérico do 1º titular"
+                      title="Código numérico do 1º titular (ex.: 001)"
                       className="h-9 w-full rounded-lg border border-[#caa655] bg-white px-2.5 text-center font-mono text-xs font-bold tracking-wider text-[#7a540e] tabular-nums placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#5a4518] dark:bg-black dark:text-[#f5dc8e] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                     />
                   </div>
@@ -1265,7 +1204,7 @@ export function MembersView({
                       htmlFor="member-spouse1-name"
                       className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
                     >
-                      1º Membro — Esposo(a) *
+                      1º Responsável / Titular — Nome Completo *
                     </label>
                     <input
                       ref={spouse1InputRef}
@@ -1276,7 +1215,7 @@ export function MembersView({
                         setForm({ ...form, spouse1Name: e.target.value });
                         if (error) setError('');
                       }}
-                      placeholder="Ex: Adenilson de Lima"
+                      placeholder="Ex: Adenilson de Lima Silva"
                       className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-sm text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                     />
                   </div>
@@ -1306,7 +1245,7 @@ export function MembersView({
                         className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                       />
                       <CalendarToggleIcon
-                        label="Exibir aniversário do 1º membro no calendário"
+                        label="Exibir aniversário do 1º titular no calendário"
                         value={form.spouse1ShowBirthday}
                         onChange={(val) => setForm({ ...form, spouse1ShowBirthday: val })}
                       />
@@ -1338,114 +1277,206 @@ export function MembersView({
                 )}
               </div>
 
-              {/* Spouse 2 Row (shown in Couple mode) */}
-              {form.registrationMode === 'couple' && (
-                <div className="p-3">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
-                    <div className="sm:col-span-2">
-                      <label
-                        htmlFor="member-spouse2-code"
-                        className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
-                      >
-                        Cód. 2º Membro
-                      </label>
+              {/* 2º Cônjuge / Esposo(a) (Sempre disponível no cadastro único — opcional) */}
+              <div className="p-3">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="member-spouse2-code"
+                      className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
+                    >
+                      Cód. Cônjuge
+                    </label>
+                    <input
+                      id="member-spouse2-code"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={REGISTRATION_CODE_MAX_DIGITS}
+                      value={form.spouse2Code}
+                      onChange={(e) => {
+                        const digits = sanitizeNumericCodeInput(e.target.value);
+                        setSpouse2CodeEdited(true);
+                        setForm((prev) => ({ ...prev, spouse2Code: digits }));
+                        if (error) setError('');
+                      }}
+                      placeholder={nextAutoCodes[1]}
+                      aria-label="Código numérico do cônjuge"
+                      title="Código numérico do cônjuge (usado quando o nome for preenchido)"
+                      className="h-9 w-full rounded-lg border border-[#caa655] bg-white px-2.5 text-center font-mono text-xs font-bold tracking-wider text-[#7a540e] tabular-nums placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#5a4518] dark:bg-black dark:text-[#f5dc8e] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <label
+                      htmlFor="member-spouse2-name"
+                      className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
+                    >
+                      Cônjuge / Esposo(a) — Nome Completo (opcional)
+                    </label>
+                    <input
+                      id="member-spouse2-name"
+                      type="text"
+                      value={form.spouse2Name}
+                      onChange={(e) => setForm({ ...form, spouse2Name: e.target.value })}
+                      placeholder="Deixe em branco se não houver cônjuge"
+                      className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-sm text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="member-spouse2-birth"
+                      className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                    >
+                      Nascimento
+                    </label>
+                    <div className="flex items-center gap-1.5">
                       <input
-                        id="member-spouse2-code"
+                        id="member-spouse2-birth"
                         type="text"
                         inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={REGISTRATION_CODE_MAX_DIGITS}
-                        value={form.spouse2Code}
+                        maxLength={10}
+                        placeholder="DD/MM/AAAA"
+                        value={form.spouse2BirthDate}
                         onChange={(e) => {
-                          const digits = sanitizeNumericCodeInput(e.target.value);
-                          setSpouse2CodeEdited(true);
-                          setForm((prev) => ({ ...prev, spouse2Code: digits }));
+                          setForm({
+                            ...form,
+                            spouse2BirthDate: formatBirthDateByMode(e.target.value, 'full'),
+                          });
                           if (error) setError('');
                         }}
-                        placeholder={nextAutoCodes[1]}
-                        aria-label="Código numérico individual do 2º membro"
-                        title="Código numérico individual do 2º membro (ex.: 002)"
-                        className="h-9 w-full rounded-lg border border-[#caa655] bg-white px-2.5 text-center font-mono text-xs font-bold tracking-wider text-[#7a540e] tabular-nums placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#5a4518] dark:bg-black dark:text-[#f5dc8e] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                        className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
                       />
-                    </div>
-
-                    <div className="sm:col-span-4">
-                      <label
-                        htmlFor="member-spouse2-name"
-                        className="mb-1 block text-[11px] font-medium text-[#8a6010] dark:text-[#d9b24c]"
-                      >
-                        2º Membro — Cônjuge (vinculado)
-                      </label>
-                      <input
-                        id="member-spouse2-name"
-                        type="text"
-                        value={form.spouse2Name}
-                        onChange={(e) => setForm({ ...form, spouse2Name: e.target.value })}
-                        placeholder="Ex: Nauara Sousa"
-                        className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-sm text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-3">
-                      <label
-                        htmlFor="member-spouse2-birth"
-                        className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
-                      >
-                        Nascimento
-                      </label>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          id="member-spouse2-birth"
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={10}
-                          placeholder="DD/MM/AAAA"
-                          value={form.spouse2BirthDate}
-                          onChange={(e) => {
-                            setForm({
-                              ...form,
-                              spouse2BirthDate: formatBirthDateByMode(e.target.value, 'full'),
-                            });
-                            if (error) setError('');
-                          }}
-                          className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
-                        />
-                        <CalendarToggleIcon
-                          label="Exibir aniversário do 2º membro no calendário"
-                          value={form.spouse2ShowBirthday}
-                          onChange={(val) => setForm({ ...form, spouse2ShowBirthday: val })}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="sm:col-span-3">
-                      <label
-                        htmlFor="member-spouse2-phone"
-                        className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
-                      >
-                        WhatsApp
-                      </label>
-                      <input
-                        id="member-spouse2-phone"
-                        type="tel"
-                        value={form.spouse2Phone}
-                        onChange={(e) => setForm({ ...form, spouse2Phone: e.target.value })}
-                        placeholder="(00) 90000-0000"
-                        className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                      <CalendarToggleIcon
+                        label="Exibir aniversário do cônjuge no calendário"
+                        value={form.spouse2ShowBirthday}
+                        onChange={(val) => setForm({ ...form, spouse2ShowBirthday: val })}
                       />
                     </div>
                   </div>
-                  {spouse2CodeCheck?.duplicateCoupleName && (
-                    <p className="mt-1.5 text-[11px] text-[#b45309] dark:text-[#ffc069]">
-                      Código {spouse2CodeCheck.formatted} já está em uso por{' '}
-                      {spouse2CodeCheck.duplicateCoupleName}.
-                    </p>
-                  )}
+
+                  <div className="sm:col-span-3">
+                    <label
+                      htmlFor="member-spouse2-phone"
+                      className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
+                    >
+                      WhatsApp
+                    </label>
+                    <input
+                      id="member-spouse2-phone"
+                      type="tel"
+                      value={form.spouse2Phone}
+                      onChange={(e) => setForm({ ...form, spouse2Phone: e.target.value })}
+                      placeholder="(00) 90000-0000"
+                      className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                    />
+                  </div>
                 </div>
-              )}
+                {spouse2CodeCheck?.duplicateCoupleName && (
+                  <p className="mt-1.5 text-[11px] text-[#b45309] dark:text-[#ffc069]">
+                    Código {spouse2CodeCheck.formatted} já está em uso por{' '}
+                    {spouse2CodeCheck.duplicateCoupleName}.
+                  </p>
+                )}
+              </div>
+
+              {/* Filhos e Familiares — Sempre acessível no Cadastro da Família */}
+              <div className="p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="font-semibold text-[#8a6010] dark:text-[#d9b24c]">
+                      Filhos e familiares ({form.familyMembers.length})
+                    </span>
+                    <span className="text-[#7c725e] dark:text-[#8a816e]">
+                      · Informe o nome completo de cada filho ou familiar do lar
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="add-family-member-btn"
+                    onClick={handleAddFamilyRow}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#d6c39a] bg-white px-2.5 py-1 text-[11px] font-medium text-[#7a540e] transition-colors hover:border-[#8f6f22] hover:bg-[#faf4e4] dark:border-[#4a3a14] dark:bg-black dark:text-[#f5dc8e] dark:hover:border-[#d9b24c] dark:hover:bg-[#1a150a]"
+                  >
+                    <Plus className="h-3 w-3" aria-hidden="true" />
+                    <span>Adicionar familiar</span>
+                  </button>
+                </div>
+
+                {form.familyMembers.length > 0 && (
+                  <div className="mt-2.5 space-y-2">
+                    {form.familyMembers.map((fm, idx) => (
+                      <div
+                        key={fm.id}
+                        className="grid grid-cols-1 items-center gap-2 sm:grid-cols-12"
+                      >
+                        <div className="sm:col-span-5">
+                          <input
+                            aria-label={`Nome completo do familiar ${idx + 1}`}
+                            type="text"
+                            value={fm.name}
+                            onChange={(e) =>
+                              handleUpdateFamilyRow(fm.id, { name: e.target.value })
+                            }
+                            placeholder="Nome completo do filho/familiar"
+                            className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <select
+                            aria-label={`Parentesco do familiar ${idx + 1}`}
+                            value={fm.relationship}
+                            onChange={(e) =>
+                              handleUpdateFamilyRow(fm.id, { relationship: e.target.value })
+                            }
+                            className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
+                          >
+                            {RELATIONSHIP_OPTIONS.map((rel) => (
+                              <option key={rel} value={rel}>
+                                {rel}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-1.5 sm:col-span-4">
+                          <input
+                            aria-label={`Nascimento do familiar ${idx + 1}`}
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={10}
+                            placeholder="DD/MM/AAAA"
+                            value={fm.birthDate}
+                            onChange={(e) =>
+                              handleUpdateFamilyRow(fm.id, {
+                                birthDate: formatBirthDateByMode(e.target.value, 'full'),
+                              })
+                            }
+                            className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
+                          />
+                          <CalendarToggleIcon
+                            label={`Exibir aniversário do familiar ${idx + 1} no calendário`}
+                            value={fm.showBirthdayInCalendar}
+                            onChange={(val) =>
+                              handleUpdateFamilyRow(fm.id, { showBirthdayInCalendar: val })
+                            }
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFamilyRow(fm.id)}
+                            aria-label={`Remover familiar ${fm.name || idx + 1}`}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#e3d7be] text-[#7c725e] transition-colors hover:border-[#d97706] hover:text-[#b45309] dark:border-[#2f2510] dark:text-[#a69d88] dark:hover:border-[#ff9a1f]/60 dark:hover:text-[#ffc069]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Expandable Extra Details (Address, Wedding, Notes, Children/Family — NO codes for family) */}
+            {/* Expandable Extra Details (Address, Wedding, Notes) */}
             {showExtras && (
               <div className="space-y-3 border-t border-[#ece3cf] pt-3 dark:border-[#2c220d]">
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
@@ -1471,7 +1502,7 @@ export function MembersView({
                       htmlFor="member-wedding-date"
                       className="mb-1 block text-[11px] font-medium text-[#6f6655] dark:text-[#c8bfa8]"
                     >
-                      Casamento
+                      Data de casamento (opcional)
                     </label>
                     <div className="flex items-center gap-1.5">
                       <input
@@ -1515,99 +1546,6 @@ export function MembersView({
                     />
                   </div>
                 </div>
-
-                {/* Compact Children / Family Rows (explicitly no registration code) */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-[11px]">
-                      <span className="font-medium text-[#8a6010] dark:text-[#d9b24c]">
-                        Filhos e familiares ({form.familyMembers.length})
-                      </span>
-                      <span className="text-[#7c725e] dark:text-[#8a816e]">
-                        · Não precisam de código
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleAddFamilyRow}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#d6c39a] px-2.5 py-1 text-[11px] font-medium text-[#7a540e] transition-colors hover:border-[#8f6f22] hover:bg-[#faf4e4] dark:border-[#4a3a14] dark:text-[#f5dc8e] dark:hover:border-[#d9b24c] dark:hover:bg-transparent dark:hover:text-[#fff6dc]"
-                    >
-                      <Plus className="h-3 w-3" aria-hidden="true" />
-                      <span>Adicionar familiar</span>
-                    </button>
-                  </div>
-
-                  {form.familyMembers.length > 0 && (
-                    <div className="space-y-2">
-                      {form.familyMembers.map((fm, idx) => (
-                        <div
-                          key={fm.id}
-                          className="grid grid-cols-1 items-center gap-2 sm:grid-cols-12"
-                        >
-                          <div className="sm:col-span-5">
-                            <input
-                              aria-label={`Nome do familiar ${idx + 1}`}
-                              type="text"
-                              value={fm.name}
-                              onChange={(e) =>
-                                handleUpdateFamilyRow(fm.id, { name: e.target.value })
-                              }
-                              placeholder="Nome do filho/familiar"
-                              className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-3 text-xs text-[#1e1b14] placeholder:text-[#9c927d] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
-                            />
-                          </div>
-                          <div className="sm:col-span-3">
-                            <select
-                              aria-label={`Parentesco do familiar ${idx + 1}`}
-                              value={fm.relationship}
-                              onChange={(e) =>
-                                handleUpdateFamilyRow(fm.id, { relationship: e.target.value })
-                              }
-                              className="h-9 w-full rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:focus:border-[#d9b24c]"
-                            >
-                              {RELATIONSHIP_OPTIONS.map((rel) => (
-                                <option key={rel} value={rel}>
-                                  {rel}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="flex items-center gap-1.5 sm:col-span-4">
-                            <input
-                              aria-label={`Nascimento do familiar ${idx + 1}`}
-                              type="text"
-                              inputMode="numeric"
-                              maxLength={10}
-                              placeholder="DD/MM/AAAA"
-                              value={fm.birthDate}
-                              onChange={(e) =>
-                                handleUpdateFamilyRow(fm.id, {
-                                  birthDate: formatBirthDateByMode(e.target.value, 'full'),
-                                })
-                              }
-                              className="h-9 w-full min-w-0 rounded-lg border border-[#d6c39a] bg-white px-2.5 text-xs text-[#1e1b14] placeholder:text-[#9c927d] tabular-nums focus:border-[#8f6f22] focus:outline-none dark:border-[#3f3112] dark:bg-black dark:text-[#f5efe0] dark:placeholder:text-[#7c7361] dark:focus:border-[#d9b24c]"
-                            />
-                            <CalendarToggleIcon
-                              label={`Exibir aniversário do familiar ${idx + 1} no calendário`}
-                              value={fm.showBirthdayInCalendar}
-                              onChange={(val) =>
-                                handleUpdateFamilyRow(fm.id, { showBirthdayInCalendar: val })
-                              }
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFamilyRow(fm.id)}
-                              aria-label={`Remover familiar ${fm.name || idx + 1}`}
-                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#e3d7be] text-[#7c725e] transition-colors hover:border-[#d97706] hover:text-[#b45309] dark:border-[#2f2510] dark:text-[#a69d88] dark:hover:border-[#ff9a1f]/60 dark:hover:text-[#ffc069]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
             )}
 
@@ -1629,8 +1567,8 @@ export function MembersView({
                   <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
                     {showExtras
-                      ? 'Ocultar dados extras'
-                      : 'Mais dados (endereço, casamento, filhos)'}
+                      ? 'Ocultar endereço e casamento'
+                      : 'Endereço, casamento e observações'}
                   </span>
                   {extrasSummaryCount > 0 && (
                     <span className="text-[#8a6010] tabular-nums dark:text-[#d9b24c]">
@@ -1662,6 +1600,7 @@ export function MembersView({
                 )}
                 <button
                   type="submit"
+                  data-testid="submit-family-btn"
                   className="inline-flex min-h-[38px] items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[#d9b24c] px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[#f2d98c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5dc8e]"
                 >
                   {editingId ? (
@@ -1672,11 +1611,7 @@ export function MembersView({
                   ) : (
                     <>
                       <UserPlus className="h-4 w-4" aria-hidden="true" />
-                      <span>
-                        {form.registrationMode === 'couple'
-                          ? 'Adicionar casal'
-                          : 'Adicionar membro'}
-                      </span>
+                      <span>Cadastrar família</span>
                     </>
                   )}
                 </button>
@@ -1726,11 +1661,11 @@ export function MembersView({
                 id="member-directory-title"
                 className="font-serif-display text-xl font-bold text-[#7a540e] dark:text-[#f5dc8e]"
               >
-                Relação de membros e casais
+                Famílias cadastradas
               </h2>
               <span className="text-xs text-[#6f6655] tabular-nums dark:text-[#a69d88]">
                 {filteredCouples.length}{' '}
-                {filteredCouples.length === 1 ? 'registro exibido' : 'registros exibidos'}
+                {filteredCouples.length === 1 ? 'família exibida' : 'famílias exibidas'}
               </span>
             </div>
 
@@ -1839,29 +1774,20 @@ export function MembersView({
           </div>
           </div>
 
-          {/* Unified Status & Link Filters (Migrated from Gestão dos Casais) */}
+          {/* Unified Status Filters */}
           <div
             role="group"
-            aria-label="Filtrar membros e casais por situação"
+            aria-label="Filtrar famílias por situação"
             className="flex flex-wrap items-center gap-1.5"
           >
             {(
               [
-                { id: 'all', label: 'Todos', count: statusCounts.all },
-                { id: 'ativo', label: 'Ativos', count: statusCounts.ativo },
-                { id: 'novo', label: 'Novos', count: statusCounts.novo },
+                { id: 'all', label: 'Todas', count: statusCounts.all },
+                { id: 'ativo', label: 'Ativas', count: statusCounts.ativo },
+                { id: 'novo', label: 'Novas', count: statusCounts.novo },
                 { id: 'visitante', label: 'Visitantes', count: statusCounts.visitante },
                 { id: 'atencao', label: 'Em atenção', count: statusCounts.atencao },
-                ...(statusCounts.individual > 0
-                  ? [
-                      {
-                        id: 'individual' as MemberListFilter,
-                        label: 'Individuais',
-                        count: statusCounts.individual,
-                      },
-                    ]
-                  : []),
-                { id: 'afastado', label: 'Inativos / Afastados', count: statusCounts.afastado },
+                { id: 'afastado', label: 'Inativas / Afastadas', count: statusCounts.afastado },
               ] as { id: MemberListFilter; label: string; count: number }[]
             ).map((tab) => {
               const active = statusFilter === tab.id;
@@ -1899,7 +1825,7 @@ export function MembersView({
             className="hidden grid-cols-12 items-center gap-3 border-b border-[#ece3cf] bg-[#faf7f0] px-5 py-2 text-[11px] font-medium text-[#6f6655] lg:grid dark:border-[#2c220d] dark:bg-[#050505] dark:text-[#a69d88]"
           >
             <div className="grid grid-cols-9 items-center gap-3 lg:col-span-8">
-              <div className="col-span-5">Cód. · Membros e vínculo</div>
+              <div className="col-span-5">Cód. · Integrantes da família (nome completo)</div>
               <div className="col-span-2">Nascimento</div>
               <div className="col-span-2">WhatsApp</div>
             </div>
@@ -1908,17 +1834,17 @@ export function MembersView({
           </div>
         )}
 
-        {/* Linked Couple Rows List */}
+        {/* Family Rows List */}
         {filteredCouples.length === 0 ? (
           <div className="px-6 py-12 text-center">
             <Users className="mx-auto h-7 w-7 text-[#8f6f22]" aria-hidden="true" />
             <p className="mt-2 text-sm font-medium text-[#1e1b14] dark:text-[#f5efe0]">
-              Nenhum casal encontrado.
+              Nenhuma família encontrada.
             </p>
             <p className="mt-1 text-xs text-[#6f6655] dark:text-[#a69d88]">
               {search || statusFilter !== 'all'
                 ? 'Tente limpar a busca ou mudar o filtro de situação.'
-                : 'Use o cadastro acima para adicionar o primeiro casal do grupo.'}
+                : 'Use o Cadastro da Família acima para adicionar a primeira família do grupo.'}
             </p>
           </div>
         ) : (
@@ -1960,19 +1886,16 @@ export function MembersView({
               const resolvedGroupStatus = getCoupleEffectiveStatus(couple);
 
               const familyCount = couple.familyMembers?.length ?? 0;
-
+              const totalFamilyPeople = (spouse2Name ? 2 : 1) + familyCount;
               const coupleMetaParts: string[] = [];
-              coupleMetaParts.push(isLinked ? 'Casal vinculado' : 'Membro individual');
+              coupleMetaParts.push(
+                `Família · ${totalFamilyPeople} ${totalFamilyPeople === 1 ? 'integrante' : 'integrantes'}`
+              );
               if (couple.joinedDate) {
                 coupleMetaParts.push(`No GP desde ${formatFullBirthDateBr(couple.joinedDate)}`);
               }
               if (couple.weddingDate) {
                 coupleMetaParts.push(`Casamento ${formatFullBirthDateBr(couple.weddingDate)}`);
-              }
-              if (familyCount > 0) {
-                coupleMetaParts.push(
-                  `+${familyCount} ${familyCount === 1 ? 'familiar' : 'familiares'}`
-                );
               }
               if (couple.address) {
                 coupleMetaParts.push(couple.address);
@@ -2066,7 +1989,7 @@ export function MembersView({
                                   className="group flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none"
                                 >
                                   <span
-                                    className={`font-serif-display truncate text-[17px] font-bold leading-snug transition-colors ${
+                                    className={`font-serif-display break-words text-[17px] font-bold leading-snug transition-colors ${
                                       effectiveActive
                                         ? 'text-[#1e1b14] group-hover:text-[#7a540e] dark:text-[#f5dc8e] dark:group-hover:text-[#fff2c2]'
                                         : 'text-[#8c816c] line-through dark:text-[#9d9480]'
@@ -2108,17 +2031,29 @@ export function MembersView({
                         </div>
                       </div>
 
-                      {/* Quiet Linked-Couple Meta Footer */}
-                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[58px] text-[11px] text-[#6f6655] tabular-nums dark:text-[#9e9581]">
+                      {/* Inline Full Names of Children / Family Members */}
+                      {familyCount > 0 && (
+                        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[58px] text-xs text-[#4f483b] dark:text-[#cfc6b0]">
+                          <span className="font-semibold text-[#8a6010] dark:text-[#d9b24c]">
+                            Familiares:
+                          </span>
+                          <span>
+                            {(couple.familyMembers ?? [])
+                              .map((fm) => `${fm.name} (${fm.relationship})`)
+                              .join(', ')}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Quiet Family Meta Footer */}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-[58px] text-[11px] text-[#6f6655] tabular-nums dark:text-[#9e9581]">
                         {coupleMetaParts.map((partText, pIdx) => (
                           <span key={pIdx} className="inline-flex items-center gap-2">
                             {pIdx > 0 && <span aria-hidden="true">·</span>}
                             <span
-                              className={`max-w-[240px] truncate ${
+                              className={`${
                                 pIdx === 0
-                                  ? isLinked
-                                    ? 'font-medium text-[#7a540e] dark:text-[#d9b24c]'
-                                    : 'font-medium text-[#5c5342] dark:text-[#c8bfa8]'
+                                  ? 'font-medium text-[#7a540e] dark:text-[#d9b24c]'
                                   : ''
                               }`}
                             >
@@ -2304,7 +2239,7 @@ export function MembersView({
                         {/* Individual Spouses Info & Individual Attendance */}
                         <div className="space-y-2">
                           <p className="text-[11px] font-semibold text-[#8a6010] dark:text-[#d9b24c]">
-                            {isLinked ? 'Cadastros individuais do casal' : 'Cadastro individual'}
+                            Responsáveis da família
                           </p>
                           <div className="space-y-0.5">
                             <p className="font-medium text-[#1e1b14] tabular-nums dark:text-[#f5efe0]">
@@ -2369,15 +2304,16 @@ export function MembersView({
                           )}
                         </div>
 
-                        {/* Consolidated Couple & Participation Details */}
+                        {/* Consolidated Family Details */}
                         <div className="space-y-1.5">
                           <p className="text-[11px] font-semibold text-[#8a6010] dark:text-[#d9b24c]">
-                            Dados conjuntos e vínculo
+                            Dados da família
                           </p>
                           <p className="text-[11px] text-[#5c5342] dark:text-[#c8bfa8]">
-                            Vínculo:{' '}
+                            Composição:{' '}
                             <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">
-                              {isLinked ? 'Casal vinculado' : 'Membro individual'}
+                              {totalFamilyPeople}{' '}
+                              {totalFamilyPeople === 1 ? 'integrante' : 'integrantes'}
                             </strong>{' '}
                             · Situação:{' '}
                             <strong className="font-medium text-[#1e1b14] dark:text-[#f5efe0]">

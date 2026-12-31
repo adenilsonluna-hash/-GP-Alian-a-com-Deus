@@ -1859,15 +1859,15 @@ export default function App() {
     },
     guide: {
       title: `Painel do Guia · ${settings.groupName}`,
-      subtitle: 'Planejamento, visão geral, membros, frequência e aniversariantes',
+      subtitle: 'Planejamento, visão geral, cadastro da família, frequência, aniversariantes e relatórios',
     },
     analytics: {
       title: `Frequência · ${settings.groupName}`,
       subtitle: `${couples.filter((c) => isCoupleEffectivelyActive(c)).length} ativos · Chamada, histórico consolidado e assiduidade`,
     },
     members: {
-      title: `Membros · ${settings.groupName}`,
-      subtitle: `${couples.filter((c) => isCoupleEffectivelyActive(c)).length} ativos · Cadastro único de membros e gestão de casais`,
+      title: `Cadastro da Família · ${settings.groupName}`,
+      subtitle: `${couples.filter((c) => isCoupleEffectivelyActive(c)).length} famílias ativas · Cadastro unificado com titulares, cônjuges e familiares`,
     },
     whatsapp: {
       title: `Convites e Cards WhatsApp · Gemini`,

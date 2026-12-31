@@ -59,6 +59,15 @@ test('resolveSupabasePublicEnv supports SUPABASE_ANON_KEY, SUPABASE_PUBLISHABLE_
   assert.equal(fromVite.url, 'https://abcdefghijkl.supabase.co');
   assert.equal(fromVite.workspaceId, 'gp_custom');
 
+  const fromNextPublic = resolveSupabasePublicEnv({
+    NEXT_PUBLIC_SUPABASE_URL: '"https://abcdefghijkl.supabase.co/"',
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: '"sb_publishable_abcdefghijklmnopqrstuvwxyz123456"',
+    NEXT_PUBLIC_SUPABASE_WORKSPACE_ID: 'gp_vercel_group',
+  });
+  assert.equal(fromNextPublic.valid, true);
+  assert.equal(fromNextPublic.url, 'https://abcdefghijkl.supabase.co');
+  assert.equal(fromNextPublic.workspaceId, 'gp_vercel_group');
+
   const secretOnly = resolveSupabasePublicEnv({
     SUPABASE_URL: 'https://abcdefghijkl.supabase.co',
     SUPABASE_SECRET_KEY: 'sb_secret_never_exposed_12345678901234567890',

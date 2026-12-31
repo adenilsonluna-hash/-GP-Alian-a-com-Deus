@@ -1,10 +1,14 @@
 -- ============================================================================
--- GP Aliança com Deus — Script Completo para SQL Editor do Supabase
+-- GP Aliança com Deus — Script Completo e Conferido para SQL Editor do Supabase
 -- ============================================================================
 -- Seguro para executar na primeira instalação ou reexecutar em atualizações.
 -- Passos:
 --   1. No painel do Supabase, acesse SQL Editor -> New query.
 --   2. Cole todo este script e clique em Run.
+--   3. Na Vercel (Settings -> Environment Variables), garanta que existam:
+--        VITE_SUPABASE_URL (ou NEXT_PUBLIC_SUPABASE_URL / SUPABASE_URL)
+--        VITE_SUPABASE_ANON_KEY (ou NEXT_PUBLIC_SUPABASE_ANON_KEY / SUPABASE_ANON_KEY)
+--      e faça Redeploy após salvar as variáveis.
 -- ============================================================================
 
 -- 1. Tabela principal de documentos sincronizados do grupo
@@ -88,37 +92,38 @@ alter table public.gp_workspace_documents replica identity full;
 
 do $$
 begin
-  if not exists (
-    select 1
-    from pg_publication_tables
-    where pubname = 'supabase_realtime'
-      and schemaname = 'public'
-      and tablename = 'gp_workspace_documents'
-  ) then
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (
+       select 1
+       from pg_publication_tables
+       where pubname = 'supabase_realtime'
+         and schemaname = 'public'
+         and tablename = 'gp_workspace_documents'
+     ) then
     alter publication supabase_realtime add table public.gp_workspace_documents;
   end if;
 end
 $$;
 
--- 6. Permissões de schema e tabela para acesso via API do Supabase
-grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on table public.gp_workspace_documents to anon, authenticated;
+-- 6. Permissões explícitas de schema e tabela para API do Supabase
+revoke all on table public.gp_workspace_documents from public;
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on table public.gp_workspace_documents to anon, authenticated, service_role;
 
--- 7. Row Level Security (RLS) endurecida
+-- 7. Row Level Security (RLS) compatível com workspace padrão ou personalizado
+--    * Aceita qualquer workspace_id válido (ex: 'gp_alianca_default' ou o valor definido
+--      em VITE_SUPABASE_WORKSPACE_ID / SUPABASE_WORKSPACE_ID na Vercel).
+--    * Limite de 10 MB por documento JSON (suporta planejamento anual e fotos do álbum).
+--    * Bloqueia gravação de hash de senha (pinHash) na tabela pública.
+--    * DELETE restrito exclusivamente ao estado temporário 'roleta_active_round'.
 alter table public.gp_workspace_documents enable row level security;
 
--- Políticas de leitura, inserção, atualização e exclusão:
---  * Travadas exclusivamente no workspace do grupo ('gp_alianca_default'), impedindo acesso cruzado.
---  * Limite de 5 MB por documento JSON para comportar planejamento multianual e fotos do álbum com segurança.
---  * Bloqueia gravação de hash de senha (pinHash) na tabela pública.
---  * DELETE permitido exclusivamente para o estado temporário da rodada ativa da Roleta
---    ('roleta_active_round'), protegendo todos os demais 28 módulos contra exclusão remota.
 drop policy if exists "gp_workspace_select" on public.gp_workspace_documents;
 create policy "gp_workspace_select"
   on public.gp_workspace_documents
   for select
   to anon, authenticated
-  using (workspace_id = 'gp_alianca_default');
+  using (workspace_id ~ '^[a-zA-Z0-9_-]{1,80}$');
 
 drop policy if exists "gp_workspace_insert" on public.gp_workspace_documents;
 create policy "gp_workspace_insert"
@@ -126,8 +131,8 @@ create policy "gp_workspace_insert"
   for insert
   to anon, authenticated
   with check (
-    workspace_id = 'gp_alianca_default'
-    and octet_length(payload::text) <= 5000000
+    workspace_id ~ '^[a-zA-Z0-9_-]{1,80}$'
+    and octet_length(payload::text) <= 10000000
     and (jsonb_typeof(payload) <> 'object' or coalesce(payload->>'pinHash', '') = '')
   );
 
@@ -136,10 +141,10 @@ create policy "gp_workspace_update"
   on public.gp_workspace_documents
   for update
   to anon, authenticated
-  using (workspace_id = 'gp_alianca_default')
+  using (workspace_id ~ '^[a-zA-Z0-9_-]{1,80}$')
   with check (
-    workspace_id = 'gp_alianca_default'
-    and octet_length(payload::text) <= 5000000
+    workspace_id ~ '^[a-zA-Z0-9_-]{1,80}$'
+    and octet_length(payload::text) <= 10000000
     and (jsonb_typeof(payload) <> 'object' or coalesce(payload->>'pinHash', '') = '')
   );
 
@@ -149,13 +154,32 @@ create policy "gp_workspace_delete"
   for delete
   to anon, authenticated
   using (
-    workspace_id = 'gp_alianca_default'
+    workspace_id ~ '^[a-zA-Z0-9_-]{1,80}$'
     and doc_key = 'roleta_active_round'
   );
 
--- 8. Verificação rápida ao final da execução (lista as políticas RLS aplicadas)
-select policyname, cmd, roles, qual, with_check
+-- 8. Recarrega o cache da API REST (PostgREST) imediatamente
+notify pgrst, 'reload schema';
+
+-- 9. Diagnóstico final (confirma Realtime, políticas RLS e documentos salvos)
+select
+  'realtime_enabled' as check_item,
+  exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'gp_workspace_documents'
+  )::text as status
+union all
+select
+  'rls_policies_count' as check_item,
+  count(*)::text as status
 from pg_policies
 where schemaname = 'public'
   and tablename = 'gp_workspace_documents'
-order by policyname;
+union all
+select
+  'saved_documents_count' as check_item,
+  count(*)::text as status
+from public.gp_workspace_documents;

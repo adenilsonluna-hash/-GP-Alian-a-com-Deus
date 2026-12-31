@@ -30,6 +30,8 @@ import {
 } from '../../utils/roletaReading365';
 import { prepareShuffledAlternatives } from '../../utils/roletaShuffle';
 import { formatBibleRefLabel, validateRoletaQuestion } from '../../utils/roletaValidation';
+import { getAdminAuthHeaders } from '../../utils/adminAuth';
+import { getUserAuthHeaders } from '../../utils/userAccessClient';
 
 interface RoletaAiGeneratorPanelProps {
   categories: RoletaCategory[];
@@ -182,7 +184,13 @@ export const RoletaAiGeneratorPanel: React.FC<RoletaAiGeneratorPanelProps> = ({
 
       const response = await fetch('/api/roleta/generate-questions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'GP-Alianca-Client',
+          ...getUserAuthHeaders(),
+          ...getAdminAuthHeaders(),
+        },
         body: JSON.stringify({
           prompt,
           count,

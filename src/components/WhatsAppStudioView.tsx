@@ -249,6 +249,7 @@ export function WhatsAppStudioView({
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'GP-Alianca-Client',
           ...getUserAuthHeaders(),
           ...getAdminAuthHeaders(),
         },
